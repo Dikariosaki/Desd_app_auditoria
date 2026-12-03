@@ -1,0 +1,91 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using SeguimientoProduccion.Api.Contracts;
+using SeguimientoProduccion.Application.Services;
+using SeguimientoProduccion.Domain;
+
+namespace SeguimientoProduccion.Api.Controllers;
+
+[Route("api/admin")]
+[Authorize(Roles = "admin")]
+public sealed class AdminController(AuthenticationService authentication, ProductionService production) : ApiControllerBase
+{
+    [HttpGet("users")]
+    public async Task<IActionResult> GetUsers(CancellationToken cancellationToken) =>
+        Ok((await authentication.GetUsersAsync(cancellationToken)).Select(ToSafeUser).ToArray());
+
+    [HttpPost("users")]
+    public async Task<IActionResult> CreateUser(UserCreateRequest request, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(request.Username)) return BadRequest(new { error = "El usuario es obligatorio." });
+        if (request.Password.Length < 12) return BadRequest(new { error = "La contraseña debe tener al menos 12 caracteres." });
+        var role = NormalizeRole(request.Role);
+        if (role is null) return BadRequest(new { error = "El rol debe ser admin, encargado o user." });
+        var users = await authentication.GetUsersAsync(cancellationToken);
+        if (users.Any(user => user.Username.Equals(request.Username.Trim(), StringComparison.OrdinalIgnoreCase)))
+            return Conflict(new { error = "Ese nombre de usuario ya existe." });
+        var user = await authentication.SaveUserAsync(new AppUser
+        {
+            Username = request.Username.Trim(), Role = role, IsAdmin = role == "admin", IsActive = true
+        }, request.Password, cancellationToken);
+        return Created($"/api/admin/users/{user.Id}", ToSafeUser(user));
+    }
+
+    [HttpPut("users/{id:int}")]
+    public async Task<IActionResult> UpdateUser(int id, UserUpdateRequest request, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(request.Username)) return BadRequest(new { error = "El usuario es obligatorio." });
+        var role = NormalizeRole(request.Role);
+        if (role is null) return BadRequest(new { error = "El rol debe ser admin, encargado o user." });
+        if (request.Password is { Length: > 0 } password && password.Length < 12)
+            return BadRequest(new { error = "La nueva contraseña debe tener al menos 12 caracteres." });
+        var user = await authentication.GetUserAsync(id, cancellationToken);
+        if (user is null) return NotFound();
+        var existingUsers = await authentication.GetUsersAsync(cancellationToken);
+        if (existingUsers.Any(item => item.Id != id && item.Username.Equals(request.Username.Trim(), StringComparison.OrdinalIgnoreCase)))
+            return Conflict(new { error = "Ese nombre de usuario ya existe." });
+        if (id == CurrentActor.UserId && (!request.IsActive || role != "admin"))
+            return Conflict(new { error = "No puedes desactivar ni quitar el rol administrador de tu propia cuenta." });
+        user.Username = request.Username.Trim();
+        user.Role = role;
+        user.IsAdmin = role == "admin";
+        user.IsActive = request.IsActive;
+        await authentication.SaveUserAsync(user, request.Password, cancellationToken);
+        return Ok(ToSafeUser(user));
+    }
+
+    [HttpGet("leader-mappings")]
+    public async Task<IActionResult> GetLeaderMappings(CancellationToken cancellationToken) =>
+        FromResult(await production.GetLeaderMappingsAsync(CurrentActor, cancellationToken));
+
+    [HttpPut("leader-mappings")]
+    public async Task<IActionResult> SaveLeaderMapping(LeaderMappingRequest request, CancellationToken cancellationToken) =>
+        FromResult(await production.SaveLeaderMappingAsync(request.Leader, request.UserId, CurrentActor, cancellationToken));
+
+    [HttpPost("manager-users")]
+    public async Task<IActionResult> AddManagerUser(ManagerLinkRequest request, CancellationToken cancellationToken) =>
+        FromResult(await production.ManageManagerUserAsync(request.ManagerId, request.UserId, true, CurrentActor, cancellationToken), _ => NoContent());
+
+    [HttpDelete("manager-users/{managerId:int}/{userId:int}")]
+    public async Task<IActionResult> RemoveManagerUser(int managerId, int userId, CancellationToken cancellationToken) =>
+        FromResult(await production.ManageManagerUserAsync(managerId, userId, false, CurrentActor, cancellationToken), _ => NoContent());
+
+    [HttpGet("manager-users/{managerId:int}")]
+    public async Task<IActionResult> GetManagerUsers(int managerId, CancellationToken cancellationToken) =>
+        FromResult(await production.GetManagerUsersAsync(managerId, CurrentActor, cancellationToken));
+
+    [HttpPut("production/{id}/assignment")]
+    public async Task<IActionResult> AssignRecord(string id, AssignRecordRequest request, CancellationToken cancellationToken) =>
+        FromResult(await production.AssignEntryAsync(id, request.UserId, CurrentActor, cancellationToken), _ => NoContent());
+
+    private static SafeUser ToSafeUser(AppUser user) => new(user.Id, user.Username,
+        user.HasAdministratorAccess ? "admin" : user.Role, user.IsAdmin, user.IsActive);
+
+    private static string? NormalizeRole(string value) => value.Trim().ToLowerInvariant() switch
+    {
+        "admin" => "admin",
+        "encargado" or "manager" => "encargado",
+        "user" or "operator" => "user",
+        _ => null
+    };
+}

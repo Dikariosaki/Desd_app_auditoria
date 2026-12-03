@@ -1,0 +1,23 @@
+<a class="skip-link" href="#main-content">Saltar al contenido</a>
+<app-login *ngIf="!user()"></app-login>
+
+<div class="app-shell" *ngIf="user() as account">
+  <header class="topbar">
+    <a class="brand" href="#main-content" (click)="select('dashboard')">DESD <span>Seguimiento de producción</span></a>
+    <div class="account-menu"><span>{{ account.username }}</span><span class="role-badge">{{ isAdmin() ? 'Administrador' : account.role }}</span><button type="button" class="secondary" (click)="logout()">Cerrar sesión</button></div>
+  </header>
+  <nav class="main-nav" aria-label="Secciones principales">
+    <button type="button" [attr.aria-current]="section() === 'dashboard' ? 'page' : null" (click)="select('dashboard')">Dashboard</button>
+    <button type="button" [attr.aria-current]="section() === 'records' ? 'page' : null" (click)="select('records')">Inventario</button>
+    <button *ngIf="canImport()" type="button" [attr.aria-current]="section() === 'imports' ? 'page' : null" (click)="select('imports')">Importaciones</button>
+    <button *ngIf="isAdmin()" type="button" [attr.aria-current]="section() === 'admin' ? 'page' : null" (click)="select('admin')">Administración</button>
+  </nav>
+  <main id="main-content" tabindex="-1">
+    <h1 class="visually-hidden">Seguimiento de producción</h1>
+    <app-dashboard *ngIf="section() === 'dashboard'" [refreshKey]="refreshKey()"></app-dashboard>
+    <app-record-search *ngIf="section() === 'records'" [refreshKey]="refreshKey()" (changed)="changed()"></app-record-search>
+    <app-import-center *ngIf="section() === 'imports' && canImport()" (imported)="changed()"></app-import-center>
+    <app-admin-panel *ngIf="section() === 'admin' && isAdmin()"></app-admin-panel>
+  </main>
+  <footer>Seguimiento de producción · Zona horaria Colombia</footer>
+</div>

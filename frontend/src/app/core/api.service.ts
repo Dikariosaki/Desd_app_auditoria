@@ -1,0 +1,68 @@
+import { Injectable } from '@angular/core';
+import { HttpClient, HttpParams } from '@angular/common/http';
+import { Observable } from 'rxjs';
+import {
+  DashboardMetrics, ImportSummary, LeaderMapping, LoginResponse, Person, ProductionNote,
+  ProductionRecord, RecordLookup, UserAccount,
+} from './models';
+
+@Injectable({ providedIn: 'root' })
+export class ApiService {
+  constructor(private readonly http: HttpClient) {}
+
+  visiblePeople(): Observable<Person[]> { return this.http.get<Person[]>('/api/people'); }
+
+  dashboard(filters: { userId?: number; from?: string; to?: string }): Observable<DashboardMetrics> {
+    let params = new HttpParams();
+    if (filters.userId) params = params.set('userId', filters.userId);
+    if (filters.from) params = params.set('from', filters.from);
+    if (filters.to) params = params.set('to', filters.to);
+    return this.http.get<DashboardMetrics>('/api/dashboard', { params });
+  }
+
+  searchRecords(filters: { query?: string; userId?: number; from?: string; to?: string; take?: number }): Observable<ProductionRecord[]> {
+    let params = new HttpParams();
+    if (filters.query) params = params.set('query', filters.query);
+    if (filters.userId) params = params.set('userId', filters.userId);
+    if (filters.from) params = params.set('from', filters.from);
+    if (filters.to) params = params.set('to', filters.to);
+    if (filters.take) params = params.set('take', filters.take);
+    return this.http.get<ProductionRecord[]>('/api/production', { params });
+  }
+
+  record(id: string): Observable<RecordLookup> { return this.http.get<RecordLookup>(`/api/production/${encodeURIComponent(id)}`); }
+  addNote(id: string, kind: 'Missing' | 'Observation', text: string): Observable<ProductionNote> {
+    return this.http.post<ProductionNote>(`/api/production/${encodeURIComponent(id)}/notes`, { kind, text });
+  }
+  startWork(id: string): Observable<void> { return this.http.post<void>(`/api/production/${encodeURIComponent(id)}/start`, {}); }
+  completeWork(id: string): Observable<void> { return this.http.post<void>(`/api/production/${encodeURIComponent(id)}/complete`, {}); }
+
+  upload(kind: 'inventory' | 'observations', file: File): Observable<ImportSummary> {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    return this.http.post<ImportSummary>(`/api/imports/${kind}`, form);
+  }
+
+  template(kind: 'inventory' | 'observations'): Observable<Blob> {
+    return this.http.get(`/api/imports/template?kind=${kind}`, { responseType: 'blob' });
+  }
+
+  users(): Observable<UserAccount[]> { return this.http.get<UserAccount[]>('/api/admin/users'); }
+  createUser(input: { username: string; password: string; role: string }): Observable<UserAccount> {
+    return this.http.post<UserAccount>('/api/admin/users', input);
+  }
+  updateUser(id: number, input: { username: string; role: string; isActive: boolean; password?: string }): Observable<UserAccount> {
+    return this.http.put<UserAccount>(`/api/admin/users/${id}`, input);
+  }
+  leaderMappings(): Observable<LeaderMapping[]> { return this.http.get<LeaderMapping[]>('/api/admin/leader-mappings'); }
+  saveLeaderMapping(leader: string, userId: number): Observable<LeaderMapping> {
+    return this.http.put<LeaderMapping>('/api/admin/leader-mappings', { leader, userId });
+  }
+  managerUsers(managerId: number): Observable<number[]> { return this.http.get<number[]>(`/api/admin/manager-users/${managerId}`); }
+  addManagerUser(managerId: number, userId: number): Observable<void> {
+    return this.http.post<void>('/api/admin/manager-users', { managerId, userId });
+  }
+  removeManagerUser(managerId: number, userId: number): Observable<void> {
+    return this.http.delete<void>(`/api/admin/manager-users/${managerId}/${userId}`);
+  }
+}

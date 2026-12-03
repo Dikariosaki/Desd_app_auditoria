@@ -1,0 +1,332 @@
+using System.Globalization;
+using System.Text;
+using SeguimientoProduccion.Application.Abstractions;
+using SeguimientoProduccion.Application.Contracts;
+using SeguimientoProduccion.Domain;
+
+namespace SeguimientoProduccion.Application.Services;
+
+public sealed class ProductionService(IProductionRepository repository, TimeProvider clock)
+{
+    private const int MaximumImportRows = 10_000;
+    private const int MaximumTextLength = 4_000;
+
+    public async Task<ImportSummary> ImportInventoryAsync(
+        string fileName, IReadOnlyList<ProductionSpreadsheetRow> rows, Actor actor, CancellationToken cancellationToken)
+    {
+        var errors = new List<ImportRowError>();
+        if (rows.Count > MaximumImportRows)
+            return FailedImport("Inventario", rows.Count, [new ImportRowError(0, null, $"El archivo supera el límite de {MaximumImportRows} filas.")]);
+
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var row in rows)
+        {
+            var id = row.Id.Trim();
+            if (id.Length == 0) errors.Add(new(row.RowNumber, row.Id, "El campo ID es obligatorio."));
+            else if (id.Length > 250) errors.Add(new(row.RowNumber, id, "El campo ID no puede superar 250 caracteres."));
+            else if (!ids.Add(id)) errors.Add(new(row.RowNumber, id, "El ID está repetido en el archivo."));
+            if (Fields(row).Any(value => value.Length > MaximumTextLength))
+                errors.Add(new(row.RowNumber, id, $"Ningún campo puede superar {MaximumTextLength} caracteres."));
+        }
+
+        if (errors.Count == 0 && ids.Count > 0)
+        {
+            var existing = await repository.FindExistingEntryIdsAsync(ids, cancellationToken);
+            errors.AddRange(rows.Where(row => existing.Contains(row.Id.Trim()))
+                .Select(row => new ImportRowError(row.RowNumber, row.Id.Trim(), "El ID ya existe en el inventario.")));
+        }
+
+        if (errors.Count > 0) return FailedImport("Inventario", rows.Count, errors);
+
+        var now = clock.GetUtcNow();
+        var batch = new ProductionImport
+        {
+            Kind = "Inventory", FileName = SafeFileName(fileName), ImportedAt = now,
+            ImportedByUserId = actor.UserId, AcceptedRows = rows.Count
+        };
+        var leaderMappings = await repository.GetLeaderMappingsAsync(cancellationToken);
+        var byLeader = leaderMappings.ToDictionary(mapping => mapping.LeaderKey, mapping => mapping.UserId, StringComparer.OrdinalIgnoreCase);
+        var entries = rows.Select(row => new ProductionEntry
+        {
+            Id = row.Id.Trim(), ReceptionDateRaw = row.ReceptionDate.Trim(), ReceptionDate = ParseFullDate(row.ReceptionDate),
+            PysBox = row.PysBox, ProcessingBox = row.ProcessingBox, SeriesOrSubseries = row.SeriesOrSubseries,
+            StorageUnit = row.StorageUnit, Type = row.Type, Number = row.Number, Observations = row.Observations,
+            Additional = row.Additional, LeaderName = row.Leader,
+            AssignedUserId = byLeader.GetValueOrDefault(NormalizeLeader(row.Leader)),
+            ImportedAt = now, ImportedByUserId = actor.UserId, ImportBatchId = batch.Id
+        }).ToArray();
+        await repository.SaveInventoryImportAsync(batch, entries, cancellationToken);
+        return new(true, "Inventario", rows.Count, rows.Count, 0, []);
+    }
+
+    public async Task<ImportSummary> ImportObservationsAsync(
+        string fileName, IReadOnlyList<ObservationSpreadsheetRow> rows, Actor actor, CancellationToken cancellationToken)
+    {
+        if (rows.Count > MaximumImportRows)
+            return FailedImport("Observaciones", rows.Count, [new ImportRowError(0, null, $"El archivo supera el límite de {MaximumImportRows} filas.")]);
+
+        var errors = new List<ImportRowError>();
+        var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var row in rows)
+        {
+            if (row.HasFormula) errors.Add(new(row.RowNumber, row.Id, "No se admiten fórmulas; pega los valores antes de cargar el archivo."));
+            if (string.IsNullOrWhiteSpace(row.Id)) errors.Add(new(row.RowNumber, row.Id, "El campo ID es obligatorio."));
+            if (row.Id.Trim().Length > 250) errors.Add(new(row.RowNumber, row.Id, "El campo ID no puede superar 250 caracteres."));
+            else if (!string.IsNullOrWhiteSpace(row.Id) && !seenIds.Add(row.Id.Trim()))
+                errors.Add(new(row.RowNumber, row.Id.Trim(), "El ID está repetido en el archivo."));
+            if (row.Observation.Length > MaximumTextLength) errors.Add(new(row.RowNumber, row.Id, $"La observación no puede superar {MaximumTextLength} caracteres."));
+        }
+        var validIds = rows.Where(row => !string.IsNullOrWhiteSpace(row.Id) && row.Id.Trim().Length <= 250)
+            .Select(row => row.Id.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var existing = validIds.Length == 0 ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            : await repository.FindExistingEntryIdsAsync(validIds, cancellationToken);
+        var existingEntries = validIds.Length == 0 ? [] : await repository.FindEntriesAsync(validIds, cancellationToken);
+        var entriesById = existingEntries.ToDictionary(entry => entry.Id, StringComparer.OrdinalIgnoreCase);
+        var scope = await GetScopeAsync(actor, cancellationToken);
+        foreach (var row in rows.Where(row => !string.IsNullOrWhiteSpace(row.Id) && existing.Contains(row.Id.Trim())))
+        {
+            var id = row.Id.Trim();
+            if (entriesById.TryGetValue(id, out var entry) && !CanSee(entry, actor, scope))
+                errors.Add(new(row.RowNumber, id, "No tienes permiso para registrar observaciones en este ID."));
+            if (string.IsNullOrWhiteSpace(row.Observation))
+                errors.Add(new(row.RowNumber, id, "Agrega una observacion para un ID existente."));
+        }
+
+        var badRows = errors.Select(error => error.RowNumber).ToHashSet();
+        var accepted = rows.Where(row => !badRows.Contains(row.RowNumber)).ToArray();
+        var rejectedCount = badRows.Count;
+        if (accepted.Length > 0)
+        {
+            var now = clock.GetUtcNow();
+            var batch = new ProductionImport
+            {
+                Kind = "Observations", FileName = SafeFileName(fileName), ImportedAt = now,
+                ImportedByUserId = actor.UserId, AcceptedRows = accepted.Length, RejectedRows = rejectedCount
+            };
+            var notes = accepted.Select(row => new ProductionNote
+            {
+                ReferenceId = row.Id.Trim(), Kind = existing.Contains(row.Id.Trim()) ? "Observation" : "Missing",
+                Text = row.Observation.Trim(), CreatedByUserId = actor.UserId, CreatedAt = now
+            }).ToArray();
+            await repository.SaveNotesImportAsync(batch, notes, cancellationToken);
+        }
+        return new(errors.Count == 0, "Observaciones", rows.Count, accepted.Length, rejectedCount, errors);
+    }
+
+    public async Task<ServiceResult<RecordLookup>> FindByIdAsync(string id, Actor actor, CancellationToken cancellationToken)
+    {
+        id = id.Trim();
+        var record = await repository.FindEntryAsync(id, cancellationToken);
+        var scope = await GetScopeAsync(actor, cancellationToken);
+        if (record is not null && !CanSee(record, actor, scope)) return ServiceResult<RecordLookup>.Fail("No tienes acceso a este registro.", 403);
+        var notes = await repository.GetNotesAsync(id, scope, actor.IsAdministrator, cancellationToken);
+        if (record is null && notes.Count == 0 && !actor.IsAdministrator)
+            return ServiceResult<RecordLookup>.Ok(new(false, null, []));
+        return ServiceResult<RecordLookup>.Ok(new(record is not null, record, notes));
+    }
+
+    public async Task<ServiceResult<IReadOnlyList<ProductionEntry>>> SearchAsync(ProductionSearch search, Actor actor, CancellationToken cancellationToken)
+    {
+        var scope = await GetScopeAsync(actor, cancellationToken);
+        if (search.UserId is not null && !actor.IsAdministrator && !scope.Contains(search.UserId.Value))
+            return ServiceResult<IReadOnlyList<ProductionEntry>>.Fail("No tienes permiso para consultar esa persona.", 403);
+        if (search.From is not null && search.To is not null && search.From > search.To)
+            return ServiceResult<IReadOnlyList<ProductionEntry>>.Fail("La fecha inicial debe ser anterior a la fecha final.", 400);
+        var (fromUtc, toUtc) = DateRange(search.From, search.To);
+        var rows = await repository.SearchEntriesAsync(search.Query?.Trim(), search.UserId, scope, actor.IsAdministrator,
+            actor.IsAdministrator, fromUtc, toUtc, Math.Clamp(search.Take, 1, 500), cancellationToken);
+        return ServiceResult<IReadOnlyList<ProductionEntry>>.Ok(rows);
+    }
+
+    public async Task<ServiceResult<ProductionNote>> AddNoteAsync(
+        string id, string kind, string text, Actor actor, CancellationToken cancellationToken)
+    {
+        id = id.Trim(); text = text.Trim();
+        if (id.Length == 0 || id.Length > 250) return ServiceResult<ProductionNote>.Fail("El ID es obligatorio y debe tener máximo 250 caracteres.", 400);
+        if (!kind.Equals("Missing", StringComparison.OrdinalIgnoreCase) && !kind.Equals("Observation", StringComparison.OrdinalIgnoreCase))
+            return ServiceResult<ProductionNote>.Fail("El tipo debe ser Missing u Observation.", 400);
+        if (text.Length > MaximumTextLength) return ServiceResult<ProductionNote>.Fail("La observación supera el máximo permitido.", 400);
+        var record = await repository.FindEntryAsync(id, cancellationToken);
+        var scope = await GetScopeAsync(actor, cancellationToken);
+        if (record is not null && !CanSee(record, actor, scope)) return ServiceResult<ProductionNote>.Fail("No tienes acceso a este registro.", 403);
+        if (kind.Equals("Missing", StringComparison.OrdinalIgnoreCase) && record is not null)
+            return ServiceResult<ProductionNote>.Fail("El ID ya está en el inventario; registra una observación.", 409);
+        if (text.Length == 0 && !kind.Equals("Missing", StringComparison.OrdinalIgnoreCase))
+            return ServiceResult<ProductionNote>.Fail("La observación no puede estar vacía.", 400);
+        var note = new ProductionNote
+        {
+            ReferenceId = id, Kind = kind.Equals("Missing", StringComparison.OrdinalIgnoreCase) ? "Missing" : "Observation",
+            Text = text, CreatedByUserId = actor.UserId, CreatedAt = clock.GetUtcNow()
+        };
+        await repository.SaveNoteAsync(note, cancellationToken);
+        return ServiceResult<ProductionNote>.Ok(note);
+    }
+
+    public async Task<ServiceResult<DashboardMetrics>> GetDashboardAsync(
+        int? userId, DateOnly? from, DateOnly? to, Actor actor, CancellationToken cancellationToken)
+    {
+        var scope = await GetScopeAsync(actor, cancellationToken);
+        if (userId is not null && !actor.IsAdministrator && !scope.Contains(userId.Value))
+            return ServiceResult<DashboardMetrics>.Fail("No tienes permiso para consultar las métricas de esa persona.", 403);
+        if (from is not null && to is not null && from > to)
+            return ServiceResult<DashboardMetrics>.Fail("La fecha inicial debe ser anterior a la fecha final.", 400);
+        var (fromUtc, toUtc) = DateRange(from, to);
+        var records = await repository.GetDashboardEntriesAsync(scope, actor.IsAdministrator, userId, fromUtc, toUtc, cancellationToken);
+        var users = await repository.GetUsersAsync(cancellationToken);
+        var userNames = users.ToDictionary(user => user.Id, user => user.Username);
+        var completed = records.Where(record => record.WorkCompletedAt is not null).ToArray();
+        var zoneId = OperatingSystem.IsWindows() ? "SA Pacific Standard Time" : "America/Bogota";
+        var bogota = TimeZoneInfo.FindSystemTimeZoneById(zoneId);
+        var timeline = completed.GroupBy(record => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(record.WorkCompletedAt!.Value, bogota).DateTime))
+            .OrderBy(group => group.Key).Select(group => new DailyProduction(group.Key, group.Count())).ToArray();
+        var people = records.GroupBy(record => record.AssignedUserId)
+            .Select(group => new PersonProduction(group.Key, group.Key is int id ? userNames.GetValueOrDefault(id, recordLeader(group)) : "Sin asignar",
+                group.Count(), group.Count(record => record.WorkCompletedAt is not null),
+                AverageMinutes(group.Where(record => record.ProcessingDuration is not null).Select(record => record.ProcessingDuration!.Value.TotalMinutes))))
+            .OrderByDescending(person => person.Completed).ThenBy(person => person.Person).ToArray();
+        var average = AverageMinutes(completed.Where(record => record.ProcessingDuration is not null)
+            .Select(record => record.ProcessingDuration!.Value.TotalMinutes));
+        return ServiceResult<DashboardMetrics>.Ok(new(
+            records.Count, records.Count(record => record.WorkStartedAt is null),
+            records.Count(record => record.WorkStartedAt is not null && record.WorkCompletedAt is null),
+            completed.Length, records.Count(record => record.ReceptionDate is null), average, timeline, people));
+
+        static string recordLeader(IEnumerable<ProductionEntry> group) => group.Select(record => record.LeaderName).FirstOrDefault(name => !string.IsNullOrWhiteSpace(name)) ?? "Sin asignar";
+    }
+
+    public async Task<ServiceResult<IReadOnlyList<AppUser>>> GetVisiblePeopleAsync(Actor actor, CancellationToken cancellationToken)
+    {
+        var users = await repository.GetUsersAsync(cancellationToken);
+        if (actor.IsAdministrator) return ServiceResult<IReadOnlyList<AppUser>>.Ok(users.Where(user => user.IsActive).ToArray());
+        var scope = await GetScopeAsync(actor, cancellationToken);
+        return ServiceResult<IReadOnlyList<AppUser>>.Ok(users.Where(user => user.IsActive && scope.Contains(user.Id)).ToArray());
+    }
+
+    public async Task<ServiceResult<IReadOnlyList<LeaderUserMapping>>> GetLeaderMappingsAsync(Actor actor, CancellationToken cancellationToken) =>
+        actor.IsAdministrator
+            ? ServiceResult<IReadOnlyList<LeaderUserMapping>>.Ok(await repository.GetLeaderMappingsAsync(cancellationToken))
+            : ServiceResult<IReadOnlyList<LeaderUserMapping>>.Fail("Solo un administrador puede gestionar los líderes.", 403);
+
+    public async Task<ServiceResult<LeaderUserMapping>> SaveLeaderMappingAsync(
+        string leader, int userId, Actor actor, CancellationToken cancellationToken)
+    {
+        if (!actor.IsAdministrator) return ServiceResult<LeaderUserMapping>.Fail("Solo un administrador puede asignar líderes.", 403);
+        var users = await repository.GetUsersAsync(cancellationToken);
+        if (!users.Any(user => user.Id == userId && user.IsActive)) return ServiceResult<LeaderUserMapping>.Fail("La cuenta seleccionada no existe o está inactiva.", 404);
+        var key = NormalizeLeader(leader);
+        if (key.Length == 0) return ServiceResult<LeaderUserMapping>.Fail("El nombre del líder es obligatorio.", 400);
+        if (key.Length > 250) return ServiceResult<LeaderUserMapping>.Fail("El nombre del líder supera 250 caracteres.", 400);
+        var mapping = new LeaderUserMapping { LeaderKey = key, LeaderName = leader.Trim(), UserId = userId };
+        await repository.SaveLeaderMappingAsync(mapping, cancellationToken);
+        return ServiceResult<LeaderUserMapping>.Ok(mapping);
+    }
+
+    public async Task<ServiceResult<bool>> AssignEntryAsync(string id, int userId, Actor actor, CancellationToken cancellationToken)
+    {
+        if (!actor.IsAdministrator) return ServiceResult<bool>.Fail("Solo un administrador puede reasignar registros.", 403);
+        if (await repository.FindUserByIdAsync(userId, cancellationToken) is not { IsActive: true })
+            return ServiceResult<bool>.Fail("La cuenta seleccionada no existe o está inactiva.", 404);
+        return await repository.AssignEntryAsync(id, userId, cancellationToken)
+            ? ServiceResult<bool>.Ok(true) : ServiceResult<bool>.Fail("No se encontró el registro.", 404);
+    }
+
+    public async Task<ServiceResult<IReadOnlySet<int>>> GetManagerUsersAsync(int managerId, Actor actor, CancellationToken cancellationToken)
+    {
+        if (!actor.IsAdministrator) return ServiceResult<IReadOnlySet<int>>.Fail("Solo un administrador puede consultar las asignaciones de equipo.", 403);
+        return ServiceResult<IReadOnlySet<int>>.Ok(await repository.GetManagedUserIdsAsync(managerId, cancellationToken));
+    }
+
+    public async Task<ServiceResult<bool>> ManageManagerUserAsync(int managerId, int userId, bool add, Actor actor, CancellationToken cancellationToken)
+    {
+        if (!actor.IsAdministrator) return ServiceResult<bool>.Fail("Solo un administrador puede modificar las asignaciones de equipo.", 403);
+        if (managerId == userId) return ServiceResult<bool>.Fail("Una persona no puede supervisarse a sí misma.", 400);
+        var manager = await repository.FindUserByIdAsync(managerId, cancellationToken);
+        var user = await repository.FindUserByIdAsync(userId, cancellationToken);
+        if (manager is not { IsActive: true } || !(manager.Role.Equals("encargado", StringComparison.OrdinalIgnoreCase) || manager.Role.Equals("manager", StringComparison.OrdinalIgnoreCase)))
+            return ServiceResult<bool>.Fail("La cuenta indicada como encargado no existe o no tiene ese rol.", 404);
+        if (user is not { IsActive: true } || user.HasAdministratorAccess)
+            return ServiceResult<bool>.Fail("La persona asignada no existe, está inactiva o tiene rol administrador.", 404);
+        await repository.SaveManagerUserLinkAsync(managerId, userId, add, cancellationToken);
+        return ServiceResult<bool>.Ok(true);
+    }
+
+    public async Task<ServiceResult<bool>> StartWorkAsync(string id, Actor actor, CancellationToken cancellationToken)
+    {
+        var record = await repository.FindEntryAsync(id, cancellationToken);
+        if (record is null) return ServiceResult<bool>.Fail("No se encontró el registro.", 404);
+        var scope = await GetScopeAsync(actor, cancellationToken);
+        if (!CanSee(record, actor, scope)) return ServiceResult<bool>.Fail("No tienes acceso a este registro.", 403);
+        if (!actor.IsAdministrator && record.AssignedUserId != actor.UserId)
+            return ServiceResult<bool>.Fail("El registro debe estar asignado a tu cuenta.", 409);
+        return await repository.StartWorkAsync(id, actor.UserId, clock.GetUtcNow(), actor.IsAdministrator, cancellationToken)
+            ? ServiceResult<bool>.Ok(true) : ServiceResult<bool>.Fail("El registro ya fue iniciado o completado.", 409);
+    }
+
+    public async Task<ServiceResult<bool>> CompleteWorkAsync(string id, Actor actor, CancellationToken cancellationToken)
+    {
+        var record = await repository.FindEntryAsync(id, cancellationToken);
+        if (record is null) return ServiceResult<bool>.Fail("No se encontró el registro.", 404);
+        var scope = await GetScopeAsync(actor, cancellationToken);
+        if (!CanSee(record, actor, scope)) return ServiceResult<bool>.Fail("No tienes acceso a este registro.", 403);
+        if (!actor.IsAdministrator && record.AssignedUserId != actor.UserId)
+            return ServiceResult<bool>.Fail("El registro debe estar asignado a tu cuenta.", 403);
+        var completedAt = clock.GetUtcNow();
+        if (record.WorkStartedAt is null || completedAt < record.WorkStartedAt)
+            return ServiceResult<bool>.Fail("La finalización debe ocurrir después del inicio.", 409);
+        return await repository.CompleteWorkAsync(id, actor.UserId, completedAt, actor.IsAdministrator, cancellationToken)
+            ? ServiceResult<bool>.Ok(true) : ServiceResult<bool>.Fail("Primero inicia el registro y complétalo una sola vez.", 409);
+    }
+
+    private async Task<IReadOnlySet<int>> GetScopeAsync(Actor actor, CancellationToken cancellationToken)
+    {
+        if (actor.IsAdministrator) return new HashSet<int>();
+        if (actor.Role.Equals("encargado", StringComparison.OrdinalIgnoreCase) || actor.Role.Equals("manager", StringComparison.OrdinalIgnoreCase))
+        {
+            var ids = new HashSet<int>(await repository.GetManagedUserIdsAsync(actor.UserId, cancellationToken)) { actor.UserId };
+            return ids;
+        }
+        return new HashSet<int> { actor.UserId };
+    }
+
+    private static bool CanSee(ProductionEntry record, Actor actor, IReadOnlySet<int> scope) =>
+        actor.IsAdministrator || record.AssignedUserId is int userId && scope.Contains(userId);
+
+    private static ImportSummary FailedImport(string kind, int total, IReadOnlyList<ImportRowError> errors) =>
+        new(false, kind, total, 0, Math.Max(total, errors.Count), errors);
+
+    private static IEnumerable<string> Fields(ProductionSpreadsheetRow row) =>
+        [row.ReceptionDate, row.PysBox, row.ProcessingBox, row.SeriesOrSubseries, row.StorageUnit, row.Type,
+         row.Number, row.Observations, row.Additional, row.Leader];
+
+    private static string SafeFileName(string fileName)
+    {
+        var name = Path.GetFileName(fileName);
+        return name.Length <= 260 ? name : name[..260];
+    }
+
+    public static string NormalizeLeader(string leader) =>
+        leader.Trim().ToUpperInvariant();
+
+    private static DateOnly? ParseFullDate(string value)
+    {
+        var formats = new[] { "dd/MM/yyyy", "d/M/yyyy", "yyyy-MM-dd", "dd-MM-yyyy", "d-M-yyyy", "dd-MMM-yyyy", "d-MMM-yyyy" };
+        return DateOnly.TryParseExact(value.Trim(), formats, CultureInfo.GetCultureInfo("es-CO"), DateTimeStyles.AllowWhiteSpaces, out var parsed)
+            ? parsed
+            : DateOnly.TryParseExact(value.Trim(), formats, CultureInfo.GetCultureInfo("en-US"), DateTimeStyles.AllowWhiteSpaces, out parsed) ? parsed : null;
+    }
+
+    private static (DateTimeOffset? FromUtc, DateTimeOffset? ToUtc) DateRange(DateOnly? from, DateOnly? to)
+    {
+        var zoneId = OperatingSystem.IsWindows() ? "SA Pacific Standard Time" : "America/Bogota";
+        var zone = TimeZoneInfo.FindSystemTimeZoneById(zoneId);
+        DateTimeOffset? fromUtc = from is null ? null : new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(from.Value.ToDateTime(TimeOnly.MinValue), zone), TimeSpan.Zero);
+        DateTimeOffset? toUtc = to is null ? null : new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(to.Value.AddDays(1).ToDateTime(TimeOnly.MinValue), zone), TimeSpan.Zero);
+        return (fromUtc, toUtc);
+    }
+
+    private static double? AverageMinutes(IEnumerable<double> values)
+    {
+        var items = values.ToArray();
+        return items.Length == 0 ? null : Math.Round(items.Average(), 1);
+    }
+}

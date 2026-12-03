@@ -1,0 +1,36 @@
+using System.ComponentModel.DataAnnotations;
+using SeguimientoProduccion.Domain;
+
+namespace SeguimientoProduccion.Api.Contracts;
+
+public sealed record LoginRequest([Required, StringLength(250)] string Username, [Required] string Password);
+public sealed record LoginResponse(string AccessToken, DateTimeOffset ExpiresAt, SafeUser User);
+public sealed record SafeUser(int Id, string Username, string Role, bool IsAdmin, bool IsActive);
+public sealed record BootstrapAdminRequest([Required, StringLength(250)] string Username, [Required, MinLength(12)] string Password);
+public sealed record UserCreateRequest([Required, StringLength(250)] string Username, [Required, MinLength(12)] string Password, [Required] string Role);
+public sealed record UserUpdateRequest([Required, StringLength(250)] string Username, [Required] string Role, bool IsActive, string? Password);
+public sealed record AddNoteRequest([Required] string Kind, string? Text);
+public sealed record LeaderMappingRequest([Required, StringLength(250)] string Leader, [Range(1, int.MaxValue)] int UserId);
+public sealed record AssignRecordRequest([Range(1, int.MaxValue)] int UserId);
+public sealed record ManagerLinkRequest([Range(1, int.MaxValue)] int ManagerId, [Range(1, int.MaxValue)] int UserId);
+
+public sealed record ProductionRecordResponse(
+    string Id, string ReceptionDateRaw, DateOnly? ReceptionDate, string PysBox, string ProcessingBox,
+    string SeriesOrSubseries, string StorageUnit, string Type, string Number, string Observations,
+    string Additional, string LeaderName, int? AssignedUserId, string Status,
+    DateTimeOffset? WorkStartedAt, DateTimeOffset? WorkCompletedAt, double? ProcessingMinutes)
+{
+    public static ProductionRecordResponse From(ProductionEntry record) => new(
+        record.Id, record.ReceptionDateRaw, record.ReceptionDate, record.PysBox, record.ProcessingBox,
+        record.SeriesOrSubseries, record.StorageUnit, record.Type, record.Number, record.Observations,
+        record.Additional, record.LeaderName, record.AssignedUserId, record.Status,
+        record.WorkStartedAt, record.WorkCompletedAt, record.ProcessingDuration?.TotalMinutes);
+}
+
+public sealed record NoteResponse(long Id, string IdReference, string Kind, string Text, DateTimeOffset CreatedAt, int CreatedByUserId)
+{
+    public static NoteResponse From(ProductionNote note) => new(note.Id, note.ReferenceId, note.Kind, note.Text, note.CreatedAt, note.CreatedByUserId);
+}
+
+public sealed record RecordLookupResponse(bool Exists, ProductionRecordResponse? Record, IReadOnlyList<NoteResponse> Notes);
+public sealed record PersonResponse(int Id, string Username, string Role);

@@ -1,0 +1,32 @@
+.panel { padding: clamp(1rem, 3vw, 1.75rem); }
+.section-heading { display: flex; align-items: end; justify-content: space-between; gap: 1rem; }
+h2, h3 { margin-block: .2rem .8rem; }
+.eyebrow { margin: 0; color: #315d9d; font-size: .78rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+.muted, .hint { color: #53647a; }
+.filter-box { margin-block: 1rem 1.4rem; padding: 1rem; background: #f5f8fc; border: 1px solid #d7e0ec; border-radius: .8rem; }
+fieldset { min-width: 0; border: 0; padding: 0; }
+legend { margin-bottom: .7rem; font-weight: 800; }
+.filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); align-items: end; gap: .75rem; }
+label { display: block; margin-bottom: .3rem; font-weight: 700; }
+input, select, button { min-height: 3rem; width: 100%; padding: .65rem .75rem; border: 1px solid #77869b; border-radius: .5rem; background: #fff; color: #16283c; font: inherit; font-size: max(1rem, 1em); }
+button { border: 0; font-weight: 750; cursor: pointer; }
+.primary { color: #fff; background: #173f75; }
+.primary:disabled { opacity: .65; cursor: wait; }
+.metric-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .75rem; }
+.metric { display: grid; gap: .4rem; padding: 1rem; border: 1px solid #d7e0ec; border-radius: .8rem; background: #fff; }
+.metric span { color: #53647a; font-size: .9rem; }
+.metric strong { color: #173f75; font-size: 1.55rem; }
+.chart-section { margin-top: 1.6rem; }
+.chart-scroll { overflow-x: auto; border: 1px solid #e0e6ee; border-radius: .75rem; background: #fff; }
+.chart { display: block; width: 100%; min-width: 34rem; height: 13rem; }
+.chart text { fill: #24364a; font-size: 10px; }
+.table-wrapper { max-width: 100%; max-height: 25rem; margin-top: .75rem; overflow: auto; container-type: inline-size; border: 1px solid #d8e0ec; border-radius: .7rem; }
+table { width: 100%; border-collapse: separate; border-spacing: 0; text-align: left; }
+caption { padding: .75rem; font-weight: 800; text-align: left; }
+th, td { padding: .7rem .8rem; border-top: 1px solid #e3e9f0; }
+thead { position: sticky; inset-block-start: 0; z-index: 1; background: #eef3f9; }
+th { font-weight: 750; }
+.empty { padding: .9rem; border-radius: .6rem; background: #f5f8fc; }
+.error { color: #9d2020; }
+input:focus-visible, select:focus-visible, button:focus-visible, .table-wrapper:focus-visible { outline: 3px solid #f0a928; outline-offset: 3px; }
+@media (max-width: 42rem) { .section-heading { display: block; } }

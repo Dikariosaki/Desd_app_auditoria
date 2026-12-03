@@ -1,0 +1,27 @@
+<main class="login-page">
+  <section class="login-card" aria-labelledby="login-title">
+    <p class="eyebrow">DESD · Auditoría</p>
+    <h1 id="login-title">Seguimiento de producción</h1>
+    <p class="muted">Ingresa con tu cuenta del sistema.</p>
+
+    <form (ngSubmit)="submit()" aria-labelledby="login-title">
+      <label for="login-username">Usuario</label>
+      <input id="login-username" name="username" [(ngModel)]="username" required maxlength="250"
+        autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false">
+
+      <label for="login-password">Contraseña</label>
+      <input id="login-password" name="password" type="password" [(ngModel)]="password" required
+        autocomplete="current-password">
+
+      <p class="error" role="alert" aria-live="assertive" *ngIf="error()">{{ error() }}</p>
+      <button class="primary" type="submit" [disabled]="submitting()">
+        {{ submitting() ? 'Ingresando…' : (bootstrapMode() ? 'Crear administrador inicial' : 'Iniciar sesión') }}
+      </button>
+    </form>
+
+    <button class="text-button" type="button" (click)="toggleBootstrap()">
+      {{ bootstrapMode() ? 'Volver al inicio de sesión' : 'Configurar primera cuenta local' }}
+    </button>
+    <p class="hint" *ngIf="bootstrapMode()">Disponible únicamente en desarrollo y cuando la base no contiene cuentas. La contraseña debe tener al menos 12 caracteres.</p>
+  </section>
+</main>

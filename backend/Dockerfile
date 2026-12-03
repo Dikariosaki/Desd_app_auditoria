@@ -1,0 +1,20 @@
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+WORKDIR /src
+
+COPY backend/src/SeguimientoProduccion.Domain/SeguimientoProduccion.Domain.csproj backend/src/SeguimientoProduccion.Domain/
+COPY backend/src/SeguimientoProduccion.Application/SeguimientoProduccion.Application.csproj backend/src/SeguimientoProduccion.Application/
+COPY backend/src/SeguimientoProduccion.Infrastructure/SeguimientoProduccion.Infrastructure.csproj backend/src/SeguimientoProduccion.Infrastructure/
+COPY backend/src/SeguimientoProduccion.Api/SeguimientoProduccion.Api.csproj backend/src/SeguimientoProduccion.Api/
+RUN dotnet restore backend/src/SeguimientoProduccion.Api/SeguimientoProduccion.Api.csproj
+
+COPY backend/src/ backend/src/
+RUN dotnet publish backend/src/SeguimientoProduccion.Api/SeguimientoProduccion.Api.csproj \
+    --configuration Release --no-restore --output /app/publish /p:UseAppHost=false
+
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+WORKDIR /app
+COPY --from=build /app/publish .
+ENV ASPNETCORE_HTTP_PORTS=8080
+EXPOSE 8080
+USER $APP_UID
+ENTRYPOINT ["dotnet", "SeguimientoProduccion.Api.dll"]

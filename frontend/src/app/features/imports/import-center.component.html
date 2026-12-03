@@ -1,0 +1,61 @@
+<section class="panel" aria-labelledby="imports-title">
+  <header>
+    <p class="eyebrow">Carga de datos</p>
+    <h2 id="imports-title">Importar desde Excel</h2>
+    <p class="muted">Solo se admiten libros .xlsx de hasta 10 MB. Las cargas del inventario se validan completas antes de guardar.</p>
+  </header>
+
+  <div class="import-grid">
+    <article class="import-card">
+      <h3>Cargar inventario</h3>
+      <p>El libro debe contener los once encabezados de la plantilla. El ID debe ser único y no estar ya registrado.</p>
+      <button class="secondary" type="button" (click)="downloadTemplate('inventory')">Descargar plantilla de inventario</button>
+      <form method="post" action="/api/imports/inventory" enctype="multipart/form-data" (ngSubmit)="upload('inventory')" aria-labelledby="inventory-upload-title">
+        <fieldset>
+          <legend id="inventory-upload-title">Archivo del inventario</legend>
+          <label for="inventory-file">Libro Excel (.xlsx)</label>
+          <input id="inventory-file" name="file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            (change)="selectFile('inventory', $event)" aria-describedby="inventory-file-help">
+          <p id="inventory-file-help" class="hint">El contenido se conserva como texto. Las cajas y números con ceros iniciales no se convierten a números.</p>
+          <p class="error" role="alert" aria-live="assertive" *ngIf="inventoryError()">{{ inventoryError() }}</p>
+          <button class="primary" type="submit" [disabled]="inventoryLoading()">{{ inventoryLoading() ? 'Validando…' : 'Validar y cargar inventario' }}</button>
+        </fieldset>
+      </form>
+      <ng-container *ngIf="inventoryResult() as result">
+        <p class="result-message" role="status" aria-live="polite">{{ result.succeeded ? 'Inventario cargado.' : 'La carga no se completó.' }} {{ result.acceptedRows }} filas aceptadas, {{ result.rejectedRows }} rechazadas.</p>
+        <div class="table-wrapper" *ngIf="result.errors.length > 0" role="region" tabindex="0" aria-labelledby="inventory-errors-caption">
+          <table><caption id="inventory-errors-caption">Errores de validación del inventario</caption>
+            <thead><tr><th scope="col">Fila</th><th scope="col">ID</th><th scope="col">Problema</th></tr></thead>
+            <tbody><tr *ngFor="let item of result.errors"><th scope="row">{{ item.rowNumber || '—' }}</th><td>{{ item.id || '—' }}</td><td>{{ item.message }}</td></tr></tbody>
+          </table>
+        </div>
+      </ng-container>
+    </article>
+
+    <article class="import-card">
+      <h3>Registrar faltantes y observaciones en lote</h3>
+      <p>La segunda plantilla usa las columnas <strong>ID</strong> y <strong>OBSERVACION</strong>. Los IDs ausentes se registran como faltantes; a los existentes se les agrega una observación.</p>
+      <button class="secondary" type="button" (click)="downloadTemplate('observations')">Descargar plantilla masiva</button>
+      <form method="post" action="/api/imports/observations" enctype="multipart/form-data" (ngSubmit)="upload('observations')" aria-labelledby="notes-upload-title">
+        <fieldset>
+          <legend id="notes-upload-title">Archivo de faltantes u observaciones</legend>
+          <label for="notes-file">Libro Excel (.xlsx)</label>
+          <input id="notes-file" name="file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            (change)="selectFile('observations', $event)" aria-describedby="notes-file-help">
+          <p id="notes-file-help" class="hint">Las filas válidas se guardan y las filas con errores se informan en el resultado.</p>
+          <p class="error" role="alert" aria-live="assertive" *ngIf="notesError()">{{ notesError() }}</p>
+          <button class="primary" type="submit" [disabled]="notesLoading()">{{ notesLoading() ? 'Procesando…' : 'Procesar archivo masivo' }}</button>
+        </fieldset>
+      </form>
+      <ng-container *ngIf="notesResult() as result">
+        <p class="result-message" role="status" aria-live="polite">{{ result.acceptedRows }} filas registradas, {{ result.rejectedRows }} rechazadas.</p>
+        <div class="table-wrapper" *ngIf="result.errors.length > 0" role="region" tabindex="0" aria-labelledby="notes-errors-caption">
+          <table><caption id="notes-errors-caption">Filas de la carga masiva que requieren corrección</caption>
+            <thead><tr><th scope="col">Fila</th><th scope="col">ID</th><th scope="col">Problema</th></tr></thead>
+            <tbody><tr *ngFor="let item of result.errors"><th scope="row">{{ item.rowNumber || '—' }}</th><td>{{ item.id || '—' }}</td><td>{{ item.message }}</td></tr></tbody>
+          </table>
+        </div>
+      </ng-container>
+    </article>
+  </div>
+</section>

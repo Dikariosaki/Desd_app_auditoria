@@ -1,0 +1,26 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_HTTP_PORTS: "8080"
+      AUTH_SIGNING_KEY: ${AUTH_SIGNING_KEY:?Set AUTH_SIGNING_KEY in .env}
+      Database__InitializeSchema: ${DATABASE_INITIALIZE_SCHEMA:-false}
+      Swagger__Enabled: ${SWAGGER_ENABLED:-true}
+      Security__UseHttpsRedirection: ${USE_HTTPS_REDIRECTION:-false}
+    ports:
+      - "${API_PORT:-5015}:8080"
+    restart: unless-stopped
+    init: true
+
+  frontend:
+    build:
+      context: frontend
+      dockerfile: Dockerfile
+    ports:
+      - "${WEB_PORT:-4200}:80"
+    depends_on:
+      - api
+    restart: unless-stopped

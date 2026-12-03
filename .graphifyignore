@@ -1,0 +1,7 @@
+.agents/
+.codex/
+**/bin/
+**/obj/
+frontend/node_modules/
+frontend/dist/
+graphify-out/

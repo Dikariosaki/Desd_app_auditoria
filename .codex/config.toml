@@ -1,0 +1,5 @@
+﻿[plugins."modern-web-guidance@googlechrome"]
+enabled = true
+
+[plugins."ponytail@ponytail"]
+enabled = true

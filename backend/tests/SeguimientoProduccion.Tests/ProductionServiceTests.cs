@@ -1,0 +1,277 @@
+using Microsoft.EntityFrameworkCore;
+using ClosedXML.Excel;
+using SeguimientoProduccion.Api.Services;
+using SeguimientoProduccion.Application.Abstractions;
+using SeguimientoProduccion.Application.Contracts;
+using SeguimientoProduccion.Application.Services;
+using SeguimientoProduccion.Domain;
+using SeguimientoProduccion.Infrastructure.Persistence;
+using SeguimientoProduccion.Infrastructure.Security;
+using BC = BCrypt.Net.BCrypt;
+
+namespace SeguimientoProduccion.Tests;
+
+public sealed class ProductionServiceTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 2, 15, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public void InventorySpreadsheet_PreservesTextAndAcceptsPartialDateWithoutInferringYear()
+    {
+        using var workbook = new XLWorkbook();
+        var sheet = workbook.Worksheets.Add("Inventario");
+        WriteInventoryHeaders(sheet);
+        sheet.Cell(2, 1).Value = "26-nov";
+        sheet.Cell(2, 2).Value = "000001";
+        sheet.Cell(2, 4).Value = "00000042";
+        using var stream = new MemoryStream();
+        workbook.SaveAs(stream);
+        stream.Position = 0;
+
+        var result = new ProductionSpreadsheetReader().ReadInventory(stream);
+
+        Assert.Empty(result.Errors);
+        var row = Assert.Single(result.Rows);
+        Assert.Equal("26-nov", row.ReceptionDate);
+        Assert.Equal("000001", row.PysBox);
+        Assert.Equal("00000042", row.Id);
+    }
+
+    [Fact]
+    public void InventorySpreadsheet_RejectsMultipleDataSheets()
+    {
+        using var workbook = new XLWorkbook();
+        var first = workbook.Worksheets.Add("Inventario");
+        WriteInventoryHeaders(first);
+        var second = workbook.Worksheets.Add("Otra hoja");
+        second.Cell(1, 1).Value = "Datos adicionales";
+        using var stream = new MemoryStream();
+        workbook.SaveAs(stream);
+        stream.Position = 0;
+
+        var result = new ProductionSpreadsheetReader().ReadInventory(stream);
+
+        Assert.Empty(result.Rows);
+        Assert.Contains(result.Errors, error => error.Message.Contains("exactamente una hoja", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void InventorySpreadsheet_RejectsFormulaCells()
+    {
+        using var workbook = new XLWorkbook();
+        var sheet = workbook.Worksheets.Add("Inventario");
+        WriteInventoryHeaders(sheet);
+        sheet.Cell(2, 4).FormulaA1 = "1+1";
+        using var stream = new MemoryStream();
+        workbook.SaveAs(stream);
+        stream.Position = 0;
+
+        var result = new ProductionSpreadsheetReader().ReadInventory(stream);
+
+        Assert.Empty(result.Rows);
+        Assert.Contains(result.Errors, error => error.Message.Contains("fórmulas", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void ObservationSpreadsheet_ParsesRequiredColumnsAndFlagsFormulaRows()
+    {
+        using var workbook = new XLWorkbook();
+        var sheet = workbook.Worksheets.Add("Observaciones");
+        sheet.Cell(1, 1).Value = " id ";
+        sheet.Cell(1, 2).Value = " observacion ";
+        sheet.Cell(2, 1).Value = "00000042";
+        sheet.Cell(2, 2).Value = "Revisar expediente";
+        sheet.Cell(3, 1).Value = "formula";
+        sheet.Cell(3, 2).FormulaA1 = "\"No guardar\"";
+        using var stream = new MemoryStream();
+        workbook.SaveAs(stream);
+        stream.Position = 0;
+
+        var result = new ProductionSpreadsheetReader().ReadObservations(stream);
+
+        Assert.Empty(result.Errors);
+        Assert.Equal(2, result.Rows.Count);
+        Assert.Equal("00000042", result.Rows[0].Id);
+        Assert.Equal("Revisar expediente", result.Rows[0].Observation);
+        Assert.True(result.Rows[1].HasFormula);
+    }
+
+    [Fact]
+    public async Task ImportInventory_PreservesTextAndDoesNotInventYearForPartialDate()
+    {
+        await using var db = CreateDb();
+        db.Users.Add(User(10, "operator"));
+        db.LeaderMappings.Add(new LeaderUserMapping { LeaderKey = "ELKIN A. LOPEZ", LeaderName = "ELKIN A. LOPEZ", UserId = 10 });
+        await db.SaveChangesAsync();
+        var service = CreateService(db);
+
+        var result = await service.ImportInventoryAsync("entrada.xlsx", [Row("99959", reception: "26-nov", box: "000001")],
+            new Actor(10, "user", false), CancellationToken.None);
+
+        var record = await db.Entries.SingleAsync();
+        Assert.True(result.Succeeded);
+        Assert.Equal("000001", record.PysBox);
+        Assert.Equal("26-nov", record.ReceptionDateRaw);
+        Assert.Null(record.ReceptionDate);
+        Assert.Equal(10, record.AssignedUserId);
+    }
+
+    [Fact]
+    public async Task ImportInventory_WithDuplicateOrExistingIdRejectsWholeBatch()
+    {
+        await using var db = CreateDb();
+        db.Users.Add(User(10, "operator"));
+        db.Entries.Add(Entry("already-there", 10));
+        await db.SaveChangesAsync();
+        var service = CreateService(db);
+
+        var result = await service.ImportInventoryAsync("entrada.xlsx", [Row("new-id"), Row("already-there", row: 3)],
+            new Actor(10, "user", false), CancellationToken.None);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(0, result.AcceptedRows);
+        Assert.Equal(1, await db.Entries.CountAsync());
+        Assert.Equal(0, await db.Imports.CountAsync());
+    }
+
+    [Fact]
+    public async Task BulkObservationsRejectsDuplicateFormulaAndOutOfScopeRowsButSavesValidRows()
+    {
+        await using var db = CreateDb();
+        db.Users.AddRange(User(10, "manager", "encargado"), User(20, "team-member"), User(30, "other"));
+        db.ManagerUsers.Add(new ManagerUser { ManagerId = 10, UserId = 20 });
+        db.Entries.AddRange(Entry("team-record", 20), Entry("private-record", 30));
+        await db.SaveChangesAsync();
+        var service = CreateService(db);
+        ObservationSpreadsheetRow[] rows =
+        [
+            new(2, "team-record", "Validación del equipo"),
+            new(3, "team-record", "Duplicado"),
+            new(4, "private-record", "Fuera del equipo"),
+            new(5, "new-missing", "", true),
+            new(6, "new-missing", "Duplicado")
+        ];
+
+        var result = await service.ImportObservationsAsync("observaciones.xlsx", rows, new Actor(10, "encargado", false), CancellationToken.None);
+
+        Assert.Equal(1, result.AcceptedRows);
+        Assert.Equal(4, result.RejectedRows);
+        Assert.Contains(result.Errors, error => error.RowNumber == 4 && error.Message.Contains("permiso", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(result.Errors, error => error.RowNumber == 5 && error.Message.Contains("fórmulas", StringComparison.OrdinalIgnoreCase));
+        Assert.Single(await db.Notes.ToListAsync());
+        Assert.Equal("team-record", (await db.Notes.SingleAsync()).ReferenceId);
+    }
+
+    [Fact]
+    public async Task SearchRejectsPersonOutsideManagersTeam()
+    {
+        await using var db = CreateDb();
+        db.Users.AddRange(User(10, "manager", "encargado"), User(20, "other"));
+        await db.SaveChangesAsync();
+        var result = await CreateService(db).SearchAsync(new ProductionSearch(null, 20, null, null),
+            new Actor(10, "encargado", false), CancellationToken.None);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(403, result.StatusCode);
+    }
+
+    [Fact]
+    public async Task AuthenticationVerifiesBcryptHashesAndRejectsInactiveAccounts()
+    {
+        await using var db = CreateDb();
+        var hasher = new BCryptPasswordHasher();
+        var account = User(10, "operator");
+        account.PasswordHash = BC.HashPassword("long-test-password", workFactor: 4);
+        db.Users.Add(account);
+        await db.SaveChangesAsync();
+        var service = new AuthenticationService(new EfProductionRepository(db), hasher);
+
+        Assert.NotNull(await service.AuthenticateAsync("operator", "long-test-password", CancellationToken.None));
+        Assert.Null(await service.AuthenticateAsync("operator", "wrong-password", CancellationToken.None));
+        Assert.False(hasher.Verify("long-test-password", "invalid-hash"));
+        Assert.StartsWith("$2", hasher.Hash("another-test-password"));
+        account.IsActive = false;
+        await db.SaveChangesAsync();
+        Assert.Null(await service.AuthenticateAsync("operator", "long-test-password", CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task CompletionRequiresStartAndTimelineUsesBogotaDate()
+    {
+        await using var db = CreateDb();
+        db.Users.Add(User(10, "operator"));
+        db.Entries.Add(Entry("late-night", 10, completedAt: new DateTimeOffset(2026, 12, 1, 3, 0, 0, TimeSpan.Zero)));
+        await db.SaveChangesAsync();
+        var service = CreateService(db);
+        var actor = new Actor(10, "user", false);
+
+        var completion = await service.CompleteWorkAsync("late-night", actor, CancellationToken.None);
+        var dashboard = await service.GetDashboardAsync(null, null, null, actor, CancellationToken.None);
+
+        Assert.False(completion.IsSuccess);
+        Assert.Equal(new DateOnly(2026, 11, 30), Assert.Single(dashboard.Value!.Timeline).Date);
+    }
+
+    [Fact]
+    public async Task AssignedUserCanStartAndCompleteARecordOnce()
+    {
+        await using var db = CreateDb();
+        db.Users.Add(User(10, "operator"));
+        db.Entries.Add(Entry("assigned", 10));
+        await db.SaveChangesAsync();
+        var time = new MutableTimeProvider(Now);
+        var service = new ProductionService(new EfProductionRepository(db), time);
+        var actor = new Actor(10, "user", false);
+
+        Assert.True((await service.StartWorkAsync("assigned", actor, CancellationToken.None)).IsSuccess);
+        time.Advance(TimeSpan.FromMinutes(35));
+        Assert.True((await service.CompleteWorkAsync("assigned", actor, CancellationToken.None)).IsSuccess);
+        Assert.False((await service.CompleteWorkAsync("assigned", actor, CancellationToken.None)).IsSuccess);
+        Assert.Equal(35, (await db.Entries.SingleAsync()).ProcessingDuration!.Value.TotalMinutes);
+    }
+
+    private static ProductionDbContext CreateDb() => new(new DbContextOptionsBuilder<ProductionDbContext>()
+        .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
+
+    private static ProductionService CreateService(ProductionDbContext db) =>
+        new(new EfProductionRepository(db), new FixedTimeProvider(Now));
+
+    private static AppUser User(int id, string username, string role = "user") => new()
+    {
+        Id = id, Username = username, Role = role, IsActive = true, CreatedAt = Now.UtcDateTime, UpdatedAt = Now.UtcDateTime
+    };
+
+    private static ProductionEntry Entry(string id, int? assignedUserId, DateTimeOffset? completedAt = null) => new()
+    {
+        Id = id, AssignedUserId = assignedUserId, ImportedAt = Now, ImportedByUserId = 10, ImportBatchId = 1,
+        ReceptionDateRaw = "", PysBox = "", ProcessingBox = "", SeriesOrSubseries = "", StorageUnit = "",
+        Type = "", Number = "", Observations = "", Additional = "", LeaderName = "",
+        WorkStartedAt = completedAt?.AddMinutes(-30), WorkCompletedAt = completedAt, ConcurrencyToken = [1]
+    };
+
+    private static ProductionSpreadsheetRow Row(string id, int row = 2, string reception = "", string box = "") =>
+        new(row, reception, box, "C2836", id, "Serie", "Unidad", "ANEXO", "4", "", "", "ELKIN A. LOPEZ");
+
+    private static void WriteInventoryHeaders(IXLWorksheet sheet)
+    {
+        var headers = new[]
+        {
+            "RECEPCION PYS", "CAJA PYS", "CAJA PROC", "ID", "SERIE O SUBSERIE",
+            "IDENTIFICACION DE LA UNIDAD DE ALMACENAMIENTO (EXPEDIENTE, CARPETA, LIBRO)",
+            "TIPO", "NUMERO", "OBSERVACIONES", "ADICIONALES", "LIDER"
+        };
+        for (var index = 0; index < headers.Length; index++) sheet.Cell(1, index + 1).Value = headers[index];
+    }
+
+    private sealed class FixedTimeProvider(DateTimeOffset value) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => value;
+    }
+
+    private sealed class MutableTimeProvider(DateTimeOffset value) : TimeProvider
+    {
+        private DateTimeOffset current = value;
+        public override DateTimeOffset GetUtcNow() => current;
+        public void Advance(TimeSpan duration) => current += duration;
+    }
+}

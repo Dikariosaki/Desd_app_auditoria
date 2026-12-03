@@ -1,0 +1,54 @@
+<section class="panel" aria-labelledby="admin-title">
+  <header><p class="eyebrow">Configuración</p><h2 id="admin-title">Administración</h2><p class="muted">Gestiona cuentas activas, la asignación de líderes y los equipos de encargados.</p></header>
+  <p *ngIf="error()" class="error" role="alert">{{ error() }}</p>
+  <p *ngIf="message()" class="success" role="status" aria-live="polite">{{ message() }}</p>
+
+  <section class="admin-section" aria-labelledby="create-user-title">
+    <h3 id="create-user-title">Crear cuenta</h3>
+    <form (ngSubmit)="createUser()">
+      <fieldset><legend>Datos de acceso</legend>
+        <div class="form-grid">
+          <div><label for="new-username">Usuario</label><input id="new-username" name="username" [(ngModel)]="username" required maxlength="250" autocomplete="username"></div>
+          <div><label for="new-password">Contraseña inicial</label><input id="new-password" name="password" type="password" [(ngModel)]="password" required minlength="12" autocomplete="new-password"></div>
+          <div><label for="new-role">Rol</label><select id="new-role" name="role" [(ngModel)]="role"><option value="user">Usuario</option><option value="encargado">Encargado</option><option value="admin">Administrador</option></select></div>
+        </div>
+        <button class="primary" type="submit" [disabled]="busy()">Crear usuario</button>
+      </fieldset>
+    </form>
+  </section>
+
+  <section class="admin-section" aria-labelledby="users-title">
+    <div class="section-head"><h3 id="users-title">Cuentas existentes</h3><button type="button" class="secondary" (click)="reload()">Actualizar</button></div>
+    <div class="table-wrapper" role="region" tabindex="0" aria-labelledby="users-caption">
+      <table><caption id="users-caption">Usuarios y roles disponibles</caption><thead><tr><th scope="col">Usuario</th><th scope="col">Rol</th><th scope="col">Estado</th><th scope="col">Nueva contraseña</th><th scope="col">Acción</th></tr></thead>
+        <tbody><tr *ngFor="let account of users()">
+          <th scope="row">{{ account.username }}</th>
+          <td><label class="visually-hidden" [for]="'role-' + account.id">Rol de {{ account.username }}</label><select [id]="'role-' + account.id" [(ngModel)]="account.role"><option value="user">Usuario</option><option value="encargado">Encargado</option><option value="admin">Administrador</option></select></td>
+          <td><label class="check-label"><input type="checkbox" [(ngModel)]="account.isActive"> Activa</label></td>
+          <td><label class="visually-hidden" [for]="'password-' + account.id">Contraseña nueva para {{ account.username }}</label><input [id]="'password-' + account.id" #passwordInput type="password" minlength="12" autocomplete="new-password"></td>
+          <td><button class="small-button" type="button" (click)="saveUser(account, passwordInput.value); passwordInput.value = ''">Guardar {{ account.username }}</button></td>
+        </tr><tr *ngIf="users().length === 0"><td colspan="5">No hay cuentas registradas.</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="admin-section" aria-labelledby="leader-map-title">
+    <h3 id="leader-map-title">Asignar líderes del Excel</h3>
+    <p class="muted">Los registros cuyo campo LIDER coincida con el nombre se asignan a la cuenta elegida.</p>
+    <form (ngSubmit)="saveMapping()"><fieldset><legend>Mapeo de nombre de líder a usuario</legend><div class="form-grid">
+      <div><label for="leader-name">Nombre tal como aparece en Excel</label><input id="leader-name" name="leader" [(ngModel)]="leader" required maxlength="250"></div>
+      <div><label for="leader-account">Cuenta asignada</label><select id="leader-account" name="leaderUser" [(ngModel)]="leaderUserId" required><option value="">Selecciona una cuenta</option><option *ngFor="let account of eligibleUsers()" [value]="account.id">{{ account.username }}</option></select></div>
+      <button class="primary" type="submit">Guardar mapeo</button>
+    </div></fieldset></form>
+    <ul class="mapping-list"><li *ngFor="let mapping of mappings()"><span>{{ mapping.leaderName }}</span><span>{{ usernameFor(mapping.userId) }}</span></li></ul>
+  </section>
+
+  <section class="admin-section" aria-labelledby="team-title">
+    <h3 id="team-title">Equipos de encargados</h3>
+    <div class="form-grid team-picker"><div><label for="team-manager">Encargado</label><select id="team-manager" name="manager" [(ngModel)]="managerId" (ngModelChange)="loadTeam()"><option value="">Selecciona un encargado</option><option *ngFor="let account of eligibleManagers()" [value]="account.id">{{ account.username }}</option></select></div></div>
+    <div *ngIf="managerId" class="team-list"><h4>Usuarios vinculados</h4><ul><li *ngFor="let id of teamUserIds()"><span>{{ usernameFor(id) }}</span><button type="button" class="small-button danger" (click)="changeTeam(id, false)">Retirar</button></li><li *ngIf="teamUserIds().length === 0">Este encargado aún no tiene usuarios vinculados.</li></ul>
+      <label for="team-user">Agregar usuario</label><select id="team-user" name="teamUser" [(ngModel)]="teamUserId"><option value="">Selecciona una cuenta</option><option *ngFor="let account of eligibleUsers()" [disabled]="isLinked(account.id)" [value]="account.id">{{ account.username }}</option></select>
+      <button type="button" class="primary" [disabled]="!teamUserId || isLinked(selectedTeamUserId())" (click)="changeTeam(selectedTeamUserId(), true)">Agregar al equipo</button>
+    </div>
+  </section>
+</section>
