@@ -45,7 +45,10 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
             ImportedByUserId = actor.UserId, AcceptedRows = rows.Count
         };
         var leaderMappings = await repository.GetLeaderMappingsAsync(cancellationToken);
-        var byLeader = leaderMappings.ToDictionary(mapping => mapping.LeaderKey, mapping => mapping.UserId, StringComparer.OrdinalIgnoreCase);
+        var activeTenantUserIds = (await repository.GetUsersAsync(cancellationToken))
+            .Where(user => user.IsActive).Select(user => user.Id).ToHashSet();
+        var byLeader = leaderMappings.Where(mapping => activeTenantUserIds.Contains(mapping.UserId))
+            .ToDictionary(mapping => mapping.LeaderKey, mapping => mapping.UserId, StringComparer.OrdinalIgnoreCase);
         var entries = rows.Select(row => new ProductionEntry
         {
             Id = row.Id.Trim(), ReceptionDateRaw = row.ReceptionDate.Trim(), ReceptionDate = ParseFullDate(row.ReceptionDate),

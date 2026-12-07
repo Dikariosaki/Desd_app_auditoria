@@ -23,9 +23,14 @@ public sealed class ProductionSpreadsheetReader
     {
         using var workbook = new XLWorkbook(stream);
         var processableSheets = workbook.Worksheets.Where(worksheet => worksheet.RangeUsed() is not null).ToArray();
-        if (processableSheets.Length > 1)
-            return new([], [new ImportRowError(0, null, "El archivo debe contener exactamente una hoja con datos.")]);
-        var sheet = processableSheets.FirstOrDefault() ?? workbook.Worksheets.FirstOrDefault();
+        var matchingSheets = processableSheets.Where(worksheet => HasHeaders(worksheet, InventoryHeaders)).ToArray();
+        if (matchingSheets.Length > 1)
+            return new([], [new ImportRowError(0, null, "Se encontró más de una hoja con encabezados de inventario. Deja una sola hoja de inventario para evitar importar la incorrecta.")]);
+        if (matchingSheets.Length == 0)
+            return new([], [new ImportRowError(0, null, processableSheets.Length > 1
+                ? "No se encontró una hoja con los encabezados de inventario. Verifica que una de las hojas use la plantilla descargada."
+                : "La hoja no contiene los encabezados de inventario esperados.")]);
+        var sheet = matchingSheets[0];
         if (sheet is null) return new([], [new ImportRowError(0, null, "El archivo no contiene hojas de cálculo.")]);
         var used = sheet.RangeUsed();
         if (used is null) return new([], [new ImportRowError(1, null, "La hoja está vacía.")]);
@@ -120,6 +125,18 @@ public sealed class ProductionSpreadsheetReader
         foreach (var title in expected.Select(Normalize).Where(title => !positions.ContainsKey(title)))
             errors.Add(new ImportRowError(row.RowNumber(), null, $"Falta la columna obligatoria '{expected.First(item => Normalize(item) == title)}'."));
         return (positions, lastColumn, errors);
+    }
+
+    private static bool HasHeaders(IXLWorksheet worksheet, IReadOnlyList<string> expected)
+    {
+        var used = worksheet.RangeUsed();
+        if (used is null) return false;
+        var firstRow = used.FirstRow();
+        var headers = Enumerable.Range(firstRow.FirstCell().Address.ColumnNumber,
+                firstRow.LastCell().Address.ColumnNumber - firstRow.FirstCell().Address.ColumnNumber + 1)
+            .Select(column => Normalize(Cell(worksheet.Row(firstRow.RowNumber()), column)))
+            .ToHashSet(StringComparer.Ordinal);
+        return expected.Select(Normalize).All(headers.Contains);
     }
 
     private static string Cell(IXLRow row, int column) => row.Cell(column).GetFormattedString(CultureInfo.GetCultureInfo("es-CO")).Trim();
