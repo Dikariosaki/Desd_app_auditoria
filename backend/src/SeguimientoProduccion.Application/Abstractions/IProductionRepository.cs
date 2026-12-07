@@ -44,6 +44,8 @@ public interface IProductionRepository
         IReadOnlyCollection<int> visibleUserIds, bool allUsers, int? selectedUserId,
         DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken);
     Task<AuditResultsDashboard> GetAuditResultsDashboardAsync(IReadOnlyCollection<int> visibleUserIds, int? selectedUserId, CancellationToken cancellationToken);
+    Task<IReadOnlyList<AuditResultFileRow>?> GetAuditResultFilesAsync(int resultId, IReadOnlyCollection<int> visibleUserIds, CancellationToken cancellationToken);
+    Task<IReadOnlyList<AuditResultPageRow>?> GetAuditResultPagesAsync(int resultId, int fileId, IReadOnlyCollection<int> visibleUserIds, CancellationToken cancellationToken);
 }
 
 public interface IPasswordHasher

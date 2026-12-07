@@ -68,6 +68,17 @@ public sealed class AuditResultPrediction
     public int ResultId { get; set; }
     public int ResultFileId { get; set; }
     public int Page { get; set; }
+    public bool Rotation { get; set; }
+    public decimal? RotationConfidence { get; set; }
+    public bool Inclination { get; set; }
+    public decimal? InclinationConfidence { get; set; }
+    public bool Crop { get; set; }
+    public decimal? CropConfidence { get; set; }
+    public bool Legibility { get; set; }
+    public decimal? LegibilityConfidence { get; set; }
+    public decimal? InferenceTime { get; set; }
+    public bool Blank { get; set; }
+    public decimal? BlankConfidence { get; set; }
 }
 
 public sealed class AuditResultDuplicate

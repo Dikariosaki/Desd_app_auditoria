@@ -65,8 +65,13 @@ public sealed record AuditResultsDashboard(
     IReadOnlyList<RecentAuditResult> Recent);
 
 public sealed record RecentAuditResult(
-    string CollectionId, int UserId, string Username, DateTime CreatedAt, string Status, int Files, int Pages,
+    int ResultId, string CollectionId, int UserId, string Username, DateTime CreatedAt, string Status, int Files, int Pages,
     int FilesProcessed, int Items, int ItemsProcessed, int PredictedPages, int Duplicates);
+
+public sealed record AuditResultFileRow(int Id, string FileName, int Pages, long SizeBytes, int Predictions, int Items, int Duplicates);
+public sealed record AuditResultPageRow(int Page, bool Rotation, decimal? RotationConfidence, bool Inclination,
+    decimal? InclinationConfidence, bool Crop, decimal? CropConfidence, bool Legibility, decimal? LegibilityConfidence,
+    bool Blank, decimal? BlankConfidence, decimal? InferenceTime);
 
 public sealed record DailyProduction(DateOnly Date, int Completed);
 public sealed record PersonProduction(int? UserId, string Person, int Total, int Completed, double? AverageMinutes);

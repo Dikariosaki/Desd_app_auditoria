@@ -122,6 +122,17 @@ public sealed class ProductionDbContext(DbContextOptions<ProductionDbContext> op
             entity.Property(prediction => prediction.ResultId).HasColumnName("result_id");
             entity.Property(prediction => prediction.ResultFileId).HasColumnName("result_file_id");
             entity.Property(prediction => prediction.Page).HasColumnName("pagina");
+            entity.Property(prediction => prediction.Rotation).HasColumnName("rotacion");
+            entity.Property(prediction => prediction.RotationConfidence).HasColumnName("rotacion_confianza_pct");
+            entity.Property(prediction => prediction.Inclination).HasColumnName("inclinacion");
+            entity.Property(prediction => prediction.InclinationConfidence).HasColumnName("inclinacion_confianza_pct");
+            entity.Property(prediction => prediction.Crop).HasColumnName("corte");
+            entity.Property(prediction => prediction.CropConfidence).HasColumnName("corte_confianza_pct");
+            entity.Property(prediction => prediction.Legibility).HasColumnName("legibilidad");
+            entity.Property(prediction => prediction.LegibilityConfidence).HasColumnName("legibilidad_confianza_pct");
+            entity.Property(prediction => prediction.InferenceTime).HasColumnName("tiempo_inferencia");
+            entity.Property(prediction => prediction.Blank).HasColumnName("blanco");
+            entity.Property(prediction => prediction.BlankConfidence).HasColumnName("blanco_confianza_pct");
         });
 
         modelBuilder.Entity<AuditResultDuplicate>(entity =>

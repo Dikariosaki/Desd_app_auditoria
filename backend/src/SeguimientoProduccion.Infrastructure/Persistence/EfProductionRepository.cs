@@ -364,6 +364,7 @@ public sealed class EfProductionRepository(ProductionDbContext db) : IProduction
 
         var recent = await results.OrderByDescending(result => result.CreatedAt).ThenByDescending(result => result.Id)
             .Select(result => new RecentAuditResult(
+                result.Id,
                 result.CollectionId,
                 result.UserId,
                 db.Users.Where(user => user.Id == result.UserId).Select(user => user.Username).FirstOrDefault() ?? "Usuario no disponible",
@@ -380,5 +381,35 @@ public sealed class EfProductionRepository(ProductionDbContext db) : IProduction
 
         return new AuditResultsDashboard(collections, files, filesProcessed, items, itemsProcessed,
             predictedPages, duplicates, failedCollections, recent);
+    }
+
+    public async Task<IReadOnlyList<AuditResultFileRow>?> GetAuditResultFilesAsync(
+        int resultId, IReadOnlyCollection<int> visibleUserIds, CancellationToken cancellationToken)
+    {
+        var resultExists = await db.AuditResults.AsNoTracking().AnyAsync(result => result.Id == resultId
+            && result.DeletedAt == null && visibleUserIds.Contains(result.UserId), cancellationToken);
+        if (!resultExists) return null;
+        var files = await db.AuditResultFiles.AsNoTracking().Where(file => file.ResultId == resultId)
+            .OrderBy(file => file.FileName).Select(file => new AuditResultFileRow(
+                file.Id, file.FileName, file.Pages, file.SizeBytes,
+                db.AuditResultPredictions.Count(prediction => prediction.ResultFileId == file.Id),
+                db.AuditResultItems.Count(item => item.ResultFileId == file.Id),
+                db.AuditResultDuplicates.Count(duplicate => db.AuditResultItems.Any(item => item.Id == duplicate.ResultItemId && item.ResultFileId == file.Id))))
+            .ToListAsync(cancellationToken);
+        return files;
+    }
+
+    public async Task<IReadOnlyList<AuditResultPageRow>?> GetAuditResultPagesAsync(
+        int resultId, int fileId, IReadOnlyCollection<int> visibleUserIds, CancellationToken cancellationToken)
+    {
+        var fileIsAccessible = await db.AuditResultFiles.AsNoTracking().AnyAsync(file => file.Id == fileId && file.ResultId == resultId
+            && db.AuditResults.Any(result => result.Id == file.ResultId && result.DeletedAt == null && visibleUserIds.Contains(result.UserId)), cancellationToken);
+        if (!fileIsAccessible) return null;
+        return await db.AuditResultPredictions.AsNoTracking().Where(prediction => prediction.ResultFileId == fileId && prediction.ResultId == resultId)
+            .OrderBy(prediction => prediction.Page)
+            .Select(prediction => new AuditResultPageRow(prediction.Page, prediction.Rotation, prediction.RotationConfidence,
+                prediction.Inclination, prediction.InclinationConfidence, prediction.Crop, prediction.CropConfidence,
+                prediction.Legibility, prediction.LegibilityConfidence, prediction.Blank, prediction.BlankConfidence,
+                prediction.InferenceTime)).ToListAsync(cancellationToken);
     }
 }

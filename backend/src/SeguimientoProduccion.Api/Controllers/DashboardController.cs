@@ -16,4 +16,12 @@ public sealed class DashboardController(ProductionService production, AuditResul
     [HttpGet("results")]
     public async Task<IActionResult> GetResults([FromQuery] int? userId, CancellationToken cancellationToken) =>
         FromResult(await auditResults.GetDashboardAsync(userId, CurrentActor, cancellationToken));
+
+    [HttpGet("results/{resultId:int}/files")]
+    public async Task<IActionResult> GetResultFiles(int resultId, CancellationToken cancellationToken) =>
+        FromResult(await auditResults.GetFilesAsync(resultId, CurrentActor, cancellationToken));
+
+    [HttpGet("results/{resultId:int}/files/{fileId:int}/pages")]
+    public async Task<IActionResult> GetResultPages(int resultId, int fileId, CancellationToken cancellationToken) =>
+        FromResult(await auditResults.GetPagesAsync(resultId, fileId, CurrentActor, cancellationToken));
 }

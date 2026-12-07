@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
-import { AuditResultsDashboard, DashboardMetrics, Person } from '../../core/models';
+import { AuditResultFile, AuditResultPage, AuditResultsDashboard, DashboardMetrics, Person } from '../../core/models';
 
 @Component({
   selector: 'app-dashboard',
@@ -21,6 +21,12 @@ export class DashboardComponent implements OnInit {
   readonly auditResults = signal<AuditResultsDashboard | null>(null);
   readonly resultsError = signal('');
   readonly resultsLoading = signal(false);
+  readonly expandedResultId = signal<number | null>(null);
+  readonly expandedFileId = signal<number | null>(null);
+  readonly resultFiles = signal<AuditResultFile[]>([]);
+  readonly resultPages = signal<AuditResultPage[]>([]);
+  readonly detailLoading = signal(false);
+  readonly detailError = signal('');
   readonly people = signal<Person[]>([]);
   readonly error = signal('');
   readonly loading = signal(false);
@@ -37,6 +43,7 @@ export class DashboardComponent implements OnInit {
   }
 
   loadAuditResults(): void {
+    this.expandedResultId.set(null); this.expandedFileId.set(null); this.resultFiles.set([]); this.resultPages.set([]);
     this.resultsLoading.set(true);
     this.resultsError.set('');
     const userId = this.resultsSelectedUserId ? Number(this.resultsSelectedUserId) : undefined;
@@ -47,6 +54,18 @@ export class DashboardComponent implements OnInit {
         this.resultsError.set(error.error?.error ?? 'No fue posible cargar los resultados de auditoría.');
       },
     });
+  }
+
+  toggleResultFiles(resultId: number): void {
+    if (this.expandedResultId() === resultId) { this.expandedResultId.set(null); this.expandedFileId.set(null); return; }
+    this.expandedResultId.set(resultId); this.expandedFileId.set(null); this.resultPages.set([]); this.detailError.set(''); this.detailLoading.set(true);
+    this.api.auditResultFiles(resultId).subscribe({ next: files => { this.resultFiles.set(files); this.detailLoading.set(false); }, error: error => { this.detailLoading.set(false); this.detailError.set(error.error?.error ?? 'No fue posible cargar los archivos.'); } });
+  }
+
+  toggleFilePages(resultId: number, fileId: number): void {
+    if (this.expandedFileId() === fileId) { this.expandedFileId.set(null); return; }
+    this.expandedFileId.set(fileId); this.detailError.set(''); this.detailLoading.set(true);
+    this.api.auditResultPages(resultId, fileId).subscribe({ next: pages => { this.resultPages.set(pages); this.detailLoading.set(false); }, error: error => { this.detailLoading.set(false); this.detailError.set(error.error?.error ?? 'No fue posible cargar las páginas.'); } });
   }
 
   canFilterPeople(): boolean {

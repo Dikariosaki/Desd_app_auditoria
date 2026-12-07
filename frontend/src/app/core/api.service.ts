@@ -2,7 +2,7 @@ import { Injectable } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import {
-  AssignmentBatchResult, AssignmentPage, AuditResultsDashboard, Company, DashboardMetrics, ImportSummary, LeaderMapping, LeaderMappingImpact, LoginResponse, Person, ProductionNote,
+  AssignmentBatchResult, AssignmentPage, AuditResultFile, AuditResultPage, AuditResultsDashboard, Company, DashboardMetrics, ImportSummary, LeaderMapping, LeaderMappingImpact, LoginResponse, Person, ProductionNote,
   ProductionRecord, RecordLookup, UserAccount,
 } from './models';
 
@@ -24,6 +24,10 @@ export class ApiService {
     let params = new HttpParams();
     if (userId) params = params.set('userId', userId);
     return this.http.get<AuditResultsDashboard>('/api/dashboard/results', { params });
+  }
+  auditResultFiles(resultId: number): Observable<AuditResultFile[]> { return this.http.get<AuditResultFile[]>(`/api/dashboard/results/${resultId}/files`); }
+  auditResultPages(resultId: number, fileId: number): Observable<AuditResultPage[]> {
+    return this.http.get<AuditResultPage[]>(`/api/dashboard/results/${resultId}/files/${fileId}/pages`);
   }
 
   searchRecords(filters: { query?: string; userId?: number; from?: string; to?: string; take?: number }): Observable<ProductionRecord[]> {

@@ -48,6 +48,7 @@ export interface AuditResultsDashboard {
 }
 
 export interface RecentAuditResult {
+  resultId: number;
   collectionId: string;
   userId: number;
   username: string;
@@ -60,6 +61,21 @@ export interface RecentAuditResult {
   itemsProcessed: number;
   predictedPages: number;
   duplicates: number;
+}
+export interface AuditResultFile { id: number; fileName: string; pages: number; sizeBytes: number; predictions: number; items: number; duplicates: number; }
+export interface AuditResultPage {
+  page: number;
+  rotation: boolean;
+  rotationConfidence: number | null;
+  inclination: boolean;
+  inclinationConfidence: number | null;
+  crop: boolean;
+  cropConfidence: number | null;
+  legibility: boolean;
+  legibilityConfidence: number | null;
+  blank: boolean;
+  blankConfidence: number | null;
+  inferenceTime: number | null;
 }
 
 export interface Person {
