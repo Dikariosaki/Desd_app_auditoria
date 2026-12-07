@@ -107,29 +107,29 @@ El sistema DEBE permitir que el usuario asignado inicie y finalice el trabajo de
 
 ### Requisito: filtrar producción por persona
 
-El sistema DEBE permitir filtrar y consultar registros por persona, aplicando en el backend el alcance del usuario autenticado. Administradores pueden consultar todas las personas; encargados, su cuenta y usuarios vinculados en `dbo.encargado_users`; usuarios, únicamente los registros asignados a su propia cuenta. El frontend no constituye un control de acceso.
+El sistema DEBE permitir filtrar y consultar Produccion por persona, aplicando en el backend el alcance del usuario autenticado. Administradores pueden consultar todas las personas; encargados, su cuenta y usuarios vinculados en `dbo.encargado_users`; usuarios, únicamente los Produccion asignados a su propia cuenta. El frontend no constituye un control de acceso.
 
 #### Escenario: usuario consulta una persona permitida
 
 - DADO que la persona seleccionada está dentro del alcance autorizado
 - CUANDO aplica el filtro
-- ENTONCES el sistema devuelve solo los registros de esa persona
+- ENTONCES el sistema devuelve solo los Produccion de esa persona
 
 #### Escenario: usuario solicita una persona no permitida
 
 - DADO que la persona seleccionada está fuera del alcance del rol
-- CUANDO filtra o solicita sus registros directamente a la API
+- CUANDO filtra o solicita sus Produccion directamente a la API
 - ENTONCES el backend deniega la solicitud sin devolver datos de esa persona
 
 ### Requisito: consultar dashboard de producción
 
-El dashboard DEBE ofrecer el volumen de registros completados, una serie diaria por fecha de finalización y el tiempo promedio transcurrido de los registros completados. Se permiten filtros por persona y un rango inclusivo de fechas aplicado sobre la fecha de finalización. Los registros sin inicio y finalización no cuentan en las métricas de tiempo ni de producción completada. Las fechas de recepción incompletas o ambiguas no se usan como fechas analíticas. Los días se calculan en `America/Bogota`. Si no hay filas que cumplan los filtros, el dashboard informa que no hay datos.
+El dashboard DEBE ofrecer el volumen de Produccion completados, una serie diaria por fecha de finalización y el tiempo promedio transcurrido de los Produccion completados. Se permiten filtros por persona y un rango inclusivo de fechas aplicado sobre la fecha de finalización. Los Produccion sin inicio y finalización no cuentan en las métricas de tiempo ni de producción completada. Las fechas de recepción incompletas o ambiguas no se usan como fechas analíticas. Los días se calculan en `America/Bogota`. Si no hay filas que cumplan los filtros, el dashboard informa que no hay datos.
 
 #### Escenario: ver métricas dentro del filtro
 
-- DADO que existen registros completados dentro del rango y alcance permitidos
+- DADO que existen Produccion completados dentro del rango y alcance permitidos
 - CUANDO el usuario abre el dashboard o aplica filtros
-- ENTONCES ve el volumen, la serie diaria y el tiempo promedio calculados con esos registros
+- ENTONCES ve el volumen, la serie diaria y el tiempo promedio calculados con esos Produccion
 
 #### Escenario: no hay resultados
 
