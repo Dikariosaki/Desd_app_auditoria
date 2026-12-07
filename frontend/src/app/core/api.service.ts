@@ -2,7 +2,7 @@ import { Injectable } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import {
-  DashboardMetrics, ImportSummary, LeaderMapping, LoginResponse, Person, ProductionNote,
+  AssignmentBatchResult, AssignmentPage, AuditResultsDashboard, Company, DashboardMetrics, ImportSummary, LeaderMapping, LeaderMappingImpact, LoginResponse, Person, ProductionNote,
   ProductionRecord, RecordLookup, UserAccount,
 } from './models';
 
@@ -18,6 +18,12 @@ export class ApiService {
     if (filters.from) params = params.set('from', filters.from);
     if (filters.to) params = params.set('to', filters.to);
     return this.http.get<DashboardMetrics>('/api/dashboard', { params });
+  }
+
+  auditResultsDashboard(userId?: number): Observable<AuditResultsDashboard> {
+    let params = new HttpParams();
+    if (userId) params = params.set('userId', userId);
+    return this.http.get<AuditResultsDashboard>('/api/dashboard/results', { params });
   }
 
   searchRecords(filters: { query?: string; userId?: number; from?: string; to?: string; take?: number }): Observable<ProductionRecord[]> {
@@ -48,6 +54,10 @@ export class ApiService {
   }
 
   users(): Observable<UserAccount[]> { return this.http.get<UserAccount[]>('/api/admin/users'); }
+  companies(): Observable<Company[]> { return this.http.get<Company[]>('/api/admin/companies'); }
+  createCompany(input: { codigo: string; nombre: string }): Observable<Company> {
+    return this.http.post<Company>('/api/admin/companies', input);
+  }
   createUser(input: { username: string; password: string; role: string }): Observable<UserAccount> {
     return this.http.post<UserAccount>('/api/admin/users', input);
   }
@@ -57,6 +67,17 @@ export class ApiService {
   leaderMappings(): Observable<LeaderMapping[]> { return this.http.get<LeaderMapping[]>('/api/admin/leader-mappings'); }
   saveLeaderMapping(leader: string, userId: number): Observable<LeaderMapping> {
     return this.http.put<LeaderMapping>('/api/admin/leader-mappings', { leader, userId });
+  }
+  previewLeaderMapping(leader: string, userId: number): Observable<LeaderMappingImpact> {
+    return this.http.post<LeaderMappingImpact>('/api/admin/leader-mappings/preview', { leader, userId });
+  }
+  assignments(filters: { query?: string; assignmentState?: string; assignedUserId?: number; page?: number; pageSize?: number }): Observable<AssignmentPage> {
+    let params = new HttpParams();
+    for (const [key, value] of Object.entries(filters)) if (value !== undefined && value !== '') params = params.set(key, value);
+    return this.http.get<AssignmentPage>('/api/admin/assignments', { params });
+  }
+  assignRecords(recordIds: string[], userId: number): Observable<AssignmentBatchResult> {
+    return this.http.put<AssignmentBatchResult>('/api/admin/production/assignments', { recordIds, userId });
   }
   managerUsers(managerId: number): Observable<number[]> { return this.http.get<number[]>(`/api/admin/manager-users/${managerId}`); }
   addManagerUser(managerId: number, userId: number): Observable<void> {

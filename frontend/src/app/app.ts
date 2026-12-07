@@ -1,30 +1,65 @@
 import { CommonModule } from '@angular/common';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, ElementRef, ViewChild, effect, inject, signal } from '@angular/core';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { filter, map } from 'rxjs';
 import { AuthService } from './core/auth.service';
-import { DashboardComponent } from './features/dashboard/dashboard.component';
-import { ImportCenterComponent } from './features/imports/import-center.component';
-import { LoginComponent } from './features/login/login.component';
-import { AdminPanelComponent } from './features/admin/admin-panel.component';
-import { RecordSearchComponent } from './features/records/record-search.component';
-
-type Section = 'dashboard' | 'records' | 'imports' | 'admin';
 
 @Component({
   selector: 'app-root',
-  standalone: true,
-  imports: [CommonModule, LoginComponent, DashboardComponent, RecordSearchComponent, ImportCenterComponent, AdminPanelComponent],
+  imports: [CommonModule, RouterLink, RouterLinkActive, RouterOutlet],
   templateUrl: './app.html',
-  styleUrl: './app.scss',
 })
 export class App {
   private readonly auth = inject(AuthService);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  @ViewChild('mobileNavigation') private mobileNavigation?: ElementRef<HTMLDialogElement>;
   readonly user = this.auth.user;
-  readonly section = signal<Section>('dashboard');
-  readonly refreshKey = signal(0);
-  readonly isAdmin = computed(() => this.user()?.isAdmin === true || this.user()?.role.toLowerCase() === 'admin');
-  readonly canImport = computed(() => this.isAdmin() || ['encargado', 'manager'].includes(this.user()?.role.toLowerCase() ?? ''));
+  readonly empresa = this.auth.empresa;
+  readonly isAdmin = this.auth.isAdmin;
+  readonly isSuperAdmin = this.auth.isSuperAdmin;
+  readonly canImport = this.auth.canImport;
+  readonly sidebarCollapsed = signal(false);
+  readonly mobileNavigationOpen = signal(false);
+  private readonly navigated = this.router.events.pipe(filter(event => event instanceof NavigationEnd));
+  readonly sectionTitle = toSignal(this.navigated.pipe(map(() => this.route.firstChild?.snapshot.title)), {
+    initialValue: this.route.snapshot.firstChild?.title,
+  });
 
-  select(section: Section): void { this.section.set(section); }
-  changed(): void { this.refreshKey.update(value => value + 1); }
-  logout(): void { this.auth.logout(); this.section.set('dashboard'); }
+  constructor() {
+    this.navigated.pipe(takeUntilDestroyed()).subscribe(() => this.closeMobileNavigation());
+    let signedIn = !!this.user();
+    effect(() => {
+      const hasUser = !!this.user();
+      if (signedIn && !hasUser) {
+        void this.router.navigate(['/acceso'], {
+          replaceUrl: true,
+          queryParams: this.auth.expired() ? { volver: this.router.url } : {},
+        });
+      }
+      signedIn = hasUser;
+    });
+  }
+
+  toggleSidebar(): void { this.sidebarCollapsed.update(collapsed => !collapsed); }
+
+  openMobileNavigation(): void {
+    const dialog = this.mobileNavigation?.nativeElement;
+    if (!dialog || dialog.open) return;
+    dialog.showModal();
+    this.mobileNavigationOpen.set(true);
+  }
+
+  closeMobileNavigation(): void {
+    const dialog = this.mobileNavigation?.nativeElement;
+    if (dialog?.open) dialog.close();
+    this.mobileNavigationOpen.set(false);
+  }
+
+  dismissMobileNavigation(event: MouseEvent): void {
+    if (event.target === event.currentTarget) this.closeMobileNavigation();
+  }
+
+  logout(): void { this.auth.logout(); }
 }

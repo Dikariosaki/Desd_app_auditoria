@@ -1,23 +1,102 @@
-<a class="skip-link" href="#main-content">Saltar al contenido</a>
-<app-login *ngIf="!user()"></app-login>
-
-<div class="app-shell" *ngIf="user() as account">
-  <header class="topbar">
-    <a class="brand" href="#main-content" (click)="select('dashboard')">DESD <span>Seguimiento de producción</span></a>
-    <div class="account-menu"><span>{{ account.username }}</span><span class="role-badge">{{ isAdmin() ? 'Administrador' : account.role }}</span><button type="button" class="secondary" (click)="logout()">Cerrar sesión</button></div>
-  </header>
-  <nav class="main-nav" aria-label="Secciones principales">
-    <button type="button" [attr.aria-current]="section() === 'dashboard' ? 'page' : null" (click)="select('dashboard')">Dashboard</button>
-    <button type="button" [attr.aria-current]="section() === 'records' ? 'page' : null" (click)="select('records')">Inventario</button>
-    <button *ngIf="canImport()" type="button" [attr.aria-current]="section() === 'imports' ? 'page' : null" (click)="select('imports')">Importaciones</button>
-    <button *ngIf="isAdmin()" type="button" [attr.aria-current]="section() === 'admin' ? 'page' : null" (click)="select('admin')">Administración</button>
+<ng-template #navigationItems let-collapsed="collapsed">
+  <nav class="primary-nav" aria-label="Secciones principales">
+    <div class="nav-group">
+      <p class="nav-label">Trabajo</p>
+      <a title="Producción" aria-label="Producción"
+        routerLink="/produccion" routerLinkActive="active" ariaCurrentWhenActive="page" (click)="closeMobileNavigation()">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5m0 14h16M7 15l4-4 3 2 5-6" /></svg>
+        <span *ngIf="!collapsed">Producción</span>
+      </a>
+      <a title="Inventario" aria-label="Inventario"
+        routerLink="/inventario" routerLinkActive="active" ariaCurrentWhenActive="page" (click)="closeMobileNavigation()">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 7 8-4 8 4-8 4-8-4Zm0 0v10l8 4 8-4V7M12 11v10" /></svg>
+        <span *ngIf="!collapsed">Inventario</span>
+      </a>
+    </div>
+    <div class="nav-group" *ngIf="canImport() || isAdmin()">
+      <p class="nav-label">Gestión</p>
+      <a *ngIf="canImport()" title="Importaciones" aria-label="Importaciones"
+        routerLink="/importaciones" routerLinkActive="active" ariaCurrentWhenActive="page" (click)="closeMobileNavigation()">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m0 0L8 7m4-4 4 4M5 13v7h14v-7" /></svg>
+        <span *ngIf="!collapsed">Importaciones</span>
+      </a>
+      <a *ngIf="isAdmin()" title="Administración" aria-label="Administración"
+        routerLink="/administracion" routerLinkActive="active" ariaCurrentWhenActive="page" (click)="closeMobileNavigation()">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m7-9a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm7-7.5a4 4 0 0 1 0 7.75M22 21v-2a4 4 0 0 0-3-3.87" /></svg>
+        <span *ngIf="!collapsed">Administración</span>
+      </a>
+      <a *ngIf="isAdmin()" title="Asignaciones" aria-label="Asignaciones"
+        routerLink="/asignaciones" routerLinkActive="active" ariaCurrentWhenActive="page" (click)="closeMobileNavigation()">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h9M4 18h6m7-3 2 2 4-5" /></svg>
+        <span *ngIf="!collapsed">Asignaciones</span>
+      </a>
+      <a *ngIf="isSuperAdmin()" title="Empresas" aria-label="Empresas"
+        routerLink="/empresas" routerLinkActive="active" ariaCurrentWhenActive="page" (click)="closeMobileNavigation()">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18M5 21V5l7-3 7 3v16M9 8h1m4 0h1m-6 4h1m4 0h1m-6 4h1m4 0h1" /></svg>
+        <span *ngIf="!collapsed">Empresas</span>
+      </a>
+    </div>
   </nav>
-  <main id="main-content" tabindex="-1">
-    <h1 class="visually-hidden">Seguimiento de producción</h1>
-    <app-dashboard *ngIf="section() === 'dashboard'" [refreshKey]="refreshKey()"></app-dashboard>
-    <app-record-search *ngIf="section() === 'records'" [refreshKey]="refreshKey()" (changed)="changed()"></app-record-search>
-    <app-import-center *ngIf="section() === 'imports' && canImport()" (imported)="changed()"></app-import-center>
-    <app-admin-panel *ngIf="section() === 'admin' && isAdmin()"></app-admin-panel>
-  </main>
-  <footer>Seguimiento de producción · Zona horaria Colombia</footer>
+</ng-template>
+
+<div [class.app-shell]="user()">
+  <a *ngIf="user()" class="skip-link" href="#main-content" (click)="$event.preventDefault(); mainContent.focus()">Saltar al contenido</a>
+  <header class="topbar" *ngIf="user() as account">
+    <button #mobileMenuButton class="mobile-menu-toggle" type="button" aria-label="Abrir navegación"
+      aria-controls="mobile-navigation" [attr.aria-expanded]="mobileNavigationOpen()" (click)="openMobileNavigation()">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
+    </button>
+    <a class="brand" routerLink="/produccion">
+      <span class="brand-mark" aria-hidden="true">D</span>
+      <span class="brand-copy"><strong>DESD</strong><span>Seguimiento de producción</span></span>
+    </a>
+    <div class="account-menu">
+      <span class="tenant-badge" *ngIf="empresa() as selectedEmpresa" [title]="selectedEmpresa.nombre">{{ selectedEmpresa.nombre }}</span>
+      <span class="account-avatar" aria-hidden="true">{{ account.username.slice(0, 1).toUpperCase() }}</span>
+      <span class="account-details"><strong>{{ account.username }}</strong><span>{{ isAdmin() ? 'Administrador' : account.role }}</span></span>
+      <button type="button" class="logout-button" (click)="logout()">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 17l5-5-5-5m5 5H3m10-9h5a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3h-5" /></svg>
+        <span>Cerrar sesión</span>
+      </button>
+    </div>
+  </header>
+
+  <div [class.app-body]="user()" [class.sidebar-collapsed]="sidebarCollapsed()">
+    <aside *ngIf="user()" class="sidebar" [class.is-collapsed]="sidebarCollapsed()" aria-label="Navegación">
+      <button class="sidebar-toggle" type="button" (click)="toggleSidebar()"
+        [attr.aria-label]="sidebarCollapsed() ? 'Expandir menú lateral' : 'Contraer menú lateral'"
+        [attr.title]="sidebarCollapsed() ? 'Expandir menú lateral' : 'Contraer menú lateral'">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="sidebarCollapsed() ? 'm9 18 6-6-6-6' : 'm15 18-6-6 6-6'" /></svg>
+        <span *ngIf="!sidebarCollapsed()">Contraer menú</span>
+      </button>
+      <ng-container *ngTemplateOutlet="navigationItems; context: { collapsed: sidebarCollapsed() }"></ng-container>
+      <div class="sidebar-footnote" *ngIf="!sidebarCollapsed()">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span>Zona horaria Colombia</span>
+      </div>
+    </aside>
+
+    <main #mainContent id="main-content" tabindex="-1">
+      <div [class.main-inner]="user()" [hidden]="!user() && sectionTitle() !== 'Iniciar sesión'">
+        <header *ngIf="user()" class="page-heading">
+          <h1>{{ sectionTitle() }}</h1>
+        </header>
+        <router-outlet />
+        <footer *ngIf="user()" class="app-footer">DESD <span aria-hidden="true">·</span> Seguimiento de producción <span aria-hidden="true">·</span> Colombia</footer>
+      </div>
+    </main>
+  </div>
+
+  <dialog *ngIf="user()" #mobileNavigation id="mobile-navigation" class="mobile-navigation" aria-labelledby="mobile-navigation-title"
+    (click)="dismissMobileNavigation($event)" (close)="mobileNavigationOpen.set(false)">
+    <div class="mobile-navigation-panel">
+      <div class="mobile-navigation-heading">
+        <h2 id="mobile-navigation-title">Secciones</h2>
+        <button type="button" class="icon-button" aria-label="Cerrar navegación" autofocus (click)="closeMobileNavigation()">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+        </button>
+      </div>
+      <ng-container *ngTemplateOutlet="navigationItems; context: { collapsed: false }"></ng-container>
+    </div>
+  </dialog>
 </div>

@@ -1,24 +1,54 @@
-.admin-section { margin-top: 2rem; padding-top: 1.5rem; border-top: 1px solid #dce4ed; }
-.admin-section h3 { margin-top: 0; color: #193c5e; }
-.admin-section h4 { margin-bottom: .5rem; }
-.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 1rem; align-items: end; margin: .75rem 0 1rem; }
-.form-grid > div { display: grid; gap: .35rem; }
-.form-grid input, .form-grid select, .table-wrapper input, .table-wrapper select { width: 100%; min-height: 44px; padding: .55rem .65rem; border: 1px solid #aebdcc; border-radius: .35rem; color: #1c2d3d; background: white; }
-label { font-weight: 600; }
-.primary, .small-button { color: #fff; background: #173f75; }
-.primary, .secondary { min-height: 44px; padding: .6rem .9rem; border: 0; border-radius: .45rem; font: inherit; font-weight: 700; cursor: pointer; }
-.secondary { color: #173f75; background: #e8f0fa; }
-.small-button { min-height: 40px; padding: .45rem .7rem; border: 0; border-radius: .4rem; font: inherit; font-weight: 700; cursor: pointer; }
-.primary:disabled { opacity: .55; cursor: not-allowed; }
-fieldset { min-width: 0; border: 1px solid #d5dee8; border-radius: .5rem; padding: 1rem; }
-legend { padding: 0 .35rem; font-weight: 700; }
-.section-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-.check-label { display: inline-flex; min-height: 44px; align-items: center; gap: .5rem; }
-.check-label input { width: 1.2rem; height: 1.2rem; }
-.mapping-list, .team-list ul { list-style: none; padding: 0; }
-.mapping-list li, .team-list li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .65rem .25rem; border-bottom: 1px solid #e3e9ef; }
-.team-list { max-width: 620px; margin-top: 1rem; }
-.danger { border-color: #b94141; color: #8b1f1f; }
-.form-grid input:focus-visible, .form-grid select:focus-visible, .table-wrapper input:focus-visible, .table-wrapper select:focus-visible, button:focus-visible, .table-wrapper:focus-visible { outline: 3px solid #f0a928; outline-offset: 3px; }
-.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
-@media (max-width: 640px) { .section-head { align-items: flex-start; flex-direction: column; } .table-wrapper { overflow-x: auto; } .table-wrapper table { min-width: 760px; } }
+:host { display: block; }
+.admin-page { display: grid; gap: 1rem; }
+.admin-heading h2 { margin: 0; font-size: clamp(1.35rem, 2vw, 1.7rem); font-weight: 650; letter-spacing: -.025em; }
+.admin-heading p { margin: .3rem 0 0; color: var(--muted-ink); font-size: .9rem; }
+.admin-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); align-items: start; gap: 1rem; }
+.account-overview { display: grid; grid-column: 1 / -1; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .8rem; }
+.overview-tile { position: relative; display: grid; min-block-size: 7.7rem; grid-template-columns: auto 1fr; align-content: center; align-items: center; gap: .1rem .85rem; overflow: hidden; padding: 1rem 1.1rem; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); }
+.overview-tile::after { position: absolute; inline-size: 6rem; block-size: 6rem; inset-block-end: -3.8rem; inset-inline-end: -1.7rem; border-radius: 50%; background: currentColor; content: ''; opacity: .07; }
+.overview-mark { display: grid; grid-row: span 2; inline-size: 2.65rem; block-size: 2.65rem; place-items: center; border-radius: .9rem; background: color-mix(in srgb, currentColor 14%, white); font-size: 1.4rem; }
+.overview-label { color: var(--muted-ink); font-size: .78rem; font-weight: 550; }
+.overview-tile strong { color: var(--ink); font-size: 1.6rem; line-height: 1.2; }
+.overview-footnote { grid-column: 2; margin-block-start: .25rem; color: var(--muted-ink); font-size: .72rem; }
+.overview-total { color: #1a73e8; }
+.overview-active { color: #188038; }
+.overview-inactive { color: #b06000; }
+.overview-admin { color: #7b61c9; }
+.users-card { grid-column: 1 / -1; }
+.admin-grid > details { grid-column: span 6; }
+.admin-grid summary { min-block-size: 2.75rem; align-content: center; font-weight: 650; }
+.admin-grid details[open] summary { margin-block-end: .75rem; }
+.check-label { display: flex; align-items: center; gap: .5rem; min-block-size: 2.75rem; }
+.check-label input { inline-size: 1rem; min-block-size: 1rem; accent-color: var(--primary); }
+.admin-section h3 { margin: 0; font-size: 1rem; font-weight: 650; }
+.admin-section h4 { margin: 0 0 .5rem; font-size: .9rem; font-weight: 650; }
+.admin-section form { margin: 0; }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr)); align-items: end; gap: .75rem; margin-block: .75rem 1rem; }
+.form-grid > div { min-inline-size: 0; }
+.section-head { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; }
+.section-head .eyebrow { margin: 0 0 .2rem; color: var(--primary); font-size: .72rem; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; }
+.section-description { margin: .22rem 0 0; color: var(--muted-ink); font-size: .84rem; }
+.refresh-button { flex: 0 0 auto; inline-size: auto; }
+.danger { background: #fce8e6; color: #8c1d18; }
+.danger:hover { background: #f7d8d5; }
+.mapping-list, .team-list ul { display: grid; gap: .35rem; margin: .8rem 0 0; padding: 0; list-style: none; }
+.mapping-list li, .team-list li { display: flex; align-items: center; justify-content: space-between; gap: .8rem; min-block-size: 2.5rem; padding: .45rem .2rem; border-block-end: 1px solid var(--border); font-size: .87rem; }
+.mapping-list strong { color: var(--ink-soft); font-weight: 600; text-align: end; }
+.team-list { margin-block-start: 1rem; }
+.add-team-user { display: grid; gap: .5rem; margin-block-start: 1rem; }
+.loading-state, .empty-state { margin-block-start: .7rem; font-size: .87rem; }
+.empty-state { background: var(--surface); }
+.feedback { margin: 0; }
+
+@media (max-width: 55rem) {
+  .admin-grid > details { grid-column: 1 / -1; }
+  .account-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 38rem) {
+  .refresh-button { inline-size: auto; }
+  .mapping-list li, .team-list li { align-items: flex-start; }
+  .account-overview { gap: .55rem; }
+  .overview-tile { min-block-size: 6.5rem; padding: .75rem; gap: .1rem .55rem; }
+  .overview-mark { inline-size: 2.2rem; block-size: 2.2rem; border-radius: .7rem; }
+  .overview-tile strong { font-size: 1.35rem; }
+}

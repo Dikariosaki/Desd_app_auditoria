@@ -1,34 +1,107 @@
-import { Injectable, signal } from '@angular/core';
+import { computed, Injectable, OnDestroy, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable, tap } from 'rxjs';
-import { LoginResponse, SafeUser } from './models';
+import { LoginResponse, SafeUser, TenantSelectionResponse } from './models';
+
+const storageKey = 'desd.session.v2';
+
+function validSession(value: LoginResponse | null): value is LoginResponse {
+  const user = value?.user;
+  return typeof value?.accessToken === 'string' && value.accessToken.trim().length > 0
+    && typeof value.expiresAt === 'string' && Date.parse(value.expiresAt) > Date.now()
+    && !!user && Number.isInteger(user.id) && typeof user.username === 'string'
+    && typeof user.role === 'string' && typeof user.isAdmin === 'boolean' && user.isActive === true
+    && typeof user.isSuperAdmin === 'boolean'
+    && Number.isInteger(value.empresa?.id) && typeof value.empresa?.nombre === 'string';
+}
 
 @Injectable({ providedIn: 'root' })
-export class AuthService {
+export class AuthService implements OnDestroy {
   private readonly sessionState = signal<LoginResponse | null>(null);
+  private expiryTimer?: ReturnType<typeof setTimeout>;
   readonly session = this.sessionState.asReadonly();
-  readonly user = () => this.sessionState()?.user ?? null;
+  readonly user = computed(() => this.session()?.user ?? null);
+  readonly empresa = computed(() => this.session()?.empresa ?? null);
+  readonly isAdmin = computed(() => this.user()?.isAdmin === true || this.user()?.role.toLowerCase() === 'admin');
+  readonly isSuperAdmin = computed(() => this.user()?.isSuperAdmin === true);
+  readonly canImport = computed(() => this.isAdmin() || ['encargado', 'manager'].includes(this.user()?.role.toLowerCase() ?? ''));
+  readonly expired = signal(false);
 
-  constructor(private readonly http: HttpClient) {}
-
-  login(username: string, password: string): Observable<LoginResponse> {
-    return this.http.post<LoginResponse>('/api/auth/login', { username, password }).pipe(tap(result => this.sessionState.set(result)));
+  constructor(private readonly http: HttpClient) {
+    try {
+      const raw = sessionStorage.getItem(storageKey);
+      if (raw === null) return;
+      const saved = JSON.parse(raw);
+      if (validSession(saved)) {
+        this.sessionState.set(saved);
+        this.scheduleExpiry();
+      } else {
+        this.logout(true);
+      }
+    } catch {
+      this.logout();
+    }
   }
 
-  bootstrapAdmin(username: string, password: string): Observable<LoginResponse> {
-    return this.http.post<LoginResponse>('/api/auth/bootstrap', { username, password }).pipe(tap(result => this.sessionState.set(result)));
+  login(username: string, password: string): Observable<TenantSelectionResponse> {
+    return this.http.post<TenantSelectionResponse>('/api/auth/login', { username, password });
+  }
+
+  bootstrapAdmin(username: string, password: string): Observable<TenantSelectionResponse> {
+    return this.http.post<TenantSelectionResponse>('/api/auth/bootstrap', { username, password });
+  }
+
+  selectCompany(selectionToken: string, empresaId: number): Observable<LoginResponse> {
+    return this.http.post<LoginResponse>('/api/auth/select-company', { selectionToken, empresaId })
+      .pipe(tap(result => this.save(result)));
   }
 
   token(): string | null {
-    return this.sessionState()?.accessToken ?? null;
+    const session = this.session();
+    if (session && Date.parse(session.expiresAt) <= Date.now()) this.logout(true);
+    return this.session()?.accessToken ?? null;
   }
 
   setUser(user: SafeUser): void {
-    const session = this.sessionState();
-    if (session) this.sessionState.set({ ...session, user });
+    const session = this.session();
+    if (session) this.save({ ...session, user });
   }
 
-  logout(): void {
+  private save(session: LoginResponse): void {
+    if (!validSession(session)) throw new Error('La sesión recibida no es válida.');
+    try {
+      sessionStorage.setItem(storageKey, JSON.stringify(session));
+    } catch {
+      // Storage may be unavailable in private or restricted browsing.
+      this.removeStoredSession();
+    }
+    this.expired.set(false);
+    this.sessionState.set(session);
+    this.scheduleExpiry();
+  }
+
+  private scheduleExpiry(): void {
+    clearTimeout(this.expiryTimer);
+    const session = this.session();
+    if (!session) return;
+    const remaining = Date.parse(session.expiresAt) - Date.now();
+    if (remaining <= 0) {
+      this.logout(true);
+      return;
+    }
+    this.expiryTimer = setTimeout(() => this.scheduleExpiry(), Math.min(remaining, 2_147_483_647));
+  }
+
+  private removeStoredSession(): void {
+    try { sessionStorage.removeItem(storageKey); } catch { /* Storage is disabled. */ }
+  }
+
+  logout(expired = false): void {
+    clearTimeout(this.expiryTimer);
+    this.removeStoredSession();
+    this.expired.set(expired);
     this.sessionState.set(null);
   }
+
+  ngOnDestroy(): void { clearTimeout(this.expiryTimer); }
 }

@@ -1,35 +1,51 @@
-.panel { padding: clamp(1rem, 3vw, 1.75rem); }
-h2, h3 { margin-block: .25rem .8rem; }
-.eyebrow { margin: 0; color: #315d9d; font-size: .78rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
-.muted, .hint { color: #53647a; }
-.lookup-box, .filter-box { margin-block: 1rem 1.25rem; padding: 1rem; border: 1px solid #d7e0ec; border-radius: .8rem; background: #f5f8fc; }
-fieldset { min-width: 0; border: 0; padding: 0; }
-legend { margin-bottom: .65rem; font-weight: 800; }
-label { display: block; margin-bottom: .3rem; font-weight: 700; }
-input, select, textarea, button { min-height: 3rem; width: 100%; padding: .65rem .75rem; border: 1px solid #77869b; border-radius: .5rem; background: #fff; color: #16283c; font: inherit; font-size: max(1rem, 1em); }
-textarea { resize: vertical; }
-button { border: 0; font-weight: 750; cursor: pointer; }
-.primary, .small-button { color: #fff; background: #173f75; }
-.small-button { min-height: 2.5rem; padding-inline: .65rem; }
-.link-button { width: auto; min-height: auto; padding: 0; color: #173f75; background: transparent; text-align: left; text-decoration: underline; text-underline-offset: .2em; }
-.inline-form { display: grid; grid-template-columns: minmax(10rem, 1fr) auto; gap: .75rem; }
-.inline-form button { min-width: 9.5rem; }
-.filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); align-items: end; gap: .75rem; }
-.record-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .6rem; margin: 1rem 0; }
-.record-details div { padding: .8rem; border: 1px solid #d8e0ec; border-radius: .6rem; }
-dt { color: #53647a; font-size: .85rem; }
-dd { margin: .25rem 0 0; overflow-wrap: anywhere; font-weight: 650; }
-.note-form { margin-block: 1rem; padding: 1rem; border: 1px solid #d7e0ec; border-radius: .75rem; }
-.note-form fieldset { display: grid; gap: .65rem; }
-.table-wrapper { max-width: 100%; max-height: 26rem; margin-top: .75rem; overflow: auto; container-type: inline-size; border: 1px solid #d8e0ec; border-radius: .7rem; }
-table { width: 100%; border-collapse: separate; border-spacing: 0; text-align: left; }
-caption { padding: .75rem; font-weight: 800; text-align: left; }
-th, td { min-width: 6rem; padding: .7rem .8rem; border-top: 1px solid #e3e9f0; vertical-align: top; }
-thead { position: sticky; inset-block-start: 0; z-index: 1; background: #eef3f9; }
-th { font-weight: 750; }
-.error { color: #9d2020; }
-.success { color: #245b3d; font-weight: 700; }
-.empty { padding: .9rem; border-radius: .6rem; background: #f5f8fc; }
-.list-section { margin-top: 2rem; }
-input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible, .table-wrapper:focus-visible { outline: 3px solid #f0a928; outline-offset: 3px; }
-@media (max-width: 38rem) { .inline-form { grid-template-columns: 1fr; } }
+:host { display: block; }
+.records-page { display: grid; gap: 1rem; }
+.records-heading h2, .list-heading h3 { margin: 0; font-weight: 650; }
+.records-heading h2 { font-size: 1.1rem; }
+.records-heading p, .list-heading p { margin: .3rem 0 0; font-size: .9rem; }
+.lookup-box { background: var(--primary-soft); border-color: #d2e3fc; }
+.inline-form { display: grid; grid-template-columns: minmax(10rem, 1fr) auto; gap: .75rem; align-items: end; }
+.inline-form button { min-inline-size: 9.5rem; }
+.result-heading, .list-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
+.result-heading h3, .lookup-result h3 { margin: 0; font-size: 1rem; font-weight: 650; }
+.result-heading p, .list-heading p { color: var(--muted-ink); }
+.result-heading p { margin: .25rem 0 0; font-size: .85rem; }
+.status-pill { display: inline-flex; align-items: center; min-block-size: 1.8rem; padding: .2rem .6rem; border-radius: 999px; font-size: .78rem; font-weight: 650; white-space: nowrap; }
+.status-success { background: #e6f4ea; color: #137333; }
+.status-warning { background: #fef7e0; color: #8d4b00; }
+.status-info { background: var(--primary-soft); color: var(--primary-ink); }
+.record-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .5rem; margin: 1rem 0; }
+.record-details div { min-inline-size: 0; padding: .7rem .8rem; border-radius: .65rem; background: var(--surface-muted); }
+dt { color: var(--muted-ink); font-size: .8rem; }
+dd { margin: .2rem 0 0; color: var(--ink-soft); font-size: .9rem; font-weight: 550; overflow-wrap: anywhere; }
+.note-form { margin-block-start: 1rem; padding-block-start: 1rem; border-block-start: 1px solid var(--border); }
+.note-form fieldset { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: .75rem; }
+.note-form legend, .note-form > fieldset > label, .note-form textarea, .note-fields { grid-column: 1 / -1; }
+.note-form button { min-inline-size: 12rem; }
+.list-section { display: grid; gap: .8rem; min-inline-size: 0; }
+.list-heading { align-items: end; }
+.list-heading h3 { font-size: 1rem; }
+.result-count { color: var(--muted-ink); font-size: .82rem; white-space: nowrap; }
+.filter-box { background: var(--surface); }
+.filter-grid { display: grid; grid-template-columns: minmax(12rem, 1.4fr) repeat(3, minmax(8rem, .8fr)) auto; align-items: end; gap: .75rem; }
+.link-button { min-block-size: auto; padding: 0; border: 0; background: transparent; color: var(--primary-ink); text-align: start; text-decoration: underline; text-underline-offset: .15em; overflow-wrap: anywhere; }
+.action-cell { min-inline-size: 7rem; }
+.empty-cell { color: var(--muted-ink); text-align: center; }
+.table-wrapper { max-block-size: 28rem; }
+.inventory-table table { min-inline-size: 68rem; }
+.loading-state { margin: 0; }
+.feedback { margin: 0; }
+
+@media (max-width: 70rem) {
+  .filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .filter-grid button { grid-column: span 2; }
+}
+@media (max-width: 40rem) {
+  .inline-form { grid-template-columns: minmax(0, 1fr); }
+  .filter-grid { grid-template-columns: minmax(0, 1fr); }
+  .filter-grid button { grid-column: auto; }
+  .note-form fieldset { grid-template-columns: minmax(0, 1fr); }
+  .note-form legend, .note-form > fieldset > label, .note-form textarea, .note-fields { grid-column: auto; }
+  .note-form button { inline-size: 100%; }
+  .result-heading, .list-heading { align-items: flex-start; flex-direction: column; }
+}

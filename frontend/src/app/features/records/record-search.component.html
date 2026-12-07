@@ -1,54 +1,60 @@
-<section class="panel" aria-labelledby="records-title">
-  <header>
-    <p class="eyebrow">Inventario</p>
-    <h2 id="records-title">Buscar producción</h2>
-    <p class="muted">Consulta por ID para ver todos los campos importados y registrar faltantes u observaciones.</p>
+<section class="records-page" aria-labelledby="records-title">
+  <header class="records-heading">
+    <h2 id="records-title">Consulta y actividad</h2>
+    <p class="muted">Busca un registro por su ID, revisa su asignación y registra novedades.</p>
   </header>
 
-  <search class="lookup-box">
-    <form method="get" action="/api/production" (ngSubmit)="findById()" aria-labelledby="lookup-title">
+  <search class="lookup-box bento-card" aria-labelledby="lookup-title">
+    <form (ngSubmit)="findById()" aria-labelledby="lookup-title">
       <fieldset>
-        <legend id="lookup-title">Consulta directa por ID</legend>
+        <legend id="lookup-title">Consultar un registro</legend>
         <label for="lookup-id">ID del registro</label>
-        <p id="lookup-id-help" class="hint">Usa el identificador tal como aparece en el Excel.</p>
+        <p id="lookup-id-help" class="hint">Escribe el identificador tal como aparece en el archivo de inventario.</p>
         <div class="inline-form">
           <input id="lookup-id" name="id" [(ngModel)]="lookupId" required maxlength="250" autocomplete="off"
             autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby="lookup-id-help">
-          <button class="primary" type="submit">Consultar ID</button>
+          <button class="primary" type="submit" [disabled]="lookupLoading()">{{ lookupLoading() ? 'Consultando…' : 'Consultar ID' }}</button>
         </div>
+        <p class="loading-state" role="status" aria-live="polite" *ngIf="lookupLoading()">Buscando el registro…</p>
       </fieldset>
     </form>
   </search>
 
-  <p class="error" role="alert" aria-live="assertive" *ngIf="error()">{{ error() }}</p>
-  <p class="success" role="status" aria-live="polite" *ngIf="message()">{{ message() }}</p>
+  <p class="feedback error" role="alert" aria-live="assertive" *ngIf="error()">{{ error() }}</p>
+  <p class="feedback success" role="status" aria-live="polite" *ngIf="message()">{{ message() }}</p>
 
-  <section class="lookup-result" *ngIf="lookup() as result" aria-labelledby="lookup-result-title">
-    <h3 id="lookup-result-title">Resultado para {{ lookupId }}</h3>
-    <p class="empty" *ngIf="!result.exists">No encontramos ese ID en el inventario. Puedes registrar el faltante o dejar una observación.</p>
-    <dl class="record-details" *ngIf="result.record as record">
-      <div><dt>Recepción PYS</dt><dd>{{ record.receptionDateRaw || '—' }}</dd></div>
-      <div><dt>Caja PYS</dt><dd>{{ record.pysBox || '—' }}</dd></div>
-      <div><dt>Caja PROC</dt><dd>{{ record.processingBox || '—' }}</dd></div>
-      <div><dt>ID</dt><dd>{{ record.id }}</dd></div>
-      <div><dt>Serie o subserie</dt><dd>{{ record.seriesOrSubseries || '—' }}</dd></div>
-      <div><dt>Unidad de almacenamiento</dt><dd>{{ record.storageUnit || '—' }}</dd></div>
-      <div><dt>Tipo</dt><dd>{{ record.type || '—' }}</dd></div>
-      <div><dt>Número</dt><dd>{{ record.number || '—' }}</dd></div>
-      <div><dt>Observaciones del inventario</dt><dd>{{ record.observations || '—' }}</dd></div>
-      <div><dt>Adicionales</dt><dd>{{ record.additional || '—' }}</dd></div>
-      <div><dt>Líder</dt><dd>{{ record.leaderName || '—' }}</dd></div>
-      <div><dt>Estado</dt><dd>{{ record.status }}</dd></div>
-      <div><dt>Asignado a</dt><dd>{{ personName(record.assignedUserId) }}</dd></div>
-      <div><dt>Inicio de trabajo</dt><dd>{{ formatTimestamp(record.workStartedAt) }}</dd></div>
-      <div><dt>Finalización</dt><dd>{{ formatTimestamp(record.workCompletedAt) }}</dd></div>
-      <div><dt>Tiempo transcurrido</dt><dd>{{ formatDuration(record.processingMinutes) }}</dd></div>
-    </dl>
+  <section class="lookup-result bento-card" *ngIf="lookup() as result" aria-labelledby="lookup-result-title">
+    <div class="result-heading">
+      <div><h3 id="lookup-result-title">Resultado para {{ lookupId }}</h3></div>
+      <span class="status-pill" [class.status-success]="result.record?.status === 'Completado'" [class.status-warning]="!result.exists || result.record?.status === 'Pendiente'" [class.status-info]="result.record?.status === 'En proceso'">{{ result.record?.status ?? 'No encontrado' }}</span>
+    </div>
+    <p class="empty-state" *ngIf="!result.exists">Puedes registrar el faltante o dejar una observación para darle seguimiento.</p>
+    <details class="bento-detail" *ngIf="result.record as record">
+      <summary>Ver datos del inventario</summary>
+      <dl class="record-details">
+        <div><dt>Recepción PYS</dt><dd>{{ record.receptionDateRaw || '—' }}</dd></div>
+        <div><dt>Caja PYS</dt><dd>{{ record.pysBox || '—' }}</dd></div>
+        <div><dt>Caja PROC</dt><dd>{{ record.processingBox || '—' }}</dd></div>
+        <div><dt>ID</dt><dd>{{ record.id }}</dd></div>
+        <div><dt>Serie o subserie</dt><dd>{{ record.seriesOrSubseries || '—' }}</dd></div>
+        <div><dt>Unidad de almacenamiento</dt><dd>{{ record.storageUnit || '—' }}</dd></div>
+        <div><dt>Tipo</dt><dd>{{ record.type || '—' }}</dd></div>
+        <div><dt>Número</dt><dd>{{ record.number || '—' }}</dd></div>
+        <div><dt>Observaciones del inventario</dt><dd>{{ record.observations || '—' }}</dd></div>
+        <div><dt>Adicionales</dt><dd>{{ record.additional || '—' }}</dd></div>
+        <div><dt>Líder</dt><dd>{{ record.leaderName || '—' }}</dd></div>
+        <div><dt>Estado</dt><dd>{{ record.status }}</dd></div>
+        <div><dt>Asignado a</dt><dd>{{ personName(record.assignedUserId) }}</dd></div>
+        <div><dt>Inicio de trabajo</dt><dd>{{ formatTimestamp(record.workStartedAt) }}</dd></div>
+        <div><dt>Finalización</dt><dd>{{ formatTimestamp(record.workCompletedAt) }}</dd></div>
+        <div><dt>Tiempo transcurrido</dt><dd>{{ formatDuration(record.processingMinutes) }}</dd></div>
+      </dl>
+    </details>
 
     <form class="note-form" (ngSubmit)="saveNote()" aria-labelledby="note-form-title">
       <fieldset>
-        <legend id="note-form-title">{{ result.exists ? 'Agregar observación' : 'Registrar faltante u observación' }}</legend>
-        <div *ngIf="!result.exists">
+        <legend id="note-form-title">{{ result.exists ? 'Agregar una observación' : 'Registrar una novedad' }}</legend>
+        <div class="note-fields" *ngIf="!result.exists">
           <label for="note-kind">Tipo de registro</label>
           <select id="note-kind" name="kind" [(ngModel)]="noteKind">
             <option value="Missing">Faltante</option>
@@ -58,13 +64,13 @@
         <label for="note-text">Observación <span *ngIf="noteKind === 'Observation' || result.exists">(obligatoria)</span><span *ngIf="noteKind === 'Missing' && !result.exists">(opcional)</span></label>
         <textarea id="note-text" name="note" [(ngModel)]="noteText" maxlength="4000" rows="3"
           [required]="result.exists || noteKind === 'Observation'"></textarea>
-        <button class="primary" type="submit">{{ result.exists || noteKind === 'Observation' ? 'Guardar observación' : 'Registrar faltante' }}</button>
+        <button class="primary" type="submit" [disabled]="savingNote()">{{ savingNote() ? 'Guardando…' : (result.exists || noteKind === 'Observation' ? 'Guardar observación' : 'Registrar faltante') }}</button>
       </fieldset>
     </form>
 
     <div class="table-wrapper" role="region" tabindex="0" aria-labelledby="notes-caption" *ngIf="result.notes.length > 0">
       <table>
-        <caption id="notes-caption">Faltantes y observaciones registrados para {{ lookupId }}</caption>
+        <caption id="notes-caption">Faltantes y observaciones para {{ lookupId }}</caption>
         <thead><tr><th scope="col">Tipo</th><th scope="col">Observación</th><th scope="col">Fecha</th></tr></thead>
         <tbody><tr *ngFor="let note of result.notes"><th scope="row">{{ note.kind === 'Missing' ? 'Faltante' : 'Observación' }}</th><td>{{ note.text || 'Sin detalle adicional' }}</td><td>{{ formatTimestamp(note.createdAt) }}</td></tr></tbody>
       </table>
@@ -72,44 +78,48 @@
   </section>
 
   <section class="list-section" aria-labelledby="inventory-search-title">
-    <h3 id="inventory-search-title">Filtrar inventario</h3>
-    <search class="filter-box">
-      <form method="get" action="/api/production" (ngSubmit)="loadRecords()" aria-labelledby="record-filters-title">
-        <fieldset>
-          <legend id="record-filters-title">Filtros del inventario</legend>
-          <div class="filter-grid">
-            <div><label for="record-query">Buscar texto o ID</label><input id="record-query" name="query" [(ngModel)]="query" autocomplete="off"></div>
-            <div *ngIf="canFilterPeople()"><label for="record-person">Persona</label><select id="record-person" name="userId" [(ngModel)]="selectedUserId"><option value="">Todas las personas permitidas</option><option *ngFor="let person of people()" [value]="person.id">{{ person.username }}</option></select></div>
-            <div><label for="record-from">Desde recepción</label><input id="record-from" name="from" type="date" [(ngModel)]="from"></div>
-            <div><label for="record-to">Hasta recepción</label><input id="record-to" name="to" type="date" [(ngModel)]="to"></div>
-            <button class="primary" type="submit">Aplicar filtros</button>
-          </div>
-        </fieldset>
-      </form>
-    </search>
+    <div class="list-heading"><div><h3 id="inventory-search-title">Inventario de producción</h3><p class="muted">Filtra hasta 200 registros por texto, persona o fecha de recepción.</p></div><span class="result-count" role="status">{{ records().length }} resultados</span></div>
+    <details class="filter-box bento-card">
+      <summary>Filtrar inventario</summary>
+      <search aria-labelledby="record-filters-title">
+        <form (ngSubmit)="loadRecords()" aria-labelledby="record-filters-title">
+          <fieldset>
+            <legend class="visually-hidden" id="record-filters-title">Filtros</legend>
+            <div class="filter-grid">
+              <div><label for="record-query">Buscar por texto o ID</label><input id="record-query" name="query" [(ngModel)]="query" autocomplete="off"></div>
+              <div *ngIf="canFilterPeople()"><label for="record-person">Persona</label><select id="record-person" name="userId" [(ngModel)]="selectedUserId"><option value="">Todas las personas permitidas</option><option *ngFor="let person of people()" [value]="person.id">{{ person.username }}</option></select></div>
+              <div><label for="record-from">Desde recepción</label><input id="record-from" name="from" type="date" [(ngModel)]="from"></div>
+              <div><label for="record-to">Hasta recepción</label><input id="record-to" name="to" type="date" [(ngModel)]="to"></div>
+              <button class="primary" type="submit" [disabled]="loading()">{{ loading() ? 'Buscando…' : 'Aplicar filtros' }}</button>
+            </div>
+          </fieldset>
+        </form>
+      </search>
+    </details>
 
-    <p class="muted" role="status" aria-live="polite" *ngIf="loading()">Buscando registros…</p>
-    <div class="table-wrapper" role="region" tabindex="0" aria-labelledby="inventory-caption">
+    <p class="loading-state" role="status" aria-live="polite" *ngIf="loading()">Actualizando el inventario…</p>
+    <div class="table-wrapper inventory-table" role="region" tabindex="0" aria-labelledby="inventory-caption">
       <table>
-        <caption id="inventory-caption">Inventario de producción (hasta 200 resultados)</caption>
+        <caption id="inventory-caption">Produccion de producción</caption>
         <thead><tr><th scope="col">ID</th><th scope="col">Cajas</th><th scope="col">Unidad / tipo</th><th scope="col">Líder</th><th scope="col">Asignación</th><th scope="col">Estado</th><th scope="col">Tiempo</th><th scope="col">Acción</th></tr></thead>
         <tbody>
           <tr *ngFor="let record of records()">
-            <th scope="row"><button class="link-button" type="button" (click)="lookupId = record.id; findById()">{{ record.id }}</button></th>
+            <th scope="row"><button class="link-button" type="button" [attr.aria-label]="'Consultar registro ' + record.id" (click)="lookupId = record.id; findById()">{{ record.id }}</button></th>
             <td><span>PYS: {{ record.pysBox || '—' }}</span><br><span>PROC: {{ record.processingBox || '—' }}</span></td>
             <td>{{ record.storageUnit || record.seriesOrSubseries || '—' }} · {{ record.type || '—' }} {{ record.number }}</td>
-            <td>{{ record.leaderName || '—' }}</td><td>{{ personName(record.assignedUserId) }}</td><td>{{ record.status }}</td>
+            <td>{{ record.leaderName || '—' }}</td><td>{{ personName(record.assignedUserId) }}</td>
+            <td><span class="status-pill" [class.status-warning]="record.status === 'Pendiente'" [class.status-info]="record.status === 'En proceso'" [class.status-success]="record.status === 'Completado'">{{ record.status }}</span></td>
             <td>{{ formatDuration(record.processingMinutes) }}</td>
-            <td>
-              <button *ngIf="canStart(record)" class="small-button" type="button" (click)="start(record)">Iniciar</button>
-              <button *ngIf="canComplete(record)" class="small-button" type="button" (click)="complete(record)">Completar</button>
-              <span *ngIf="!canStart(record) && !canComplete(record)">—</span>
+            <td class="action-cell">
+              <button *ngIf="canStart(record)" class="small-button" type="button" [disabled]="updatingRecordId() !== null" (click)="start(record)">{{ updatingRecordId() === record.id ? 'Iniciando…' : 'Iniciar' }}</button>
+              <button *ngIf="canComplete(record)" class="small-button" type="button" [disabled]="updatingRecordId() !== null" (click)="complete(record)">{{ updatingRecordId() === record.id ? 'Completando…' : 'Completar' }}</button>
+              <span *ngIf="!canStart(record) && !canComplete(record)" class="muted">—</span>
             </td>
           </tr>
-          <tr *ngIf="records().length === 0"><td colspan="8">No hay resultados para los filtros seleccionados.</td></tr>
+          <tr *ngIf="records().length === 0 && !loading()"><td colspan="8" class="empty-cell">No hay Produccion que coincidan con estos filtros. Prueba con otro ID o ajusta las fechas.</td></tr>
         </tbody>
       </table>
     </div>
-    <p class="hint">Las fechas de recepción sin año, por ejemplo “26-nov”, se conservan exactamente como vienen en el Excel.</p>
+    <p class="hint">Las fechas de recepción sin año, por ejemplo “26-nov”, se conservan tal como aparecen en el Excel.</p>
   </section>
 </section>

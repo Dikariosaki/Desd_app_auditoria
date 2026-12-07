@@ -1,9 +1,9 @@
 import { CommonModule } from '@angular/common';
-import { Component, inject, signal } from '@angular/core';
+import { ChangeDetectorRef, Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ApiService } from '../../core/api.service';
-import { LeaderMapping, UserAccount } from '../../core/models';
+import { LeaderMapping, LeaderMappingImpact, UserAccount } from '../../core/models';
 
 @Component({
   selector: 'app-admin-panel',
@@ -14,9 +14,48 @@ import { LeaderMapping, UserAccount } from '../../core/models';
 })
 export class AdminPanelComponent {
   private readonly api = inject(ApiService);
+  private readonly changeDetector = inject(ChangeDetectorRef);
   readonly users = signal<UserAccount[]>([]);
+  readonly userQuery = signal('');
+  readonly roleFilter = signal('all');
+  readonly statusFilter = signal('all');
+  readonly userPage = signal(1);
+  readonly pageSize = signal(12);
+  readonly activeUsers = computed(() => this.users().filter(user => user.isActive).length);
+  readonly inactiveUsers = computed(() => this.users().length - this.activeUsers());
+  readonly adminUsers = computed(() => this.users().filter(user => user.isAdmin || user.role.toLowerCase() === 'admin').length);
+  readonly filteredUsers = computed(() => {
+    const query = this.userQuery().trim().toLocaleLowerCase();
+    const role = this.roleFilter();
+    const status = this.statusFilter();
+    return this.users().filter(user => {
+      const matchesQuery = !query || `${user.username} ${this.roleLabel(user.role)} ${user.id}`.toLocaleLowerCase().includes(query);
+      const matchesRole = role === 'all' || this.roleKey(user.role) === role;
+      const matchesStatus = status === 'all' || (status === 'active' ? user.isActive : !user.isActive);
+      return matchesQuery && matchesRole && matchesStatus;
+    });
+  });
+  readonly userPageCount = computed(() => Math.max(1, Math.ceil(this.filteredUsers().length / this.pageSize())));
+  readonly visibleUsers = computed(() => {
+    const start = (this.userPage() - 1) * this.pageSize();
+    return this.filteredUsers().slice(start, start + this.pageSize());
+  });
+  readonly userRangeStart = computed(() => this.filteredUsers().length ? (this.userPage() - 1) * this.pageSize() + 1 : 0);
+  readonly userRangeEnd = computed(() => Math.min(this.userPage() * this.pageSize(), this.filteredUsers().length));
   readonly mappings = signal<LeaderMapping[]>([]);
   readonly teamUserIds = signal<number[]>([]);
+  readonly usersLoading = signal(true);
+  readonly mappingsLoading = signal(true);
+  readonly teamLoading = signal(false);
+  readonly editUser = signal<UserAccount | null>(null);
+  readonly editBusy = signal(false);
+  readonly editError = signal('');
+  readonly editMessage = signal('');
+  editPassword = '';
+  readonly mappingBusy = signal(false);
+  readonly mappingImpact = signal<LeaderMappingImpact | null>(null);
+  readonly mappingPreviewKey = signal('');
+  readonly teamBusy = signal(false);
   readonly error = signal('');
   readonly message = signal('');
   readonly busy = signal(false);
@@ -30,10 +69,32 @@ export class AdminPanelComponent {
 
   constructor() { this.reload(); }
 
+  filterUsers(): void { this.userPage.set(1); }
+  setPageSize(size: number): void { this.pageSize.set(size); this.userPage.set(1); }
+  setPage(page: number): void { this.userPage.set(Math.max(1, Math.min(page, this.userPageCount()))); }
+  initials(username: string): string {
+    const words = username.trim().split(/[\s._-]+/).filter(Boolean);
+    return words.slice(0, 2).map(word => word[0]).join('').toLocaleUpperCase() || '?';
+  }
+  roleKey(role: string): string {
+    const normalized = role.toLowerCase();
+    if (normalized === 'admin') return 'admin';
+    if (normalized === 'encargado' || normalized === 'manager') return 'manager';
+    return 'user';
+  }
+
   reload(): void {
     this.error.set('');
-    this.api.users().subscribe({ next: users => this.users.set(users), error: error => this.fail(error) });
-    this.api.leaderMappings().subscribe({ next: rows => this.mappings.set(rows), error: error => this.fail(error) });
+    this.usersLoading.set(true);
+    this.mappingsLoading.set(true);
+    this.api.users().subscribe({
+      next: users => { this.users.set(users); this.usersLoading.set(false); this.userPage.set(1); },
+      error: error => { this.usersLoading.set(false); this.fail(error); },
+    });
+    this.api.leaderMappings().subscribe({
+      next: rows => { this.mappings.set(rows); this.mappingsLoading.set(false); },
+      error: error => { this.mappingsLoading.set(false); this.fail(error); },
+    });
     if (this.managerId) this.loadTeam();
   }
 
@@ -45,31 +106,107 @@ export class AdminPanelComponent {
     });
   }
 
-  saveUser(user: UserAccount, password: string): void {
-    this.error.set(''); this.message.set('');
-    this.api.updateUser(user.id, { username: user.username, role: user.role, isActive: user.isActive, password: password || undefined }).subscribe({
-      next: saved => { this.users.update(rows => rows.map(row => row.id === saved.id ? saved : row)); this.message.set(`Cuenta ${saved.username} actualizada.`); },
-      error: error => this.fail(error),
+  openUser(user: UserAccount, dialog: HTMLDialogElement): void {
+    if (dialog.open || this.editBusy()) return;
+    this.editUser.set({ ...user });
+    this.editPassword = '';
+    this.editError.set('');
+    this.editMessage.set('');
+    this.changeDetector.detectChanges();
+    dialog.showModal();
+    dialog.querySelector<HTMLElement>('select')?.focus();
+  }
+  saveUser(user: UserAccount): void {
+    if (this.editBusy()) return;
+    this.editBusy.set(true);
+    this.editError.set('');
+    this.editMessage.set('');
+    const { username, role, isActive } = user;
+    this.api.updateUser(user.id, { username, role, isActive, password: this.editPassword || undefined }).subscribe({
+      next: saved => {
+        this.users.update(rows => rows.map(row => row.id === saved.id ? saved : row));
+        this.editUser.set({ ...saved });
+        this.editPassword = '';
+        this.editBusy.set(false);
+        this.editMessage.set('Cuenta actualizada.');
+      },
+      error: error => {
+        this.editBusy.set(false);
+        this.editError.set(error.error?.error ?? 'No se pudo guardar la cuenta. Inténtalo de nuevo.');
+      },
+    });
+  }
+
+  roleLabel(role: string): string {
+    const normalized = role.toLowerCase();
+    if (normalized === 'admin') return 'Administrador';
+    if (normalized === 'encargado' || normalized === 'manager') return 'Encargado';
+    return 'Usuario';
+  }
+
+  dismissUserDialog(event: MouseEvent): void {
+    if (this.editBusy() || this.editPassword || event.target !== event.currentTarget) return;
+    const dialog = event.currentTarget as HTMLDialogElement;
+    const bounds = dialog.getBoundingClientRect();
+    const outside = event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom;
+    if (outside && dialog.open) dialog.close();
+  }
+
+  requestUserClose(dialog: HTMLDialogElement): void {
+    if (!this.editBusy()) dialog.close();
+  }
+
+  resetUserDialog(): void {
+    this.editUser.set(null);
+    this.editPassword = '';
+    this.editError.set('');
+    this.editMessage.set('');
+  }
+  private saveMappingImmediately(): void {
+    if (!this.leader.trim() || !this.leaderUserId || this.mappingBusy()) return;
+    this.mappingBusy.set(true);
+    this.api.saveLeaderMapping(this.leader, Number(this.leaderUserId)).subscribe({
+      next: saved => { this.mappingBusy.set(false); this.leader = ''; this.leaderUserId = ''; this.clearMappingPreview(); this.mappings.update(rows => [...rows.filter(row => row.leaderKey !== saved.leaderKey), saved].sort((a, b) => a.leaderName.localeCompare(b.leaderName))); this.message.set('Mapeo guardado; solo se asignaron registros pendientes.'); },
+      error: error => { this.mappingBusy.set(false); this.fail(error); },
+    });
+  }
+
+  previewMapping(): void {
+    if (!this.leader.trim() || !this.leaderUserId || this.mappingBusy()) return;
+    this.mappingBusy.set(true);
+    const key = `${this.leader.trim().toLocaleUpperCase()}|${this.leaderUserId}`;
+    this.api.previewLeaderMapping(this.leader, Number(this.leaderUserId)).subscribe({
+      next: impact => { this.mappingBusy.set(false); this.mappingImpact.set(impact); this.mappingPreviewKey.set(key); },
+      error: error => { this.mappingBusy.set(false); this.fail(error); },
     });
   }
 
   saveMapping(): void {
-    if (!this.leader.trim() || !this.leaderUserId) return;
-    this.api.saveLeaderMapping(this.leader, Number(this.leaderUserId)).subscribe({
-      next: saved => { this.leader = ''; this.mappings.update(rows => [...rows.filter(row => row.leaderKey !== saved.leaderKey), saved].sort((a, b) => a.leaderName.localeCompare(b.leaderName))); this.message.set('Mapeo de líder guardado; los registros coincidentes fueron asignados.'); },
-      error: error => this.fail(error),
+    const key = `${this.leader.trim().toLocaleUpperCase()}|${this.leaderUserId}`;
+    if (!this.mappingImpact() || this.mappingPreviewKey() !== key) { this.previewMapping(); return; }
+    this.saveMappingImmediately();
+  }
+
+  clearMappingPreview(): void { this.mappingImpact.set(null); this.mappingPreviewKey.set(''); }
+
+  loadTeam(): void {
+    if (!this.managerId) { this.teamUserIds.set([]); this.teamLoading.set(false); return; }
+    this.teamLoading.set(true);
+    this.api.managerUsers(Number(this.managerId)).subscribe({
+      next: ids => { this.teamUserIds.set(ids); this.teamLoading.set(false); },
+      error: error => { this.teamLoading.set(false); this.fail(error); },
     });
   }
 
-  loadTeam(): void {
-    if (!this.managerId) { this.teamUserIds.set([]); return; }
-    this.api.managerUsers(Number(this.managerId)).subscribe({ next: ids => this.teamUserIds.set(ids), error: error => this.fail(error) });
-  }
-
   changeTeam(userId: number, add: boolean): void {
+    if (this.teamBusy()) return;
+    this.teamBusy.set(true);
     const managerId = Number(this.managerId);
     const request = add ? this.api.addManagerUser(managerId, userId) : this.api.removeManagerUser(managerId, userId);
-    request.subscribe({ next: () => { this.loadTeam(); this.message.set(add ? 'Usuario agregado al equipo.' : 'Usuario retirado del equipo.'); }, error: error => this.fail(error) });
+    request.subscribe({
+      next: () => { this.teamBusy.set(false); this.loadTeam(); this.message.set(add ? 'Usuario agregado al equipo.' : 'Usuario retirado del equipo.'); },
+      error: error => { this.teamBusy.set(false); this.fail(error); },
+    });
   }
 
   eligibleUsers(): UserAccount[] { return this.users().filter(user => user.isActive && !user.isAdmin); }

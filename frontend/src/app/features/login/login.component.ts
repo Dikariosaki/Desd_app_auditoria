@@ -1,8 +1,11 @@
+import { ActivatedRoute, Router } from '@angular/router';
 import { CommonModule } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
+import { Observable } from 'rxjs';
 import { AuthService } from '../../core/auth.service';
+import { LoginResponse, TenantSelectionResponse } from '../../core/models';
 
 @Component({
   selector: 'app-login',
@@ -12,26 +15,57 @@ import { AuthService } from '../../core/auth.service';
   styleUrl: './login.component.scss',
 })
 export class LoginComponent {
+  private readonly router = inject(Router);
   private readonly auth = inject(AuthService);
+  private readonly route = inject(ActivatedRoute);
+  readonly expired = this.auth.expired;
   readonly bootstrapMode = signal(false);
   readonly submitting = signal(false);
   readonly error = signal('');
+  readonly tenantSelection = signal<TenantSelectionResponse | null>(null);
+  selectedEmpresaId = '';
   username = '';
   password = '';
 
   submit(): void {
+    if (this.submitting()) return;
     this.submitting.set(true);
     this.error.set('');
-    const request = this.bootstrapMode()
-      ? this.auth.bootstrapAdmin(this.username, this.password)
-      : this.auth.login(this.username, this.password);
+    const selection = this.tenantSelection();
+    const request: Observable<TenantSelectionResponse | LoginResponse> = selection
+      ? this.auth.selectCompany(selection.selectionToken, Number(this.selectedEmpresaId))
+      : this.bootstrapMode()
+        ? this.auth.bootstrapAdmin(this.username, this.password)
+        : this.auth.login(this.username, this.password);
+
     request.subscribe({
-      next: () => { this.submitting.set(false); },
+      next: result => {
+        this.submitting.set(false);
+        if ('accessToken' in result) {
+          const requested = this.route.snapshot.queryParamMap.get('volver') ?? '';
+          const target = /^\/(produccion|inventario|importaciones|administracion)(?:[?#]|$)/.test(requested)
+            ? requested : '/produccion';
+          void this.router.navigateByUrl(target, { replaceUrl: true });
+          return;
+        }
+        if (result.empresas.length === 0) {
+          this.error.set('Tu cuenta no tiene empresas activas asignadas. Contacta al administrador.');
+          return;
+        }
+        this.tenantSelection.set(result);
+        this.selectedEmpresaId = result.empresas.length === 1 ? String(result.empresas[0].id) : '';
+      },
       error: (error: HttpErrorResponse) => {
         this.submitting.set(false);
         this.error.set(error.error?.error ?? 'No fue posible iniciar sesión. Revisa los datos o la conexión.');
       },
     });
+  }
+
+  backToCredentials(): void {
+    this.tenantSelection.set(null);
+    this.selectedEmpresaId = '';
+    this.error.set('');
   }
 
   toggleBootstrap(): void {

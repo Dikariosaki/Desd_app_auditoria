@@ -1,0 +1,48 @@
+<section class="assignment-page" aria-labelledby="assignment-title">
+  <header class="heading">
+    <div><p class="eyebrow">Administración</p><h2 id="assignment-title">Asignaciones de producción</h2>
+      <p>Asigna registros pendientes a usuarios activos de esta empresa.</p></div>
+  </header>
+  <p *ngIf="error()" class="notice error" role="alert">{{ error() }}</p>
+  <p *ngIf="message()" class="notice success" role="status" aria-live="polite">{{ message() }}</p>
+  <section *ngIf="outcomes().length" class="batch-results" aria-labelledby="batch-result-title" aria-live="polite">
+    <h3 id="batch-result-title">Resultado por registro</h3>
+    <ul><li *ngFor="let result of outcomes()"><code>{{ result.id }}</code><span>{{ resultLabel(result.status) }}</span></li></ul>
+  </section>
+
+  <section class="filters" aria-label="Filtros de registros">
+    <label class="query">Buscar ID o líder<input type="search" name="query" [(ngModel)]="query" (keyup.enter)="search()" maxlength="250" placeholder="Buscar"></label>
+    <label>Asignación<select name="state" [(ngModel)]="state" (ngModelChange)="search()"><option value="unassigned">Sin asignar</option><option value="assigned">Asignados</option><option value="all">Todos</option></select></label>
+    <label>Responsable<select name="responsible" [(ngModel)]="responsible" (ngModelChange)="search()"><option value="">Todos</option><option *ngFor="let user of users()" [value]="user.id">{{ user.username }}</option></select></label>
+    <button class="secondary" type="button" (click)="search()" [disabled]="loading()">Buscar</button>
+  </section>
+
+  <section class="batch-tools" aria-label="Asignación múltiple">
+    <label>Asignar a<select name="target" [(ngModel)]="target" (ngModelChange)="selected.set([])"><option value="">Selecciona usuario activo</option><option *ngFor="let user of users()" [value]="user.id">{{ user.username }}</option></select></label>
+    <button class="secondary" type="button" (click)="toggleEligible()" [disabled]="!target || loading()">Seleccionar elegibles de esta página</button>
+    <span>{{ selected().length }} de 100 seleccionados</span>
+    <button class="primary" type="button" (click)="assign(selected())" [disabled]="!target || !selected().length || busy()">{{ busy() ? 'Asignando…' : 'Asignar seleccionados' }}</button>
+  </section>
+
+  <p *ngIf="loading()" role="status" aria-live="polite" class="empty">Cargando registros…</p>
+  <div *ngIf="!loading()" class="table-scroll" role="region" tabindex="0" aria-labelledby="assignment-table-caption">
+    <table>
+      <caption id="assignment-table-caption">Registros de producción para asignar</caption>
+      <thead><tr><th scope="col"><span class="visually-hidden">Seleccionar</span></th><th scope="col">ID</th><th scope="col">Líder</th><th scope="col">Responsable actual</th><th scope="col">Estado</th><th scope="col">Importado</th><th scope="col">Asignar</th></tr></thead>
+      <tbody>
+        <tr *ngFor="let row of rows()">
+          <td><input type="checkbox" [checked]="isSelected(row.id)" [disabled]="row.isLocked || !target || (row.assignedUserId === +target)" (change)="toggle(row.id)" [attr.aria-label]="'Seleccionar ' + row.id"></td>
+          <th scope="row"><code>{{ row.id }}</code></th><td>{{ row.leaderName || '—' }}</td>
+          <td>{{ row.assignedUsername || (row.assignedUserId ? 'Cuenta sin acceso' : 'Sin asignar') }}</td>
+          <td><span class="status" [class.locked]="row.isLocked">{{ row.status }}<span *ngIf="row.isLocked"> · protegido</span></span></td>
+          <td>{{ row.importedAt | date:'short' }}</td>
+          <td><button type="button" class="row-action" [disabled]="!target || row.isLocked || row.assignedUserId === +target || busy()" (click)="assign([row.id])">Asignar</button><span *ngIf="outcomeFor(row.id)" class="row-result" role="status">{{ resultLabel(outcomeFor(row.id)) }}</span></td>
+        </tr>
+        <tr *ngIf="rows().length === 0"><td colspan="7" class="empty">No hay registros para estos filtros.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <footer class="pagination" *ngIf="total() > 0"><span>Mostrando {{ (page - 1) * pageSize + 1 }}–{{ rangeEnd() }} de {{ total() }}</span>
+    <div><button class="secondary" type="button" (click)="changePage(page - 1)" [disabled]="page <= 1 || loading()">Anterior</button><span>Página {{ page }} de {{ pageCount() }}</span><button class="secondary" type="button" (click)="changePage(page + 1)" [disabled]="page * pageSize >= total() || loading()">Siguiente</button></div>
+  </footer>
+</section>

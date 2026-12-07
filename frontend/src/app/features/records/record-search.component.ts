@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, EventEmitter, Input, OnChanges, OnInit, Output, inject, signal } from '@angular/core';
+import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ApiService } from '../../core/api.service';
@@ -13,15 +13,16 @@ import { Person, ProductionRecord, RecordLookup } from '../../core/models';
   templateUrl: './record-search.component.html',
   styleUrl: './record-search.component.scss',
 })
-export class RecordSearchComponent implements OnInit, OnChanges {
-  @Input() refreshKey = 0;
-  @Output() changed = new EventEmitter<void>();
+export class RecordSearchComponent implements OnInit {
   private readonly api = inject(ApiService);
   private readonly auth = inject(AuthService);
   readonly records = signal<ProductionRecord[]>([]);
   readonly people = signal<Person[]>([]);
   readonly lookup = signal<RecordLookup | null>(null);
   readonly loading = signal(false);
+  readonly lookupLoading = signal(false);
+  readonly savingNote = signal(false);
+  readonly updatingRecordId = signal<string | null>(null);
   readonly message = signal('');
   readonly error = signal('');
   readonly user = this.auth.user;
@@ -36,10 +37,6 @@ export class RecordSearchComponent implements OnInit, OnChanges {
   ngOnInit(): void {
     this.loadRecords();
     if (this.canFilterPeople()) this.api.visiblePeople().subscribe({ next: rows => this.people.set(rows) });
-  }
-
-  ngOnChanges(): void {
-    if (this.refreshKey > 0) this.loadRecords();
   }
 
   canFilterPeople(): boolean {
@@ -58,7 +55,7 @@ export class RecordSearchComponent implements OnInit, OnChanges {
       take: 200,
     }).subscribe({
       next: rows => { this.records.set(rows); this.loading.set(false); },
-      error: error => { this.loading.set(false); this.error.set(this.errorText(error, 'No fue posible buscar registros.')); },
+      error: error => { this.loading.set(false); this.error.set(this.errorText(error, 'No fue posible buscar Produccion.')); },
     });
   }
 
@@ -66,9 +63,10 @@ export class RecordSearchComponent implements OnInit, OnChanges {
     const id = this.lookupId.trim();
     if (!id) return;
     this.error.set(''); this.message.set(''); this.lookup.set(null);
+    this.lookupLoading.set(true);
     this.api.record(id).subscribe({
-      next: result => { this.lookup.set(result); this.noteKind = result.exists ? 'Observation' : 'Missing'; },
-      error: error => this.error.set(this.errorText(error, 'No fue posible consultar el ID.')),
+      next: result => { this.lookup.set(result); this.noteKind = result.exists ? 'Observation' : 'Missing'; this.lookupLoading.set(false); },
+      error: error => { this.error.set(this.errorText(error, 'No fue posible consultar el ID.')); this.lookupLoading.set(false); },
     });
   }
 
@@ -76,14 +74,16 @@ export class RecordSearchComponent implements OnInit, OnChanges {
     const result = this.lookup();
     if (!result || !this.lookupId.trim()) return;
     const kind = result.exists ? 'Observation' : this.noteKind;
+    this.savingNote.set(true);
     this.api.addNote(this.lookupId.trim(), kind, this.noteText.trim()).subscribe({
       next: () => {
+        this.savingNote.set(false);
         this.noteText = '';
         this.message.set(kind === 'Missing' ? 'El faltante quedó registrado.' : 'La observación quedó registrada.');
         this.findById();
-        this.changed.emit();
+        this.loadRecords();
       },
-      error: error => this.error.set(this.errorText(error, 'No fue posible guardar el registro.')),
+      error: error => { this.savingNote.set(false); this.error.set(this.errorText(error, 'No fue posible guardar el registro.')); },
     });
   }
 
@@ -91,15 +91,17 @@ export class RecordSearchComponent implements OnInit, OnChanges {
   complete(record: ProductionRecord): void { this.updateWork(record, false); }
 
   private updateWork(record: ProductionRecord, start: boolean): void {
+    if (this.updatingRecordId()) return;
+    this.updatingRecordId.set(record.id);
     const action = start ? this.api.startWork(record.id) : this.api.completeWork(record.id);
     action.subscribe({
       next: () => {
+        this.updatingRecordId.set(null);
         this.message.set(start ? `Iniciaste el registro ${record.id}.` : `Completaste el registro ${record.id}.`);
         this.loadRecords();
         if (this.lookupId.trim() === record.id) this.findById();
-        this.changed.emit();
       },
-      error: error => this.error.set(this.errorText(error, 'No fue posible actualizar el trabajo.')),
+      error: error => { this.updatingRecordId.set(null); this.error.set(this.errorText(error, 'No fue posible actualizar el trabajo.')); },
     });
   }
 

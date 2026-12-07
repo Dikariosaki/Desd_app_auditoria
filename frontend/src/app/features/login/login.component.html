@@ -1,27 +1,60 @@
-<main class="login-page">
-  <section class="login-card" aria-labelledby="login-title">
-    <p class="eyebrow">DESD · Auditoría</p>
-    <h1 id="login-title">Seguimiento de producción</h1>
-    <p class="muted">Ingresa con tu cuenta del sistema.</p>
+<div class="login-page">
+  <div class="login-layout">
+    <section class="login-intro" aria-labelledby="login-title">
+      <div class="login-brand"><span class="brand-mark" aria-hidden="true">D</span><span><strong>DESD</strong><small>Seguimiento de producción</small></span></div>
+      <div class="intro-copy">
+        <h1 id="login-title">Seguimiento de producción</h1>
+        <p>Consulta el inventario, sigue el avance de cada registro y deja trazabilidad de las novedades.</p>
+      </div>
+      <div class="record-motif" aria-hidden="true">
+        <span class="motif-line motif-line--wide"></span><span class="motif-line"></span><span class="motif-line motif-line--short"></span>
+        <span class="motif-status"></span>
+      </div>
+    </section>
 
-    <form (ngSubmit)="submit()" aria-labelledby="login-title">
-      <label for="login-username">Usuario</label>
-      <input id="login-username" name="username" [(ngModel)]="username" required maxlength="250"
-        autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false">
+    <section class="login-card" aria-labelledby="login-form-title">
+      <div class="login-card-heading">
+        <h2 id="login-form-title">{{ tenantSelection() ? 'Elige una empresa' : 'Inicia sesión' }}</h2>
+        <p class="muted" *ngIf="!tenantSelection()">Ingresa con tu cuenta del sistema.</p>
+        <p class="muted" *ngIf="tenantSelection()">Selecciona el proyecto al que quieres ingresar.</p>
+      </div>
+      <p *ngIf="expired()" class="hint" role="status">Tu sesión venció. Ingresa de nuevo para continuar.</p>
 
-      <label for="login-password">Contraseña</label>
-      <input id="login-password" name="password" type="password" [(ngModel)]="password" required
-        autocomplete="current-password">
+      <form (ngSubmit)="submit()" aria-labelledby="login-form-title">
+        <ng-container *ngIf="!tenantSelection(); else empresaPicker">
+          <label for="login-username">Usuario</label>
+          <input id="login-username" name="username" [(ngModel)]="username" required maxlength="250"
+            autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false">
 
-      <p class="error" role="alert" aria-live="assertive" *ngIf="error()">{{ error() }}</p>
-      <button class="primary" type="submit" [disabled]="submitting()">
-        {{ submitting() ? 'Ingresando…' : (bootstrapMode() ? 'Crear administrador inicial' : 'Iniciar sesión') }}
+          <label for="login-password">Contraseña</label>
+          <input id="login-password" name="password" type="password" [(ngModel)]="password" required
+            autocomplete="current-password">
+        </ng-container>
+
+        <ng-template #empresaPicker>
+          <label for="login-empresa">Empresa o proyecto</label>
+          <select id="login-empresa" name="empresaId" [(ngModel)]="selectedEmpresaId" required>
+            <option value="" disabled>Selecciona una empresa</option>
+            <option *ngFor="let empresa of tenantSelection()?.empresas" [value]="empresa.id">
+              {{ empresa.nombre }} · {{ empresa.role }}
+            </option>
+          </select>
+          <p class="hint" *ngIf="tenantSelection()?.user as selectedUser">Sesión como {{ selectedUser.username }}</p>
+        </ng-template>
+
+        <p class="error" role="alert" aria-live="assertive" *ngIf="error()">{{ error() }}</p>
+        <button class="primary" type="submit" [disabled]="submitting()">
+          {{ submitting() ? 'Procesando…' : (tenantSelection() ? 'Ingresar a la empresa' : (bootstrapMode() ? 'Crear administrador inicial' : 'Continuar')) }}
+        </button>
+      </form>
+
+      <button *ngIf="tenantSelection()" class="text-button" type="button" (click)="backToCredentials()">
+        Volver al inicio de sesión
       </button>
-    </form>
-
-    <button class="text-button" type="button" (click)="toggleBootstrap()">
-      {{ bootstrapMode() ? 'Volver al inicio de sesión' : 'Configurar primera cuenta local' }}
-    </button>
-    <p class="hint" *ngIf="bootstrapMode()">Disponible únicamente en desarrollo y cuando la base no contiene cuentas. La contraseña debe tener al menos 12 caracteres.</p>
-  </section>
-</main>
+      <button *ngIf="!tenantSelection()" class="text-button" type="button" (click)="toggleBootstrap()">
+        {{ bootstrapMode() ? 'Volver al inicio de sesión' : 'Configurar primera cuenta local' }}
+      </button>
+      <p class="hint" *ngIf="bootstrapMode() && !tenantSelection()">Disponible únicamente en desarrollo y cuando la base no contiene cuentas. La contraseña debe tener al menos 12 caracteres.</p>
+    </section>
+  </div>
+</div>

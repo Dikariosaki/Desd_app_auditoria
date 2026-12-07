@@ -1,21 +1,63 @@
 import { provideHttpClient } from '@angular/common/http';
-import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { Router, provideRouter } from '@angular/router';
 import { App } from './app';
+import { routes } from './app.routes';
+import { AuthService } from './core/auth.service';
 
-describe('App', () => {
-  beforeEach(async () => {
-    await TestBed.configureTestingModule({
+describe('Navegación por sección', () => {
+  beforeEach(() => {
+    sessionStorage.removeItem('desd.session.v1');
+    TestBed.configureTestingModule({
       imports: [App],
-      providers: [provideHttpClient(), provideHttpClientTesting()],
-    }).compileComponents();
+      providers: [provideRouter(routes), provideHttpClient(), provideHttpClientTesting()],
+    });
   });
+  afterEach(() => TestBed.inject(AuthService).logout());
 
-  it('shows the sign-in screen when there is no authenticated session', () => {
+  function signIn(role: string) {
+    TestBed.inject(AuthService).login('persona', 'test').subscribe();
+    TestBed.inject(HttpTestingController).expectOne('/api/auth/login').flush({
+      user: { id: 1, username: 'persona', role, isActive: true, isAdmin: role === 'admin' },
+      accessToken: 'test', expiresAt: new Date(Date.now() + 60000).toISOString(),
+    });
+  }
+
+  it('recuerda la ruta protegida al pedir acceso', async () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
-    const element = fixture.nativeElement as HTMLElement;
-    expect(element.querySelector('#login-title')?.textContent).toContain('Seguimiento de producción');
-    expect(element.querySelector('nav')).toBeNull();
+    const router = TestBed.inject(Router);
+    await router.navigateByUrl('/inventario');
+    fixture.detectChanges();
+    expect(router.parseUrl(router.url).queryParams['volver']).toBe('/inventario');
+    expect(fixture.nativeElement.querySelector('app-login')).not.toBeNull();
   });
+
+  for (const role of ['user', 'encargado', 'admin']) {
+    it(`muestra las rutas y enlaces permitidos para ${role}`, async () => {
+      signIn(role);
+      const fixture = TestBed.createComponent(App);
+      fixture.detectChanges();
+      const router = TestBed.inject(Router);
+      await router.navigateByUrl('/administracion');
+      fixture.detectChanges();
+      for (const request of TestBed.inject(HttpTestingController).match(() => true)) {
+        request.flush(request.request.url === '/api/dashboard'
+          ? { total: 0, pending: 0, inProgress: 0, completed: 0, averageProcessingMinutes: null, timeline: [], byPerson: [] }
+          : []);
+      }
+      await fixture.whenStable();
+      const nav = fixture.nativeElement.querySelector('.sidebar nav') as HTMLElement;
+      expect(router.url).toBe(role === 'admin' ? '/administracion' : '/produccion');
+      expect(!!nav.querySelector('a[href="/administracion"]')).toBe(role === 'admin');
+      expect(!!nav.querySelector('a[href="/importaciones"]')).toBe(role !== 'user');
+      expect(nav.querySelector('[aria-current="page"]')?.getAttribute('href')).toBe(router.url);
+      (fixture.nativeElement.querySelector('.sidebar-toggle') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('.app-body.sidebar-collapsed')).not.toBeNull();
+      await router.navigateByUrl('/importaciones');
+      expect(router.url).toBe(role === 'user' ? '/produccion' : '/importaciones');
+    });
+  }
 });

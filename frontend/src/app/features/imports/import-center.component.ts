@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, EventEmitter, Output, inject, signal } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ApiService } from '../../core/api.service';
@@ -13,7 +13,6 @@ import { ImportSummary } from '../../core/models';
   styleUrl: './import-center.component.scss',
 })
 export class ImportCenterComponent {
-  @Output() imported = new EventEmitter<void>();
   private readonly api = inject(ApiService);
   readonly inventoryFile = signal<File | null>(null);
   readonly notesFile = signal<File | null>(null);
@@ -23,6 +22,8 @@ export class ImportCenterComponent {
   readonly notesError = signal('');
   readonly inventoryLoading = signal(false);
   readonly notesLoading = signal(false);
+  readonly inventoryTemplateLoading = signal(false);
+  readonly notesTemplateLoading = signal(false);
 
   selectFile(kind: 'inventory' | 'observations', event: Event): void {
     const file = (event.target as HTMLInputElement).files?.[0] ?? null;
@@ -48,7 +49,6 @@ export class ImportCenterComponent {
     this.api.upload(kind, file).subscribe({
       next: summary => {
         loading.set(false); result.set(summary);
-        if (summary.acceptedRows > 0) this.imported.emit();
       },
       error: (response: HttpErrorResponse) => {
         loading.set(false);
@@ -59,8 +59,13 @@ export class ImportCenterComponent {
   }
 
   downloadTemplate(kind: 'inventory' | 'observations'): void {
+    const loading = kind === 'inventory' ? this.inventoryTemplateLoading : this.notesTemplateLoading;
+    if (loading()) return;
+    (kind === 'inventory' ? this.inventoryError : this.notesError).set('');
+    loading.set(true);
     this.api.template(kind).subscribe({
       next: blob => {
+        loading.set(false);
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
         link.href = url;
@@ -68,7 +73,7 @@ export class ImportCenterComponent {
         link.click();
         URL.revokeObjectURL(url);
       },
-      error: () => (kind === 'inventory' ? this.inventoryError : this.notesError).set('No se pudo descargar la plantilla.'),
+      error: () => { loading.set(false); (kind === 'inventory' ? this.inventoryError : this.notesError).set('No se pudo descargar la plantilla. Inténtalo de nuevo.'); },
     });
   }
 }

@@ -1,0 +1,30 @@
+:host { display: block; }
+.companies-page { display: grid; gap: 1rem; }
+.companies-heading h2 { margin: .15rem 0 0; font-size: 1.35rem; }
+.companies-heading p { margin-block: .35rem 0; }
+.eyebrow { color: var(--primary-ink); font-size: .75rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.companies-layout { display: grid; grid-template-columns: minmax(18rem, .75fr) minmax(0, 1.25fr); align-items: start; gap: 1rem; }
+.company-form-card h3, .companies-list-card h3 { margin: 0; font-size: 1rem; }
+.company-form-card form { display: grid; gap: .5rem; margin-block-start: 1rem; }
+label { margin-block-start: .35rem; color: var(--ink-soft); font-size: .88rem; font-weight: 600; }
+input { min-block-size: 3rem; inline-size: 100%; padding: .7rem .8rem; border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--surface); color: var(--ink); font: inherit; }
+input:focus-visible, button:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+.hint, .muted { color: var(--muted-ink); }
+.hint { margin: 0; font-size: .82rem; }
+.primary, .secondary { min-block-size: 2.75rem; padding-inline: .9rem; border: 1px solid transparent; border-radius: var(--radius-control); font: inherit; font-weight: 600; cursor: pointer; }
+.primary { margin-block-start: .45rem; background: var(--primary); color: #fff; }
+.secondary { background: var(--surface); border-color: var(--border); color: var(--ink); }
+.primary:disabled, .secondary:disabled { cursor: wait; opacity: .65; }
+.list-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.list-heading p { margin: .25rem 0 0; font-size: .85rem; }
+.table-wrapper { max-block-size: 28rem; margin-block-start: .75rem; overflow: auto; }
+.table-wrapper table { inline-size: 100%; border-collapse: collapse; font-size: .9rem; }
+th, td { padding: .7rem .6rem; border-block-end: 1px solid var(--border); text-align: start; }
+th { color: var(--ink-soft); font-weight: 600; }
+.status-chip { display: inline-flex; padding: .2rem .55rem; border-radius: 999px; background: #e6f4ea; color: var(--success); font-size: .78rem; font-weight: 650; }
+.status-chip--inactive { background: var(--surface-muted); color: var(--muted-ink); }
+.feedback { margin: .25rem 0; }
+.error { color: var(--danger); }
+.success { color: var(--accent-ink); }
+.empty-state, .loading-state { color: var(--muted-ink); }
+@media (max-width: 58rem) { .companies-layout { grid-template-columns: minmax(0, 1fr); } }

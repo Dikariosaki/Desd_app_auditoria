@@ -4,12 +4,62 @@ export interface SafeUser {
   role: string;
   isAdmin: boolean;
   isActive: boolean;
+  isSuperAdmin: boolean;
 }
 
 export interface LoginResponse {
   accessToken: string;
   expiresAt: string;
   user: SafeUser;
+  empresa: TenantOption;
+}
+
+export interface TenantOption {
+  id: number;
+  codigo: string;
+  nombre: string;
+  role: string;
+}
+
+export interface TenantSelectionResponse {
+  selectionToken: string;
+  expiresAt: string;
+  user: SafeUser;
+  empresas: TenantOption[];
+}
+
+export interface Company {
+  id: number;
+  codigo: string;
+  nombre: string;
+  isActive: boolean;
+}
+
+export interface AuditResultsDashboard {
+  collections: number;
+  files: number;
+  filesProcessed: number;
+  items: number;
+  itemsProcessed: number;
+  predictedPages: number;
+  duplicateItems: number;
+  failedCollections: number;
+  recent: RecentAuditResult[];
+}
+
+export interface RecentAuditResult {
+  collectionId: string;
+  userId: number;
+  username: string;
+  createdAt: string;
+  status: string;
+  files: number;
+  pages: number;
+  filesProcessed: number;
+  items: number;
+  itemsProcessed: number;
+  predictedPages: number;
+  duplicates: number;
 }
 
 export interface Person {
@@ -102,3 +152,22 @@ export interface LeaderMapping {
   leaderName: string;
   userId: number;
 }
+
+export interface AssignmentRow {
+  id: string;
+  leaderName: string;
+  assignedUserId: number | null;
+  assignedUsername: string | null;
+  status: string;
+  importedAt: string;
+  isLocked: boolean;
+}
+export interface AssignmentPage {
+  items: AssignmentRow[];
+  page: number;
+  pageSize: number;
+  totalCount: number;
+}
+export interface AssignmentOutcome { id: string; status: 'assigned' | 'unchanged' | 'locked' | 'conflict' | 'unavailable'; }
+export interface AssignmentBatchResult { results: AssignmentOutcome[]; }
+export interface LeaderMappingImpact { eligibleRecords: number; protectedRecords: number; }

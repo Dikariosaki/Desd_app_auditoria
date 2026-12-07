@@ -1,10 +1,10 @@
 import { CommonModule } from '@angular/common';
-import { Component, EventEmitter, Input, OnChanges, OnInit, Output, inject, signal } from '@angular/core';
+import { Component, EventEmitter, OnInit, Output, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
-import { DashboardMetrics, Person } from '../../core/models';
+import { AuditResultsDashboard, DashboardMetrics, Person } from '../../core/models';
 
 @Component({
   selector: 'app-dashboard',
@@ -13,17 +13,21 @@ import { DashboardMetrics, Person } from '../../core/models';
   templateUrl: './dashboard.component.html',
   styleUrl: './dashboard.component.scss',
 })
-export class DashboardComponent implements OnInit, OnChanges {
-  @Input() refreshKey = 0;
+export class DashboardComponent implements OnInit {
   @Output() loaded = new EventEmitter<void>();
   private readonly api = inject(ApiService);
   private readonly auth = inject(AuthService);
   readonly metrics = signal<DashboardMetrics | null>(null);
+  readonly auditResults = signal<AuditResultsDashboard | null>(null);
+  readonly resultsError = signal('');
+  readonly resultsLoading = signal(false);
   readonly people = signal<Person[]>([]);
   readonly error = signal('');
   readonly loading = signal(false);
+  readonly appliedFilterCount = signal(0);
   readonly user = this.auth.user;
   selectedUserId = '';
+  resultsSelectedUserId = '';
   from = '';
   to = '';
 
@@ -32,8 +36,17 @@ export class DashboardComponent implements OnInit, OnChanges {
     this.load();
   }
 
-  ngOnChanges(): void {
-    if (this.refreshKey > 0) this.load();
+  loadAuditResults(): void {
+    this.resultsLoading.set(true);
+    this.resultsError.set('');
+    const userId = this.resultsSelectedUserId ? Number(this.resultsSelectedUserId) : undefined;
+    this.api.auditResultsDashboard(userId).subscribe({
+      next: data => { this.auditResults.set(data); this.resultsLoading.set(false); },
+      error: (error: HttpErrorResponse) => {
+        this.resultsLoading.set(false);
+        this.resultsError.set(error.error?.error ?? 'No fue posible cargar los resultados de auditoría.');
+      },
+    });
   }
 
   canFilterPeople(): boolean {
@@ -43,12 +56,27 @@ export class DashboardComponent implements OnInit, OnChanges {
 
   submitFilters(): void { this.load(); }
 
+  clearFilters(): void {
+    this.selectedUserId = '';
+    this.resultsSelectedUserId = '';
+    this.from = '';
+    this.to = '';
+    this.load();
+  }
+
   load(): void {
     this.loading.set(true);
     this.error.set('');
     const userId = this.selectedUserId ? Number(this.selectedUserId) : undefined;
+    const filterCount = [userId, this.from, this.to].filter(Boolean).length;
+    this.loadAuditResults();
     this.api.dashboard({ userId, from: this.from || undefined, to: this.to || undefined }).subscribe({
-      next: data => { this.metrics.set(data); this.loading.set(false); this.loaded.emit(); },
+      next: data => {
+        this.metrics.set(data);
+        this.appliedFilterCount.set(filterCount);
+        this.loading.set(false);
+        this.loaded.emit();
+      },
       error: (error: HttpErrorResponse) => {
         this.loading.set(false);
         this.error.set(error.error?.error ?? 'No fue posible cargar las métricas.');
@@ -69,5 +97,10 @@ export class DashboardComponent implements OnInit, OnChanges {
 
   formatDate(value: string): string {
     return new Intl.DateTimeFormat('es-CO', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(`${value}T12:00:00Z`));
+  }
+
+  formatDateTime(value: string): string {
+    const utcValue = /(?:Z|[+-]\d{2}:\d{2})$/i.test(value) ? value : `${value}Z`;
+    return new Intl.DateTimeFormat('es-CO', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Bogota' }).format(new Date(utcValue));
   }
 }
