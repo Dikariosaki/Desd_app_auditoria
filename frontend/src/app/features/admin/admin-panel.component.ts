@@ -2,6 +2,7 @@ import { CommonModule } from '@angular/common';
 import { ChangeDetectorRef, Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
+import { AuthService } from '../../core/auth.service';
 import { ApiService } from '../../core/api.service';
 import { LeaderMapping, LeaderMappingImpact, UserAccount } from '../../core/models';
 
@@ -14,6 +15,7 @@ import { LeaderMapping, LeaderMappingImpact, UserAccount } from '../../core/mode
 })
 export class AdminPanelComponent {
   private readonly api = inject(ApiService);
+  readonly empresa = inject(AuthService).empresa;
   private readonly changeDetector = inject(ChangeDetectorRef);
   readonly users = signal<UserAccount[]>([]);
   readonly userQuery = signal('');
@@ -74,7 +76,7 @@ export class AdminPanelComponent {
   setPage(page: number): void { this.userPage.set(Math.max(1, Math.min(page, this.userPageCount()))); }
   initials(username: string): string {
     const words = username.trim().split(/[\s._-]+/).filter(Boolean);
-    return words.slice(0, 2).map(word => word[0]).join('').toLocaleUpperCase() || '?';
+    return Array.from(words[0] ?? '')[0]?.toLocaleUpperCase('es') || '?';
   }
   roleKey(role: string): string {
     const normalized = role.toLowerCase();

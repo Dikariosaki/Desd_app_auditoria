@@ -109,7 +109,7 @@ public sealed class EfProductionRepository(ProductionDbContext db) : IProduction
             existing.PasswordHash = user.PasswordHash;
             membership.Role = user.Role;
             membership.IsActive = user.IsActive;
-            existing.UpdatedAt = DateTime.UtcNow;
+            user.UpdatedAt = existing.UpdatedAt = DateTime.UtcNow;
         }
         await db.SaveChangesAsync(cancellationToken);
     }

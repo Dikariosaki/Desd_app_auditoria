@@ -160,6 +160,9 @@ export interface DashboardMetrics {
 }
 
 export interface UserAccount extends Person {
+  createdAt?: string;
+  updatedAt?: string;
+  isSuperAdmin?: boolean;
   isAdmin: boolean;
   isActive: boolean;
 }

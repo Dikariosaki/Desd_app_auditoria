@@ -1,3 +1,11 @@
+<ng-template #profileFacts let-account>
+  <span class="profile-facts">
+    <span *ngIf="empresa() as company">Empresa · {{ company.nombre }}</span>
+    <span *ngIf="account.isSuperAdmin">Superadministrador</span>
+    <span>Creación · {{ (account.createdAt | date:'dd/MM/yyyy HH:mm':'-0500') || 'Sin fecha' }}</span>
+    <span>Actualización · {{ (account.updatedAt | date:'dd/MM/yyyy HH:mm':'-0500') || 'Sin fecha' }}</span>
+  </span>
+</ng-template>
 <section class="admin-page" aria-labelledby="admin-title">
   <header class="admin-heading">
     <h2 id="admin-title">Usuarios y asignaciones</h2>
@@ -28,9 +36,10 @@
           <button class="user-card" type="button" [class.inactive-card]="!account.isActive" [class.admin-card]="roleKey(account.role) === 'admin'" [class.manager-card]="roleKey(account.role) === 'manager'" aria-haspopup="dialog"
             [attr.aria-label]="'Gestionar cuenta de ' + account.username"
             (click)="openUser(account, userDialog)">
-            <span class="user-card-top"><span class="user-avatar">{{ initials(account.username) }}</span><span class="status-pill" [class.status-off]="!account.isActive"><span></span>{{ account.isActive ? 'Activa' : 'Inactiva' }}</span></span>
+            <span class="user-card-top"><span class="user-avatar" aria-hidden="true">{{ initials(account.username) }}</span><span class="status-pill" [class.status-off]="!account.isActive"><span></span>{{ account.isActive ? 'Activa' : 'Inactiva' }}</span></span>
             <span class="user-identity"><strong>{{ account.username }}</strong><span class="role-label">{{ roleLabel(account.role) }}</span>
             </span>
+            <ng-container *ngTemplateOutlet="profileFacts; context: { $implicit: account }"></ng-container>
             <span class="user-card-bottom"><span class="account-id">ID {{ account.id }}</span><span class="user-card-hint" aria-hidden="true">Administrar <span>↗</span></span></span>
           </button>
         </li>
@@ -87,18 +96,31 @@
     (cancel)="$event.preventDefault(); requestUserClose(userDialog)" (close)="resetUserDialog()">
     <section class="user-dialog-content" *ngIf="editUser() as draft">
       <header class="user-dialog-heading">
+        <span class="user-avatar" aria-hidden="true">{{ initials(draft.username) }}</span>
         <div><p class="eyebrow">Gestión de cuenta</p><h2 id="user-dialog-title">{{ draft.username }}</h2>
-          <p>{{ draft.isActive ? roleLabel(draft.role) : 'Cuenta inactiva' }}</p></div>
+          <p>ID {{ draft.id }} · {{ roleLabel(draft.role) }}</p></div>
         <button type="button" class="icon-button" aria-label="Cerrar" [disabled]="editBusy()" (click)="requestUserClose(userDialog)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button>
       </header>
-      <form (ngSubmit)="saveUser(draft)">
-        <fieldset [disabled]="editBusy()"><legend class="visually-hidden">Modificar datos de la cuenta</legend>
-          <div class="form-grid">
-            <div><label for="edit-role">Rol</label><select #editRole id="edit-role" name="role" [(ngModel)]="draft.role"><option value="user">Usuario</option><option value="encargado">Encargado</option><option value="admin">Administrador</option></select></div>
-            <div><label for="edit-password">Nueva contraseña <span class="muted">(opcional)</span></label><input id="edit-password" name="password" type="password" [(ngModel)]="editPassword" minlength="12" autocomplete="new-password"></div>
-            <label class="check-label"><input name="active" type="checkbox" [(ngModel)]="draft.isActive"> Cuenta activa</label>
-          </div>
-          <div class="user-dialog-actions"><button type="button" class="secondary" [disabled]="editBusy()" (click)="requestUserClose(userDialog)">Cerrar</button><button class="primary" type="submit">{{ editBusy() ? 'Guardando…' : 'Guardar cambios' }}</button></div>
+      <ng-container *ngTemplateOutlet="profileFacts; context: { $implicit: draft }"></ng-container>
+      <form class="user-edit-form" (ngSubmit)="saveUser(draft)">
+        <fieldset class="user-edit-fields" [disabled]="editBusy()"><legend class="visually-hidden">Modificar datos de la cuenta</legend>
+          <section class="edit-section" aria-labelledby="edit-access-title">
+            <div class="edit-section-heading"><span class="edit-section-icon" aria-hidden="true">↗</span><div><h3 id="edit-access-title">Acceso y permisos</h3><p>Define qué puede hacer esta cuenta.</p></div></div>
+            <div class="account-name-field"><label for="edit-username">Nombre de usuario</label><input id="edit-username" name="username" type="text" [(ngModel)]="draft.username" required maxlength="250" autocomplete="username"></div>
+            <fieldset class="role-options"><legend>Rol del usuario</legend>
+              <label class="role-option"><input #editRole type="radio" name="role" value="user" [(ngModel)]="draft.role"><span class="role-option-copy"><strong>Usuario</strong><small>Consulta y trabaja en sus tareas asignadas.</small></span><span class="role-radio-mark" aria-hidden="true"></span></label>
+              <label class="role-option"><input type="radio" name="role" value="encargado" [(ngModel)]="draft.role"><span class="role-option-copy"><strong>Encargado</strong><small>Coordina el equipo y sus asignaciones.</small></span><span class="role-radio-mark" aria-hidden="true"></span></label>
+              <label class="role-option"><input type="radio" name="role" value="admin" [(ngModel)]="draft.role"><span class="role-option-copy"><strong>Administrador</strong><small>Gestiona usuarios y configuración de la empresa.</small></span><span class="role-radio-mark" aria-hidden="true"></span></label>
+            </fieldset>
+            <label class="account-status-control"><input name="active" type="checkbox" [(ngModel)]="draft.isActive"><span class="status-toggle-copy"><strong>Cuenta activa</strong><small>{{ draft.isActive ? 'Puede iniciar sesión y usar el sistema.' : 'No podrá iniciar sesión mientras esté desactivada.' }}</small></span><span class="status-toggle" aria-hidden="true"></span></label>
+          </section>
+          <section class="edit-section edit-security" aria-labelledby="edit-security-title">
+            <div class="edit-section-heading"><span class="edit-section-icon security-icon" aria-hidden="true">⌑</span><div><h3 id="edit-security-title">Seguridad</h3><p>La contraseña actual no se muestra.</p></div></div>
+            <label for="edit-password">Nueva contraseña <span class="muted">(opcional)</span></label>
+            <input id="edit-password" name="password" type="password" [(ngModel)]="editPassword" minlength="12" autocomplete="new-password" aria-describedby="edit-password-hint">
+            <small id="edit-password-hint" class="field-hint">Déjala vacía para conservar la contraseña actual. Si la cambias, usa al menos 12 caracteres.</small>
+          </section>
+          <div class="user-dialog-actions"><button type="button" class="secondary" [disabled]="editBusy()" (click)="requestUserClose(userDialog)">Cancelar</button><button class="primary save-user-button" type="submit" [disabled]="editBusy()"><span>{{ editBusy() ? 'Guardando…' : 'Guardar cambios' }}</span><span aria-hidden="true" *ngIf="!editBusy()">→</span></button></div>
         </fieldset>
       </form>
       <p role="alert" class="error" *ngIf="editError()">{{ editError() }}</p>

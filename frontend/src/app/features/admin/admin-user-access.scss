@@ -97,3 +97,62 @@
   .user-dialog-actions { flex-direction: column-reverse; }
   .user-dialog-actions button { inline-size: 100%; }
 }
+
+.profile-facts { display: grid; gap: .2rem; color: var(--muted-ink); font-size: .8rem; overflow-wrap: anywhere; }
+.user-dialog-heading > div { flex: 1; }
+.user-dialog { inline-size: min(100% - 1.25rem, 39rem); border-radius: 1.25rem; }
+.user-dialog-content { gap: 1rem; padding: clamp(1rem, 4vw, 1.65rem); }
+.user-dialog-heading { align-items: center; padding-block-end: .15rem; }
+.user-dialog-heading .user-avatar { inline-size: 3.5rem; block-size: 3.5rem; border-radius: 1.1rem; font-size: 1.15rem; }
+.user-dialog-heading h2 { font-size: clamp(1.15rem, 3vw, 1.35rem); letter-spacing: -.025em; }
+.user-dialog-heading p:not(.eyebrow) { margin-block-start: .25rem; font-size: .8rem; }
+.user-edit-form { gap: .8rem !important; }
+.user-edit-fields { display: grid; gap: .9rem; min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+.edit-section { display: grid; gap: .65rem; padding: 1rem; border: 1px solid var(--border); border-radius: 1rem; background: color-mix(in srgb, var(--surface) 94%, var(--primary-soft)); }
+.edit-section-heading { display: flex; align-items: center; gap: .7rem; padding-block-end: .25rem; }
+.edit-section-heading h3 { margin: 0; font-size: .94rem; font-weight: 700; letter-spacing: -.01em; }
+.edit-section-heading p { margin: .18rem 0 0; color: var(--muted-ink); font-size: .76rem; }
+.edit-section-icon { display: grid; flex: 0 0 auto; inline-size: 2.35rem; block-size: 2.35rem; place-items: center; border: 1px solid rgb(26 115 232 / 15%); border-radius: .75rem; background: var(--primary-soft); color: var(--primary-ink); font-size: 1.1rem; font-weight: 700; }
+.security-icon { border-color: #d9e5f5; background: #edf3fc; color: #426895; }
+.role-options { display: grid; gap: .45rem; min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+.role-options > legend { margin-block-end: .1rem; padding: 0; color: var(--ink-soft); font-size: .77rem; font-weight: 650; }
+.account-name-field { display: grid; gap: .35rem; }
+.account-name-field label { color: var(--ink-soft); font-size: .77rem; font-weight: 650; }
+.account-name-field input { inline-size: 100%; min-block-size: 2.8rem; padding: .7rem .8rem; border: 1px solid var(--border); border-radius: .7rem; background: var(--surface); color: var(--ink); font: inherit; }
+.account-name-field input:focus-visible { border-color: var(--primary); outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+.role-option { position: relative; display: flex; align-items: center; gap: .75rem; min-block-size: 3.55rem; padding: .65rem .8rem; border: 1px solid var(--border); border-radius: .75rem; background: var(--surface); cursor: pointer; transition: border-color .16s ease, background-color .16s ease, box-shadow .16s ease; }
+.role-option:hover { border-color: color-mix(in srgb, var(--primary) 44%, var(--border)); }
+.role-option:has(input:checked) { border-color: var(--primary); background: var(--primary-soft); box-shadow: inset 0 0 0 1px var(--primary); }
+.role-option input { position: absolute; inline-size: 1px; block-size: 1px; opacity: 0; }
+.role-option:focus-within { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+.role-option-copy { display: grid; flex: 1; gap: .12rem; }
+.role-option-copy strong, .status-toggle-copy strong { color: var(--ink); font-size: .81rem; font-weight: 650; }
+.role-option-copy small, .status-toggle-copy small { color: var(--muted-ink); font-size: .73rem; line-height: 1.4; }
+.role-radio-mark { display: grid; flex: 0 0 auto; inline-size: 1.05rem; block-size: 1.05rem; place-items: center; border: 1.5px solid var(--border); border-radius: 50%; background: var(--surface); }
+.role-option:has(input:checked) .role-radio-mark { border-color: var(--primary); }
+.role-option:has(input:checked) .role-radio-mark::after { inline-size: .48rem; block-size: .48rem; border-radius: 50%; background: var(--primary); content: ''; }
+.account-status-control { display: flex; align-items: center; gap: .8rem; min-block-size: 3.65rem; margin-block-start: .15rem !important; padding: .7rem .8rem; border: 1px solid var(--border); border-radius: .8rem; background: var(--surface); cursor: pointer; }
+.account-status-control > input { position: absolute; inline-size: 1px; block-size: 1px; opacity: 0; }
+.account-status-control:focus-within { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+.status-toggle-copy { display: grid; flex: 1; gap: .14rem; }
+.status-toggle { position: relative; inline-size: 2.35rem; block-size: 1.35rem; flex: 0 0 auto; border-radius: 2rem; background: #b8c0cc; transition: background-color .16s ease; }
+.status-toggle::after { position: absolute; inset-block-start: .17rem; inset-inline-start: .17rem; inline-size: 1.01rem; block-size: 1.01rem; border-radius: 50%; background: white; box-shadow: 0 1px 3px rgb(0 0 0 / 18%); content: ''; transition: transform .16s ease; }
+.account-status-control:has(input:checked) .status-toggle { background: var(--primary); }
+.account-status-control:has(input:checked) .status-toggle::after { transform: translateX(1rem); }
+.account-status-control:has(input:focus-visible) { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+.edit-security > label { margin-block-start: .1rem !important; color: var(--ink-soft); font-size: .77rem; font-weight: 650; }
+.edit-security > input { inline-size: 100%; min-block-size: 2.8rem; padding: .7rem .8rem; border: 1px solid var(--border); border-radius: .7rem; background: var(--surface); color: var(--ink); font: inherit; }
+.edit-security > input:focus-visible { border-color: var(--primary); outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+.field-hint { color: var(--muted-ink); font-size: .73rem; line-height: 1.45; }
+.user-dialog-actions { position: sticky; inset-block-end: calc(-1 * clamp(1rem, 4vw, 1.65rem)); margin-inline: calc(-1 * clamp(1rem, 4vw, 1.65rem)); margin-block-start: 0; padding: .85rem clamp(1rem, 4vw, 1.65rem) clamp(1rem, 4vw, 1.65rem); border-block-start: 1px solid var(--border); background: var(--surface); }
+.user-dialog-actions button { min-block-size: 2.75rem; padding-inline: 1rem; border-radius: .7rem; }
+.save-user-button { display: inline-flex; align-items: center; justify-content: center; gap: .65rem; min-inline-size: 10.5rem; }
+.user-dialog-actions button:disabled { cursor: progress; opacity: .7; }
+@media (max-width: 38rem) {
+  .user-dialog { inline-size: min(100% - 1rem, 39rem); max-block-size: calc(100dvh - 1rem); border-radius: 1rem; }
+  .user-dialog-heading { gap: .7rem; }
+  .user-dialog-heading .user-avatar { inline-size: 3rem; block-size: 3rem; }
+  .edit-section { padding: .8rem; }
+  .role-option { min-block-size: 3.3rem; padding: .6rem; }
+  .user-dialog-actions { gap: .5rem; }
+}

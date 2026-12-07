@@ -9,6 +9,7 @@ public sealed record TenantSelectionResponse(string SelectionToken, DateTimeOffs
 public sealed record TenantOption(int Id, string Codigo, string Nombre, string Role);
 public sealed record LoginResponse(string AccessToken, DateTimeOffset ExpiresAt, SafeUser User, TenantOption Empresa);
 public sealed record SafeUser(int Id, string Username, string Role, bool IsAdmin, bool IsActive, bool IsSuperAdmin = false);
+public sealed record AdminUserResponse(int Id, string Username, string Role, bool IsAdmin, bool IsActive, bool IsSuperAdmin, DateTime CreatedAt, DateTime UpdatedAt);
 public sealed record EmpresaCreateRequest([Required, StringLength(80)] string Codigo, [Required, StringLength(250)] string Nombre);
 public sealed record EmpresaResponse(int Id, string Codigo, string Nombre, bool IsActive);
 public sealed record BootstrapAdminRequest([Required, StringLength(250)] string Username, [Required, MinLength(12)] string Password);

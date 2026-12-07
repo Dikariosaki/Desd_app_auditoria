@@ -107,8 +107,9 @@ public sealed class AdminController(AuthenticationService authentication, Produc
     public async Task<IActionResult> AssignRecord(string id, AssignRecordRequest request, CancellationToken cancellationToken) =>
         FromResult(await production.AssignEntryAsync(id, request.UserId, CurrentActor, cancellationToken), _ => NoContent());
 
-    private static SafeUser ToSafeUser(AppUser user) => new(user.Id, user.Username,
-        user.Role, user.Role.Equals("admin", StringComparison.OrdinalIgnoreCase), user.IsActive, user.IsSuperAdmin);
+    private static AdminUserResponse ToSafeUser(AppUser user) => new(user.Id, user.Username,
+        user.Role, user.Role.Equals("admin", StringComparison.OrdinalIgnoreCase), user.IsActive, user.IsSuperAdmin,
+        DateTime.SpecifyKind(user.CreatedAt, DateTimeKind.Utc), DateTime.SpecifyKind(user.UpdatedAt, DateTimeKind.Utc));
 
     private static EmpresaResponse ToEmpresaResponse(Empresa company) =>
         new(company.Id, company.Codigo, company.Nombre, company.IsActive);
