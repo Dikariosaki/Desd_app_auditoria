@@ -126,6 +126,7 @@ export interface ImportRowError {
 }
 
 export interface ImportSummary {
+  missingIds?: string[];
   succeeded: boolean;
   kind: string;
   totalRows: number;

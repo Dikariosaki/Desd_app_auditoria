@@ -14,46 +14,47 @@ import { ImportSummary } from '../../core/models';
 })
 export class ImportCenterComponent {
   private readonly api = inject(ApiService);
-  readonly inventoryFile = signal<File | null>(null);
-  readonly notesFile = signal<File | null>(null);
-  readonly inventoryResult = signal<ImportSummary | null>(null);
-  readonly notesResult = signal<ImportSummary | null>(null);
-  readonly inventoryError = signal('');
-  readonly notesError = signal('');
-  readonly inventoryLoading = signal(false);
-  readonly notesLoading = signal(false);
+  readonly file = signal<File | null>(null);
+  readonly result = signal<ImportSummary | null>(null);
+  readonly error = signal('');
+  readonly busy = signal(false);
   readonly inventoryTemplateLoading = signal(false);
   readonly notesTemplateLoading = signal(false);
 
-  selectFile(kind: 'inventory' | 'observations', event: Event): void {
-    const file = (event.target as HTMLInputElement).files?.[0] ?? null;
-    const error = kind === 'inventory' ? this.inventoryError : this.notesError;
-    const target = kind === 'inventory' ? this.inventoryFile : this.notesFile;
-    error.set('');
-    if (file && !file.name.toLowerCase().endsWith('.xlsx')) {
-      target.set(null); error.set('Selecciona un libro .xlsx.'); return;
+  selectFile(file?: File): void {
+    if (this.busy()) return;
+    this.result.set(null);
+    this.error.set('');
+    if (file && (!file.name.toLowerCase().endsWith('.xlsx') || file.size > 10 * 1024 * 1024)) {
+      this.file.set(null);
+      this.error.set('Selecciona un archivo .xlsx de hasta 10 MB.');
+      return;
     }
-    if (file && file.size > 10 * 1024 * 1024) {
-      target.set(null); error.set('El archivo supera el límite de 10 MB.'); return;
-    }
-    target.set(file);
+    this.file.set(file ?? null);
   }
 
-  upload(kind: 'inventory' | 'observations'): void {
-    const file = kind === 'inventory' ? this.inventoryFile() : this.notesFile();
-    const loading = kind === 'inventory' ? this.inventoryLoading : this.notesLoading;
-    const error = kind === 'inventory' ? this.inventoryError : this.notesError;
-    const result = kind === 'inventory' ? this.inventoryResult : this.notesResult;
-    if (!file) { error.set('Selecciona un archivo antes de cargarlo.'); return; }
-    loading.set(true); error.set(''); result.set(null);
-    this.api.upload(kind, file).subscribe({
+  drop(event: DragEvent): void {
+    event.preventDefault();
+    if (event.dataTransfer?.files.length === 1) this.selectFile(event.dataTransfer.files[0]);
+    else this.error.set('Selecciona un solo archivo por carga.');
+  }
+
+  upload(): void {
+    const file = this.file();
+    if (!file || this.busy()) return;
+    this.busy.set(true);
+    this.error.set('');
+    this.result.set(null);
+    this.api.upload('auto', file).subscribe({
       next: summary => {
-        loading.set(false); result.set(summary);
+        this.result.set(summary);
+        this.file.set(null);
+        this.busy.set(false);
       },
       error: (response: HttpErrorResponse) => {
-        loading.set(false);
-        if (response.error?.errors) result.set(response.error as ImportSummary);
-        error.set(response.error?.error ?? (response.status === 0 ? 'No se pudo conectar con el servidor.' : 'Revisa las filas marcadas y vuelve a cargar el archivo.'));
+        this.busy.set(false);
+        if (Array.isArray(response.error?.errors)) this.result.set(response.error);
+        else this.error.set(response.error?.error ?? 'No se pudo completar la carga.');
       },
     });
   }
@@ -61,7 +62,7 @@ export class ImportCenterComponent {
   downloadTemplate(kind: 'inventory' | 'observations'): void {
     const loading = kind === 'inventory' ? this.inventoryTemplateLoading : this.notesTemplateLoading;
     if (loading()) return;
-    (kind === 'inventory' ? this.inventoryError : this.notesError).set('');
+    this.error.set('');
     loading.set(true);
     this.api.template(kind).subscribe({
       next: blob => {
@@ -73,7 +74,7 @@ export class ImportCenterComponent {
         link.click();
         URL.revokeObjectURL(url);
       },
-      error: () => { loading.set(false); (kind === 'inventory' ? this.inventoryError : this.notesError).set('No se pudo descargar la plantilla. Inténtalo de nuevo.'); },
+      error: () => { loading.set(false); this.error.set('No se pudo descargar la plantilla. IntÃ©ntalo de nuevo.'); },
     });
   }
 }

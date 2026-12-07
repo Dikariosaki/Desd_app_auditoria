@@ -47,7 +47,7 @@ export class ApiService {
   startWork(id: string): Observable<void> { return this.http.post<void>(`/api/production/${encodeURIComponent(id)}/start`, {}); }
   completeWork(id: string): Observable<void> { return this.http.post<void>(`/api/production/${encodeURIComponent(id)}/complete`, {}); }
 
-  upload(kind: 'inventory' | 'observations', file: File): Observable<ImportSummary> {
+  upload(kind: 'auto' | 'inventory' | 'observations', file: File): Observable<ImportSummary> {
     const form = new FormData();
     form.append('file', file, file.name);
     return this.http.post<ImportSummary>(`/api/imports/${kind}`, form);

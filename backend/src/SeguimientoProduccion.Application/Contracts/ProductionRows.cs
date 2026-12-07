@@ -24,7 +24,7 @@ public sealed record ImportSummary(
     int TotalRows,
     int AcceptedRows,
     int RejectedRows,
-    IReadOnlyList<ImportRowError> Errors);
+    IReadOnlyList<ImportRowError> Errors, IReadOnlyList<string>? MissingIds = null);
 
 public sealed record ProductionSearch(
     string? Query,

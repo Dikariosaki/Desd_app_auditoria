@@ -55,7 +55,7 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
             PysBox = row.PysBox, ProcessingBox = row.ProcessingBox, SeriesOrSubseries = row.SeriesOrSubseries,
             StorageUnit = row.StorageUnit, Type = row.Type, Number = row.Number, Observations = row.Observations,
             Additional = row.Additional, LeaderName = row.Leader,
-            AssignedUserId = byLeader.GetValueOrDefault(NormalizeLeader(row.Leader)),
+            AssignedUserId = byLeader.TryGetValue(NormalizeLeader(row.Leader), out var userId) ? userId : null,
             ImportedAt = now, ImportedByUserId = actor.UserId, ImportBatchId = batch.Id
         }).ToArray();
         await repository.SaveInventoryImportAsync(batch, entries, cancellationToken);
@@ -113,7 +113,8 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
             }).ToArray();
             await repository.SaveNotesImportAsync(batch, notes, cancellationToken);
         }
-        return new(errors.Count == 0, "Observaciones", rows.Count, accepted.Length, rejectedCount, errors);
+        return new(errors.Count == 0, "Observaciones", rows.Count, accepted.Length, rejectedCount, errors,
+            accepted.Select(row => row.Id.Trim()).Where(id => !existing.Contains(id)).ToArray());
     }
 
     public async Task<ServiceResult<RecordLookup>> FindByIdAsync(string id, Actor actor, CancellationToken cancellationToken)
