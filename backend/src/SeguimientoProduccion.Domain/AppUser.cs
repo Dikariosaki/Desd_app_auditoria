@@ -7,6 +7,7 @@ public sealed class AppUser
     public string PasswordHash { get; set; } = "";
     public string Role { get; set; } = "user";
     public bool IsAdmin { get; set; }
+    public bool IsSuperAdmin { get; set; }
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }

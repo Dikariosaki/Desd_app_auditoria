@@ -8,8 +8,24 @@ namespace SeguimientoProduccion.Api.Controllers;
 
 [Route("api/admin")]
 [Authorize(Roles = "admin")]
-public sealed class AdminController(AuthenticationService authentication, ProductionService production) : ApiControllerBase
+public sealed class AdminController(AuthenticationService authentication, ProductionService production, EmpresaService empresas) : ApiControllerBase
 {
+    [HttpGet("companies")]
+    public async Task<IActionResult> GetCompanies(CancellationToken cancellationToken)
+    {
+        if (!CurrentActor.IsSuperAdmin) return Forbid();
+        var rows = await empresas.GetAllAsync(cancellationToken);
+        return Ok(rows.Select(ToEmpresaResponse).ToArray());
+    }
+
+    [HttpPost("companies")]
+    public async Task<IActionResult> CreateCompany(EmpresaCreateRequest request, CancellationToken cancellationToken)
+    {
+        if (!CurrentActor.IsSuperAdmin) return Forbid();
+        var result = await empresas.CreateAsync(request.Codigo, request.Nombre, cancellationToken);
+        return FromResult(result, company => Created("/api/admin/companies", ToEmpresaResponse(company)));
+    }
+
     [HttpGet("users")]
     public async Task<IActionResult> GetUsers(CancellationToken cancellationToken) =>
         Ok((await authentication.GetUsersAsync(cancellationToken)).Select(ToSafeUser).ToArray());
@@ -21,12 +37,11 @@ public sealed class AdminController(AuthenticationService authentication, Produc
         if (request.Password.Length < 12) return BadRequest(new { error = "La contraseña debe tener al menos 12 caracteres." });
         var role = NormalizeRole(request.Role);
         if (role is null) return BadRequest(new { error = "El rol debe ser admin, encargado o user." });
-        var users = await authentication.GetUsersAsync(cancellationToken);
-        if (users.Any(user => user.Username.Equals(request.Username.Trim(), StringComparison.OrdinalIgnoreCase)))
+        if (await authentication.FindUserByUsernameAsync(request.Username, cancellationToken) is not null)
             return Conflict(new { error = "Ese nombre de usuario ya existe." });
         var user = await authentication.SaveUserAsync(new AppUser
         {
-            Username = request.Username.Trim(), Role = role, IsAdmin = role == "admin", IsActive = true
+            Username = request.Username.Trim(), Role = role, IsAdmin = false, IsActive = true
         }, request.Password, cancellationToken);
         return Created($"/api/admin/users/{user.Id}", ToSafeUser(user));
     }
@@ -39,10 +54,11 @@ public sealed class AdminController(AuthenticationService authentication, Produc
         if (role is null) return BadRequest(new { error = "El rol debe ser admin, encargado o user." });
         if (request.Password is { Length: > 0 } password && password.Length < 12)
             return BadRequest(new { error = "La nueva contraseña debe tener al menos 12 caracteres." });
-        var user = await authentication.GetUserAsync(id, cancellationToken);
-        if (user is null) return NotFound();
         var existingUsers = await authentication.GetUsersAsync(cancellationToken);
-        if (existingUsers.Any(item => item.Id != id && item.Username.Equals(request.Username.Trim(), StringComparison.OrdinalIgnoreCase)))
+        var user = existingUsers.FirstOrDefault(item => item.Id == id);
+        if (user is null) return NotFound();
+        var duplicateName = await authentication.FindUserByUsernameAsync(request.Username, cancellationToken);
+        if (duplicateName is not null && duplicateName.Id != id)
             return Conflict(new { error = "Ese nombre de usuario ya existe." });
         if (id == CurrentActor.UserId && (!request.IsActive || role != "admin"))
             return Conflict(new { error = "No puedes desactivar ni quitar el rol administrador de tu propia cuenta." });
@@ -62,6 +78,19 @@ public sealed class AdminController(AuthenticationService authentication, Produc
     public async Task<IActionResult> SaveLeaderMapping(LeaderMappingRequest request, CancellationToken cancellationToken) =>
         FromResult(await production.SaveLeaderMappingAsync(request.Leader, request.UserId, CurrentActor, cancellationToken));
 
+    [HttpPost("leader-mappings/preview")]
+    public async Task<IActionResult> PreviewLeaderMapping(LeaderMappingRequest request, CancellationToken cancellationToken) =>
+        FromResult(await production.PreviewLeaderMappingAsync(request.Leader, request.UserId, CurrentActor, cancellationToken));
+
+    [HttpGet("assignments")]
+    public async Task<IActionResult> GetAssignments([FromQuery] string? query, [FromQuery] string assignmentState = "unassigned",
+        [FromQuery] int? assignedUserId = null, [FromQuery] int page = 1, [FromQuery] int pageSize = 50, CancellationToken cancellationToken = default) =>
+        FromResult(await production.GetAssignmentsAsync(query, assignmentState, assignedUserId, page, pageSize, CurrentActor, cancellationToken));
+
+    [HttpPut("production/assignments")]
+    public async Task<IActionResult> AssignRecords(AssignRecordsRequest request, CancellationToken cancellationToken) =>
+        FromResult(await production.AssignEntriesAsync(request.RecordIds, request.UserId, CurrentActor, cancellationToken));
+
     [HttpPost("manager-users")]
     public async Task<IActionResult> AddManagerUser(ManagerLinkRequest request, CancellationToken cancellationToken) =>
         FromResult(await production.ManageManagerUserAsync(request.ManagerId, request.UserId, true, CurrentActor, cancellationToken), _ => NoContent());
@@ -79,7 +108,10 @@ public sealed class AdminController(AuthenticationService authentication, Produc
         FromResult(await production.AssignEntryAsync(id, request.UserId, CurrentActor, cancellationToken), _ => NoContent());
 
     private static SafeUser ToSafeUser(AppUser user) => new(user.Id, user.Username,
-        user.HasAdministratorAccess ? "admin" : user.Role, user.IsAdmin, user.IsActive);
+        user.Role, user.Role.Equals("admin", StringComparison.OrdinalIgnoreCase), user.IsActive, user.IsSuperAdmin);
+
+    private static EmpresaResponse ToEmpresaResponse(Empresa company) =>
+        new(company.Id, company.Codigo, company.Nombre, company.IsActive);
 
     private static string? NormalizeRole(string value) => value.Trim().ToLowerInvariant() switch
     {

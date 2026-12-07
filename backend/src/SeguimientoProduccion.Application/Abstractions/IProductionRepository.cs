@@ -1,4 +1,5 @@
 using SeguimientoProduccion.Domain;
+using SeguimientoProduccion.Application.Contracts;
 
 namespace SeguimientoProduccion.Application.Abstractions;
 
@@ -6,10 +7,18 @@ public interface IProductionRepository
 {
     Task<AppUser?> FindUserByUsernameAsync(string username, CancellationToken cancellationToken);
     Task<AppUser?> FindUserByIdAsync(int id, CancellationToken cancellationToken);
+    Task<AppUser?> FindGlobalUserByIdAsync(int id, CancellationToken cancellationToken);
+    Task<bool> HasAnyUsersAsync(CancellationToken cancellationToken);
+    Task<IReadOnlyList<EmpresaAccess>> GetEmpresasForUserAsync(int userId, bool isSuperAdmin, CancellationToken cancellationToken);
+    Task<EmpresaAccess?> GetEmpresaAccessAsync(int userId, int empresaId, bool isSuperAdmin, CancellationToken cancellationToken);
+    Task<IReadOnlyList<Empresa>> GetEmpresasAsync(CancellationToken cancellationToken);
+    Task<bool> EmpresaCodeExistsAsync(string code, CancellationToken cancellationToken);
+    Task<Empresa> CreateEmpresaAsync(Empresa empresa, CancellationToken cancellationToken);
     Task<IReadOnlyList<AppUser>> GetUsersAsync(CancellationToken cancellationToken);
     Task<IReadOnlySet<int>> GetManagedUserIdsAsync(int managerId, CancellationToken cancellationToken);
     Task SaveManagerUserLinkAsync(int managerId, int userId, bool add, CancellationToken cancellationToken);
     Task SaveUserAsync(AppUser user, CancellationToken cancellationToken);
+    Task SaveBootstrapAdminAsync(AppUser user, CancellationToken cancellationToken);
     Task<IReadOnlySet<string>> FindExistingEntryIdsAsync(IEnumerable<string> ids, CancellationToken cancellationToken);
     Task<IReadOnlyList<ProductionEntry>> FindEntriesAsync(IEnumerable<string> ids, CancellationToken cancellationToken);
     Task<ProductionEntry?> FindEntryAsync(string id, CancellationToken cancellationToken);
@@ -24,6 +33,9 @@ public interface IProductionRepository
     Task SaveNoteAsync(ProductionNote note, CancellationToken cancellationToken);
     Task<IReadOnlyList<ProductionNote>> GetNotesForImportAsync(int importId, CancellationToken cancellationToken);
     Task<IReadOnlyList<LeaderUserMapping>> GetLeaderMappingsAsync(CancellationToken cancellationToken);
+    Task<ProductionAssignmentPage> GetAssignmentsAsync(ProductionAssignmentQuery query, CancellationToken cancellationToken);
+    Task<AssignmentBatchResult> AssignEntriesAsync(IReadOnlyList<string> ids, int userId, CancellationToken cancellationToken);
+    Task<LeaderMappingImpact> PreviewLeaderMappingAsync(string leaderKey, CancellationToken cancellationToken);
     Task SaveLeaderMappingAsync(LeaderUserMapping mapping, CancellationToken cancellationToken);
     Task<bool> AssignEntryAsync(string id, int? userId, CancellationToken cancellationToken);
     Task<bool> StartWorkAsync(string id, int userId, DateTimeOffset startedAt, bool canOverrideAssignment, CancellationToken cancellationToken);
@@ -31,6 +43,7 @@ public interface IProductionRepository
     Task<IReadOnlyList<ProductionEntry>> GetDashboardEntriesAsync(
         IReadOnlyCollection<int> visibleUserIds, bool allUsers, int? selectedUserId,
         DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken);
+    Task<AuditResultsDashboard> GetAuditResultsDashboardAsync(IReadOnlyCollection<int> visibleUserIds, int? selectedUserId, CancellationToken cancellationToken);
 }
 
 public interface IPasswordHasher

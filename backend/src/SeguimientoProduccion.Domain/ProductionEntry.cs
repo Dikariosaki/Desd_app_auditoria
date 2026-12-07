@@ -2,6 +2,7 @@ namespace SeguimientoProduccion.Domain;
 
 public sealed class ProductionEntry
 {
+    public int EmpresaId { get; set; }
     public string Id { get; set; } = "";
     public string ReceptionDateRaw { get; set; } = "";
     public DateOnly? ReceptionDate { get; set; }

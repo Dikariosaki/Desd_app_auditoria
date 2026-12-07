@@ -8,21 +8,62 @@ namespace SeguimientoProduccion.Api.Services;
 
 public sealed class JwtTokenIssuer(byte[] signingKey, string issuer, string audience, TimeProvider clock)
 {
-    public LoginResponse Issue(AppUser user)
+    public TenantSelectionResponse IssueSelection(AppUser user, IReadOnlyList<EmpresaAccess> empresas)
+    {
+        var now = clock.GetUtcNow();
+        var expires = now.AddMinutes(5);
+        var claims = new[]
+        {
+            new Claim(ClaimTypes.NameIdentifier, user.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+            new Claim(ClaimTypes.Name, user.Username),
+            new Claim("token_purpose", "tenant_selection")
+        };
+        var safeRole = user.IsSuperAdmin ? "admin" : user.Role;
+        return new TenantSelectionResponse(WriteToken(claims, now, expires), expires,
+            new SafeUser(user.Id, user.Username, safeRole, user.IsSuperAdmin, user.IsActive, user.IsSuperAdmin),
+            empresas.Select(item => new TenantOption(item.Empresa.Id, item.Empresa.Codigo, item.Empresa.Nombre, item.Role)).ToArray());
+    }
+
+    public LoginResponse Issue(AppUser user, EmpresaAccess access)
     {
         var now = clock.GetUtcNow();
         var expires = now.AddHours(8);
-        var role = user.HasAdministratorAccess ? "admin" : user.Role;
+        var role = access.Role;
         var claims = new[]
         {
             new Claim(ClaimTypes.NameIdentifier, user.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)),
             new Claim(ClaimTypes.Name, user.Username),
             new Claim(ClaimTypes.Role, role),
-            new Claim("is_admin", user.IsAdmin ? "true" : "false")
+            new Claim("is_admin", role == "admin" ? "true" : "false"),
+            new Claim("is_super_admin", user.IsSuperAdmin ? "true" : "false"),
+            new Claim("empresa_id", access.Empresa.Id.ToString(System.Globalization.CultureInfo.InvariantCulture))
         };
+        return new LoginResponse(WriteToken(claims, now, expires), expires,
+            new SafeUser(user.Id, user.Username, role, role == "admin", user.IsActive, user.IsSuperAdmin),
+            new TenantOption(access.Empresa.Id, access.Empresa.Codigo, access.Empresa.Nombre, role));
+    }
+
+    public ClaimsPrincipal? ValidateSelectionToken(string token)
+    {
+        try
+        {
+            var principal = new JwtSecurityTokenHandler().ValidateToken(token, new TokenValidationParameters
+            {
+                ValidateIssuer = true, ValidIssuer = issuer,
+                ValidateAudience = true, ValidAudience = audience,
+                ValidateIssuerSigningKey = true, IssuerSigningKey = new SymmetricSecurityKey(signingKey),
+                ValidateLifetime = true, ClockSkew = TimeSpan.FromSeconds(30)
+            }, out _);
+            return principal.FindFirstValue("token_purpose") == "tenant_selection" ? principal : null;
+        }
+        catch (SecurityTokenException) { return null; }
+        catch (ArgumentException) { return null; }
+    }
+
+    private string WriteToken(IEnumerable<Claim> claims, DateTimeOffset now, DateTimeOffset expires)
+    {
         var credentials = new SigningCredentials(new SymmetricSecurityKey(signingKey), SecurityAlgorithms.HmacSha256);
         var token = new JwtSecurityToken(issuer, audience, claims, now.UtcDateTime, expires.UtcDateTime, credentials);
-        return new LoginResponse(new JwtSecurityTokenHandler().WriteToken(token), expires,
-            new SafeUser(user.Id, user.Username, role, user.IsAdmin, user.IsActive));
+        return new JwtSecurityTokenHandler().WriteToken(token);
     }
 }

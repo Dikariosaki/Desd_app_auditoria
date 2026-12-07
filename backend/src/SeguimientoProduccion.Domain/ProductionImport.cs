@@ -2,6 +2,7 @@ namespace SeguimientoProduccion.Domain;
 
 public sealed class ProductionImport
 {
+    public int EmpresaId { get; set; }
     public int Id { get; set; }
     public string Kind { get; set; } = "Inventory";
     public string FileName { get; set; } = "";

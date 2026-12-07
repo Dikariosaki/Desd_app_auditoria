@@ -21,16 +21,28 @@ public sealed class AuthenticationService(IProductionRepository repository, IPas
         user.PasswordHash = passwordHasher.Hash(password);
         user.Role = "admin";
         user.IsAdmin = true;
+        user.IsSuperAdmin = true;
         user.IsActive = true;
-        await repository.SaveUserAsync(user, cancellationToken);
+        await repository.SaveBootstrapAdminAsync(user, cancellationToken);
         return user;
     }
 
     public async Task<IReadOnlyList<AppUser>> GetUsersAsync(CancellationToken cancellationToken) =>
         await repository.GetUsersAsync(cancellationToken);
 
+    public Task<bool> HasAnyUsersAsync(CancellationToken cancellationToken) => repository.HasAnyUsersAsync(cancellationToken);
+
     public async Task<AppUser?> GetUserAsync(int id, CancellationToken cancellationToken) =>
         await repository.FindUserByIdAsync(id, cancellationToken);
+
+    public async Task<AppUser?> FindUserByUsernameAsync(string username, CancellationToken cancellationToken) =>
+        await repository.FindUserByUsernameAsync(username.Trim(), cancellationToken);
+
+    public async Task<IReadOnlyList<EmpresaAccess>> GetEmpresasAsync(AppUser user, CancellationToken cancellationToken) =>
+        await repository.GetEmpresasForUserAsync(user.Id, user.IsSuperAdmin, cancellationToken);
+
+    public async Task<EmpresaAccess?> GetEmpresaAccessAsync(AppUser user, int empresaId, CancellationToken cancellationToken) =>
+        await repository.GetEmpresaAccessAsync(user.Id, empresaId, user.IsSuperAdmin, cancellationToken);
 
     public async Task<AppUser> SaveUserAsync(AppUser user, string? password, CancellationToken cancellationToken)
     {

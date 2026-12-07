@@ -221,10 +221,52 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
         return ServiceResult<LeaderUserMapping>.Ok(mapping);
     }
 
+    public async Task<ServiceResult<LeaderMappingImpact>> PreviewLeaderMappingAsync(
+        string leader, int userId, Actor actor, CancellationToken cancellationToken)
+    {
+        if (!actor.IsAdministrator) return ServiceResult<LeaderMappingImpact>.Fail("Solo un administrador puede previsualizar mapeos.", 403);
+        if (!(await repository.GetUsersAsync(cancellationToken)).Any(user => user.Id == userId && user.IsActive))
+            return ServiceResult<LeaderMappingImpact>.Fail("La cuenta seleccionada no existe o está inactiva.", 404);
+        var key = NormalizeLeader(leader);
+        if (key.Length == 0 || key.Length > 250)
+            return ServiceResult<LeaderMappingImpact>.Fail("El nombre del líder debe tener entre 1 y 250 caracteres.", 400);
+        return ServiceResult<LeaderMappingImpact>.Ok(await repository.PreviewLeaderMappingAsync(key, cancellationToken));
+    }
+
+    public async Task<ServiceResult<ProductionAssignmentPage>> GetAssignmentsAsync(
+        string? query, string assignmentState, int? assignedUserId, int page, int pageSize, Actor actor, CancellationToken cancellationToken)
+    {
+        if (!actor.IsAdministrator) return ServiceResult<ProductionAssignmentPage>.Fail("Solo un administrador puede gestionar asignaciones.", 403);
+        assignmentState = assignmentState.Trim().ToLowerInvariant();
+        if (assignmentState is not ("all" or "assigned" or "unassigned"))
+            return ServiceResult<ProductionAssignmentPage>.Fail("El filtro de asignación no es válido.", 400);
+        if (page < 1 || pageSize < 1 || pageSize > 100 || (query?.Length ?? 0) > 250)
+            return ServiceResult<ProductionAssignmentPage>.Fail("Los parámetros de consulta no son válidos.", 400);
+        if (assignedUserId is int id && !(await repository.GetUsersAsync(cancellationToken)).Any(user => user.Id == id && user.IsActive))
+            return ServiceResult<ProductionAssignmentPage>.Fail("El responsable no está disponible en esta empresa.", 400);
+        return ServiceResult<ProductionAssignmentPage>.Ok(await repository.GetAssignmentsAsync(
+            new ProductionAssignmentQuery(query?.Trim(), assignmentState, assignedUserId, page, pageSize), cancellationToken));
+    }
+
+    public async Task<ServiceResult<AssignmentBatchResult>> AssignEntriesAsync(
+        IReadOnlyList<string> ids, int userId, Actor actor, CancellationToken cancellationToken)
+    {
+        if (!actor.IsAdministrator) return ServiceResult<AssignmentBatchResult>.Fail("Solo un administrador puede reasignar producción.", 403);
+        if (ids.Count is < 1 or > 100 || ids.Any(string.IsNullOrWhiteSpace))
+            return ServiceResult<AssignmentBatchResult>.Fail("Selecciona entre 1 y 100 IDs válidos.", 400);
+        var normalized = ids.Select(id => id.Trim()).ToArray();
+        if (normalized.Any(id => id.Length > 250) || normalized.Distinct(StringComparer.OrdinalIgnoreCase).Count() != normalized.Length)
+            return ServiceResult<AssignmentBatchResult>.Fail("Los IDs no deben repetirse y no pueden superar 250 caracteres.", 400);
+        if (!(await repository.GetUsersAsync(cancellationToken)).Any(user => user.Id == userId && user.IsActive))
+            return ServiceResult<AssignmentBatchResult>.Fail("La cuenta seleccionada no existe o está inactiva.", 404);
+        return ServiceResult<AssignmentBatchResult>.Ok(await repository.AssignEntriesAsync(normalized, userId, cancellationToken));
+    }
+
     public async Task<ServiceResult<bool>> AssignEntryAsync(string id, int userId, Actor actor, CancellationToken cancellationToken)
     {
-        if (!actor.IsAdministrator) return ServiceResult<bool>.Fail("Solo un administrador puede reasignar registros.", 403);
-        if (await repository.FindUserByIdAsync(userId, cancellationToken) is not { IsActive: true })
+        if (!actor.IsAdministrator) return ServiceResult<bool>.Fail("Solo un administrador puede reasignar Produccion.", 403);
+        var users = await repository.GetUsersAsync(cancellationToken);
+        if (!users.Any(user => user.Id == userId && user.IsActive))
             return ServiceResult<bool>.Fail("La cuenta seleccionada no existe o está inactiva.", 404);
         return await repository.AssignEntryAsync(id, userId, cancellationToken)
             ? ServiceResult<bool>.Ok(true) : ServiceResult<bool>.Fail("No se encontró el registro.", 404);
@@ -240,8 +282,9 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
     {
         if (!actor.IsAdministrator) return ServiceResult<bool>.Fail("Solo un administrador puede modificar las asignaciones de equipo.", 403);
         if (managerId == userId) return ServiceResult<bool>.Fail("Una persona no puede supervisarse a sí misma.", 400);
-        var manager = await repository.FindUserByIdAsync(managerId, cancellationToken);
-        var user = await repository.FindUserByIdAsync(userId, cancellationToken);
+        var tenantUsers = await repository.GetUsersAsync(cancellationToken);
+        var manager = tenantUsers.SingleOrDefault(user => user.Id == managerId);
+        var user = tenantUsers.SingleOrDefault(user => user.Id == userId);
         if (manager is not { IsActive: true } || !(manager.Role.Equals("encargado", StringComparison.OrdinalIgnoreCase) || manager.Role.Equals("manager", StringComparison.OrdinalIgnoreCase)))
             return ServiceResult<bool>.Fail("La cuenta indicada como encargado no existe o no tiene ese rol.", 404);
         if (user is not { IsActive: true } || user.HasAdministratorAccess)

@@ -15,7 +15,10 @@ public abstract class ApiControllerBase : ControllerBase
                 throw new InvalidOperationException("La solicitud autenticada no contiene un ID de usuario válido.");
             var role = User.FindFirstValue(ClaimTypes.Role) ?? "user";
             var isAdmin = bool.TryParse(User.FindFirstValue("is_admin"), out var value) && value;
-            return new Actor(id, role, isAdmin);
+            if (!int.TryParse(User.FindFirstValue("empresa_id"), out var empresaId) || empresaId <= 0)
+                throw new InvalidOperationException("La solicitud no tiene una empresa seleccionada.");
+            var isSuperAdmin = bool.TryParse(User.FindFirstValue("is_super_admin"), out var superAdmin) && superAdmin;
+            return new Actor(id, role, isAdmin, empresaId, isSuperAdmin);
         }
     }
 
