@@ -238,7 +238,8 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
     }
 
     public async Task<ServiceResult<ProductionAssignmentPage>> GetAssignmentsAsync(
-        string? query, string assignmentState, int? assignedUserId, int page, int pageSize, Actor actor, CancellationToken cancellationToken)
+        string? query, string assignmentState, int? assignedUserId, int page, int pageSize, Actor actor,
+        CancellationToken cancellationToken, long? idFrom = null, long? idTo = null, int? eligibleFor = null)
     {
         if (!actor.IsAdministrator) return ServiceResult<ProductionAssignmentPage>.Fail("Solo un administrador puede gestionar asignaciones.", 403);
         assignmentState = assignmentState.Trim().ToLowerInvariant();
@@ -246,10 +247,13 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
             return ServiceResult<ProductionAssignmentPage>.Fail("El filtro de asignación no es válido.", 400);
         if (page < 1 || pageSize < 1 || pageSize > 100 || (query?.Length ?? 0) > 250)
             return ServiceResult<ProductionAssignmentPage>.Fail("Los parámetros de consulta no son válidos.", 400);
+        if (idFrom.HasValue != idTo.HasValue || idFrom < 0 || idFrom > idTo)
+            return ServiceResult<ProductionAssignmentPage>.Fail("Indica un rango de IDs válido, de menor a mayor.", 400);
         if (assignedUserId is int id && !(await repository.GetUsersAsync(cancellationToken)).Any(user => user.Id == id && user.IsActive))
             return ServiceResult<ProductionAssignmentPage>.Fail("El responsable no está disponible en esta empresa.", 400);
         return ServiceResult<ProductionAssignmentPage>.Ok(await repository.GetAssignmentsAsync(
-            new ProductionAssignmentQuery(query?.Trim(), assignmentState, assignedUserId, page, pageSize), cancellationToken));
+            new ProductionAssignmentQuery(query?.Trim(), assignmentState, assignedUserId, page, pageSize,
+                idFrom, idTo, eligibleFor), cancellationToken));
     }
 
     public async Task<ServiceResult<AssignmentBatchResult>> AssignEntriesAsync(

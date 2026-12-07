@@ -75,7 +75,8 @@ export class ApiService {
   previewLeaderMapping(leader: string, userId: number): Observable<LeaderMappingImpact> {
     return this.http.post<LeaderMappingImpact>('/api/admin/leader-mappings/preview', { leader, userId });
   }
-  assignments(filters: { query?: string; assignmentState?: string; assignedUserId?: number; page?: number; pageSize?: number }): Observable<AssignmentPage> {
+  assignments(filters: { query?: string; assignmentState?: string; assignedUserId?: number; page?: number; pageSize?: number;
+    idFrom?: string; idTo?: string; eligibleFor?: number }): Observable<AssignmentPage> {
     let params = new HttpParams();
     for (const [key, value] of Object.entries(filters)) if (value !== undefined && value !== '') params = params.set(key, value);
     return this.http.get<AssignmentPage>('/api/admin/assignments', { params });

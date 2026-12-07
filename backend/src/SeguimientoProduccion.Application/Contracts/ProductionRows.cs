@@ -34,7 +34,8 @@ public sealed record ProductionSearch(
     int Take = 100);
 
 public sealed record ProductionAssignmentQuery(
-    string? Query, string AssignmentState, int? AssignedUserId, int Page, int PageSize);
+    string? Query, string AssignmentState, int? AssignedUserId, int Page, int PageSize,
+    long? IdFrom = null, long? IdTo = null, int? EligibleFor = null);
 
 public sealed record ProductionAssignmentRow(
     string Id, string LeaderName, int? AssignedUserId, string? AssignedUsername,

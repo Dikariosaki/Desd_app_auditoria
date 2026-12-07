@@ -84,8 +84,11 @@ public sealed class AdminController(AuthenticationService authentication, Produc
 
     [HttpGet("assignments")]
     public async Task<IActionResult> GetAssignments([FromQuery] string? query, [FromQuery] string assignmentState = "unassigned",
-        [FromQuery] int? assignedUserId = null, [FromQuery] int page = 1, [FromQuery] int pageSize = 50, CancellationToken cancellationToken = default) =>
-        FromResult(await production.GetAssignmentsAsync(query, assignmentState, assignedUserId, page, pageSize, CurrentActor, cancellationToken));
+        [FromQuery] int? assignedUserId = null, [FromQuery] int page = 1, [FromQuery] int pageSize = 50,
+        [FromQuery] long? idFrom = null, [FromQuery] long? idTo = null, [FromQuery] int? eligibleFor = null,
+        CancellationToken cancellationToken = default) =>
+        FromResult(await production.GetAssignmentsAsync(query, assignmentState, assignedUserId, page, pageSize, CurrentActor, cancellationToken,
+            idFrom, idTo, eligibleFor));
 
     [HttpPut("production/assignments")]
     public async Task<IActionResult> AssignRecords(AssignRecordsRequest request, CancellationToken cancellationToken) =>

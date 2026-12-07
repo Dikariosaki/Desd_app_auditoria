@@ -248,6 +248,15 @@ public sealed class EfProductionRepository(ProductionDbContext db) : IProduction
     public async Task<ProductionAssignmentPage> GetAssignmentsAsync(ProductionAssignmentQuery query, CancellationToken cancellationToken)
     {
         var entries = db.Entries.AsNoTracking();
+        if (query.IdFrom is long from && query.IdTo is long to)
+        {
+            entries = db.Entries.FromSqlInterpolated($"""
+                SELECT * FROM dbo.production_record
+                WHERE [id] <> ''
+                  AND [id] COLLATE Latin1_General_100_BIN2 NOT LIKE '%[^0-9]%'
+                  AND TRY_CONVERT(bigint, [id]) BETWEEN {from} AND {to}
+                """).AsNoTracking();
+        }
         if (!string.IsNullOrWhiteSpace(query.Query))
         {
             var term = query.Query.Trim().ToUpper();
@@ -256,6 +265,9 @@ public sealed class EfProductionRepository(ProductionDbContext db) : IProduction
         if (query.AssignmentState == "assigned") entries = entries.Where(entry => entry.AssignedUserId != null);
         else if (query.AssignmentState == "unassigned") entries = entries.Where(entry => entry.AssignedUserId == null);
         if (query.AssignedUserId is int assignedUserId) entries = entries.Where(entry => entry.AssignedUserId == assignedUserId);
+        if (query.EligibleFor is int eligibleFor)
+            entries = entries.Where(entry => entry.WorkStartedAt == null && entry.WorkCompletedAt == null
+                && (entry.AssignedUserId == null || entry.AssignedUserId != eligibleFor));
 
         var total = await entries.CountAsync(cancellationToken);
         var records = await entries.OrderBy(entry => entry.ImportedAt).ThenBy(entry => entry.Id)

@@ -10,18 +10,35 @@
     <ul><li *ngFor="let result of outcomes()"><code>{{ result.id }}</code><span>{{ resultLabel(result.status) }}</span></li></ul>
   </section>
 
-  <section class="filters" aria-label="Filtros de registros">
-    <label class="query">Buscar ID o líder<input type="search" name="query" [(ngModel)]="query" (keyup.enter)="search()" maxlength="250" placeholder="Buscar"></label>
-    <label>Asignación<select name="state" [(ngModel)]="state" (ngModelChange)="search()"><option value="unassigned">Sin asignar</option><option value="assigned">Asignados</option><option value="all">Todos</option></select></label>
-    <label>Responsable<select name="responsible" [(ngModel)]="responsible" (ngModelChange)="search()"><option value="">Todos</option><option *ngFor="let user of users()" [value]="user.id">{{ user.username }}</option></select></label>
-    <button class="secondary" type="button" (click)="search()" [disabled]="loading()">Buscar</button>
-  </section>
+  <form class="filters" aria-label="Filtros de registros" (ngSubmit)="search()">
+    <fieldset class="filter-fields" [disabled]="controlsDisabled()">
+      <legend>Buscar registros</legend>
+      <label class="query">ID o líder<input type="search" name="query" [(ngModel)]="query" maxlength="250"></label>
+      <label>Asignación<select name="state" [(ngModel)]="state"><option value="unassigned">Sin asignar</option><option value="assigned">Asignados</option><option value="all">Todos</option></select></label>
+      <label>Responsable<select name="responsible" [(ngModel)]="responsible"><option value="">Todos</option><option *ngFor="let user of users()" [value]="user.id">{{ user.username }}</option></select></label>
+    </fieldset>
+    <fieldset class="filter-fields range-fields" [disabled]="controlsDisabled()">
+      <legend>Rango de IDs</legend>
+      <label>Desde<input type="text" inputmode="numeric" name="idFrom" [(ngModel)]="idFrom" maxlength="250" aria-describedby="range-hint" [attr.aria-invalid]="rangeError() ? 'true' : null"></label>
+      <label>Hasta<input type="text" inputmode="numeric" name="idTo" [(ngModel)]="idTo" maxlength="250" aria-describedby="range-hint" [attr.aria-invalid]="rangeError() ? 'true' : null"></label>
+      <button class="secondary" type="submit">Aplicar filtros</button>
+      <button *ngIf="idFrom || idTo || hasRange()" class="secondary" type="button" (click)="clearRange()">Quitar rango</button>
+      <p id="range-hint" class="hint">Incluye ambos extremos y omite los IDs que no existen.
+        <strong *ngIf="hasRange()">Rango aplicado: {{ appliedRange() }}.</strong>
+      </p>
+      <p *ngIf="rangeError()" class="hint error" role="alert">{{ rangeError() }}</p>
+    </fieldset>
+  </form>
 
   <section class="batch-tools" aria-label="Asignación múltiple">
-    <label>Asignar a<select name="target" [(ngModel)]="target" (ngModelChange)="selected.set([])"><option value="">Selecciona usuario activo</option><option *ngFor="let user of users()" [value]="user.id">{{ user.username }}</option></select></label>
-    <button class="secondary" type="button" (click)="toggleEligible()" [disabled]="!target || loading()">Seleccionar elegibles de esta página</button>
-    <span>{{ selected().length }} de 100 seleccionados</span>
-    <button class="primary" type="button" (click)="assign(selected())" [disabled]="!target || !selected().length || busy()">{{ busy() ? 'Asignando…' : 'Asignar seleccionados' }}</button>
+    <label>Asignar a<select name="target" [(ngModel)]="target" (ngModelChange)="clearSelection()" [disabled]="controlsDisabled()"><option value="">Selecciona usuario activo</option><option *ngFor="let user of users()" [value]="user.id">{{ user.username }}</option></select></label>
+    <button *ngIf="hasRange()" class="secondary" type="button" (click)="selectRange()" [disabled]="!target || controlsDisabled()">{{ selectingRange() ? 'Buscando elegibles…' : 'Seleccionar todo el rango' }}</button>
+    <button class="secondary" type="button" (click)="toggleEligible()" [disabled]="!target || controlsDisabled()">Seleccionar esta página</button>
+    <span class="selection-count" role="status">{{ selected().length }} / {{ selectionLimit }} seleccionados</span>
+    <button *ngIf="selected().length" class="secondary" type="button" (click)="clearSelection()" [disabled]="controlsDisabled()">Limpiar selección</button>
+    <button class="primary" type="button" (click)="assign(selected())" [disabled]="!target || !selected().length || controlsDisabled()">{{ busy() ? 'Asignando…' : 'Asignar seleccionados' }}</button>
+    <p class="hint" *ngIf="!target">Elige a quién asignar los registros para activar la selección.</p>
+    <p class="hint" role="status" *ngIf="selectionNotice()">{{ selectionNotice() }}</p>
   </section>
 
   <p *ngIf="loading()" role="status" aria-live="polite" class="empty">Cargando registros…</p>
@@ -30,19 +47,19 @@
       <caption id="assignment-table-caption">Registros de producción para asignar</caption>
       <thead><tr><th scope="col"><span class="visually-hidden">Seleccionar</span></th><th scope="col">ID</th><th scope="col">Líder</th><th scope="col">Responsable actual</th><th scope="col">Estado</th><th scope="col">Importado</th><th scope="col">Asignar</th></tr></thead>
       <tbody>
-        <tr *ngFor="let row of rows()">
-          <td><input type="checkbox" [checked]="isSelected(row.id)" [disabled]="row.isLocked || !target || (row.assignedUserId === +target)" (change)="toggle(row.id)" [attr.aria-label]="'Seleccionar ' + row.id"></td>
+        <tr *ngFor="let row of rows()" [class.selected-row]="isSelected(row.id)">
+          <td><input type="checkbox" [checked]="isSelected(row.id)" [disabled]="controlsDisabled() || row.isLocked || !target || row.assignedUserId === +target || (!isSelected(row.id) && selected().length >= selectionLimit)" (change)="toggle(row.id)" [attr.aria-label]="'Seleccionar ' + row.id"></td>
           <th scope="row"><code>{{ row.id }}</code></th><td>{{ row.leaderName || '—' }}</td>
           <td>{{ row.assignedUsername || (row.assignedUserId ? 'Cuenta sin acceso' : 'Sin asignar') }}</td>
           <td><span class="status" [class.locked]="row.isLocked">{{ row.status }}<span *ngIf="row.isLocked"> · protegido</span></span></td>
           <td>{{ row.importedAt | date:'short' }}</td>
-          <td><button type="button" class="row-action" [disabled]="!target || row.isLocked || row.assignedUserId === +target || busy()" (click)="assign([row.id])">Asignar</button><span *ngIf="outcomeFor(row.id)" class="row-result" role="status">{{ resultLabel(outcomeFor(row.id)) }}</span></td>
+          <td><button type="button" class="row-action" [disabled]="!target || row.isLocked || row.assignedUserId === +target || controlsDisabled()" (click)="assign([row.id])">Asignar</button><span *ngIf="outcomeFor(row.id)" class="row-result" role="status">{{ resultLabel(outcomeFor(row.id)) }}</span></td>
         </tr>
         <tr *ngIf="rows().length === 0"><td colspan="7" class="empty">No hay registros para estos filtros.</td></tr>
       </tbody>
     </table>
   </div>
   <footer class="pagination" *ngIf="total() > 0"><span>Mostrando {{ (page - 1) * pageSize + 1 }}–{{ rangeEnd() }} de {{ total() }}</span>
-    <div><button class="secondary" type="button" (click)="changePage(page - 1)" [disabled]="page <= 1 || loading()">Anterior</button><span>Página {{ page }} de {{ pageCount() }}</span><button class="secondary" type="button" (click)="changePage(page + 1)" [disabled]="page * pageSize >= total() || loading()">Siguiente</button></div>
+    <div><button class="secondary" type="button" (click)="changePage(page - 1)" [disabled]="page <= 1 || controlsDisabled()">Anterior</button><span>Página {{ page }} de {{ pageCount() }}</span><button class="secondary" type="button" (click)="changePage(page + 1)" [disabled]="page * pageSize >= total() || controlsDisabled()">Siguiente</button></div>
   </footer>
 </section>
