@@ -7,6 +7,10 @@ services:
       ASPNETCORE_ENVIRONMENT: Production
       ASPNETCORE_HTTP_PORTS: "8080"
       AUTH_SIGNING_KEY: ${AUTH_SIGNING_KEY:?Set AUTH_SIGNING_KEY in .env}
+      Database__Server: ${DATABASE_SERVER:?Set DATABASE_SERVER in .env}
+      Database__Port: ${DATABASE_PORT:-11431}
+      Database__Name: ${DATABASE_NAME:?Set DATABASE_NAME in .env}
+      ConnectionStrings__Production: "User ID=${DATABASE_USER:?Set DATABASE_USER in .env};Password=${DATABASE_PASSWORD:?Set DATABASE_PASSWORD in .env};Encrypt=True;TrustServerCertificate=True"
       Database__InitializeSchema: ${DATABASE_INITIALIZE_SCHEMA:-false}
       Swagger__Enabled: ${SWAGGER_ENABLED:-true}
       Security__UseHttpsRedirection: ${USE_HTTPS_REDIRECTION:-false}
