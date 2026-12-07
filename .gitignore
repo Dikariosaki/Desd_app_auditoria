@@ -35,3 +35,7 @@ Thumbs.db
 graphify-out/
 *.tmp
 *.log
+
+# Local coding-agent configuration and installed agent skills
+.agents/
+skills-lock.json
