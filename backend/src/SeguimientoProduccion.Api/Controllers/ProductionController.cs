@@ -32,12 +32,4 @@ public sealed class ProductionController(ProductionService production) : ApiCont
         var result = await production.AddNoteAsync(id, request.Kind, request.Text ?? "", CurrentActor, cancellationToken);
         return FromResult(result, note => CreatedAtAction(nameof(GetById), new { id }, NoteResponse.From(note)));
     }
-
-    [HttpPost("{id}/start")]
-    public async Task<IActionResult> StartWork(string id, CancellationToken cancellationToken) =>
-        FromResult(await production.StartWorkAsync(id, CurrentActor, cancellationToken), _ => NoContent());
-
-    [HttpPost("{id}/complete")]
-    public async Task<IActionResult> CompleteWork(string id, CancellationToken cancellationToken) =>
-        FromResult(await production.CompleteWorkAsync(id, CurrentActor, cancellationToken), _ => NoContent());
 }

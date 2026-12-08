@@ -13,6 +13,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Persistence\Schema.sql" />
+    <EmbeddedResource Include="..\..\database\tenant\07_seguimiento_cargas.sql" Link="Persistence\Tracking.sql" />
   </ItemGroup>
 
   <PropertyGroup>

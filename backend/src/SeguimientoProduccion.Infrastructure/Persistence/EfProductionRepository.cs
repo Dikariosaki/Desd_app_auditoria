@@ -156,7 +156,7 @@ public sealed class EfProductionRepository(ProductionDbContext db) : IProduction
     }
 
     public Task<ProductionEntry?> FindEntryAsync(string id, CancellationToken cancellationToken) =>
-        db.Entries.AsNoTracking().SingleOrDefaultAsync(entry => entry.Id == id, cancellationToken);
+        db.Entries.AsNoTracking().Include(entry => entry.Evidence).SingleOrDefaultAsync(entry => entry.Id == id, cancellationToken);
 
     public async Task<IReadOnlyList<ProductionEntry>> SearchEntriesAsync(
         string? query, int? selectedUserId, IReadOnlyCollection<int> visibleUserIds, bool allUsers,
@@ -184,7 +184,7 @@ public sealed class EfProductionRepository(ProductionDbContext db) : IProduction
         }
         if (fromUtc is not null) entries = entries.Where(entry => entry.ReceptionDate != null && entry.ReceptionDate >= DateOnly.FromDateTime(fromUtc.Value.UtcDateTime));
         if (toUtc is not null) entries = entries.Where(entry => entry.ReceptionDate != null && entry.ReceptionDate < DateOnly.FromDateTime(toUtc.Value.UtcDateTime));
-        return await entries.OrderBy(entry => entry.Id).Take(take).ToListAsync(cancellationToken);
+        return await entries.Include(entry => entry.Evidence).OrderBy(entry => entry.Id).Take(take).ToListAsync(cancellationToken);
     }
 
     public async Task<IReadOnlyList<ProductionNote>> GetNotesAsync(
@@ -241,7 +241,12 @@ public sealed class EfProductionRepository(ProductionDbContext db) : IProduction
         else { existing.LeaderName = mapping.LeaderName; existing.UserId = mapping.UserId; }
         var matchingRecords = await db.Entries.Where(entry => entry.LeaderName.Trim().ToUpper() == mapping.LeaderKey
             && entry.WorkStartedAt == null && entry.WorkCompletedAt == null).ToListAsync(cancellationToken);
-        foreach (var record in matchingRecords) record.AssignedUserId = mapping.UserId;
+        var now = DateTimeOffset.UtcNow;
+        foreach (var record in matchingRecords.Where(record => record.AssignedUserId != mapping.UserId))
+        {
+            record.AssignedUserId = mapping.UserId;
+            record.AssignedAt = now;
+        }
         await db.SaveChangesAsync(cancellationToken);
     }
 
@@ -260,7 +265,7 @@ public sealed class EfProductionRepository(ProductionDbContext db) : IProduction
         if (!string.IsNullOrWhiteSpace(query.Query))
         {
             var term = query.Query.Trim().ToUpper();
-            entries = entries.Where(entry => entry.Id.ToUpper().Contains(term) || entry.LeaderName.ToUpper().Contains(term));
+            entries = entries.Where(entry => entry.Id.ToUpper().Contains(term) || entry.ProcessingBox.ToUpper().Contains(term) || entry.LeaderName.ToUpper().Contains(term));
         }
         if (query.AssignmentState == "assigned") entries = entries.Where(entry => entry.AssignedUserId != null);
         else if (query.AssignmentState == "unassigned") entries = entries.Where(entry => entry.AssignedUserId == null);
@@ -270,7 +275,7 @@ public sealed class EfProductionRepository(ProductionDbContext db) : IProduction
                 && (entry.AssignedUserId == null || entry.AssignedUserId != eligibleFor));
 
         var total = await entries.CountAsync(cancellationToken);
-        var records = await entries.OrderBy(entry => entry.ImportedAt).ThenBy(entry => entry.Id)
+        var records = await entries.Include(entry => entry.Evidence).OrderBy(entry => entry.ImportedAt).ThenBy(entry => entry.Id)
             .Skip((query.Page - 1) * query.PageSize).Take(query.PageSize).ToListAsync(cancellationToken);
         var ids = records.Where(entry => entry.AssignedUserId != null).Select(entry => entry.AssignedUserId!.Value).Distinct().ToArray();
         var names = ids.Length == 0 ? new Dictionary<int, string>() : await (from membership in db.EmpresaUsuarios.AsNoTracking()
@@ -279,7 +284,8 @@ public sealed class EfProductionRepository(ProductionDbContext db) : IProduction
             select new { user.Id, user.Username }).ToDictionaryAsync(item => item.Id, item => item.Username, cancellationToken);
         return new ProductionAssignmentPage(records.Select(entry => new ProductionAssignmentRow(entry.Id, entry.LeaderName,
             entry.AssignedUserId, entry.AssignedUserId is int id ? names.GetValueOrDefault(id) : null,
-            entry.Status, entry.ImportedAt, entry.WorkStartedAt is not null || entry.WorkCompletedAt is not null)).ToArray(),
+            entry.Status, entry.ImportedAt, entry.WorkStartedAt is not null || entry.WorkCompletedAt is not null,
+            entry.ProcessingBox, entry.AssignedAt, entry.Evidence)).ToArray(),
             query.Page, query.PageSize, total);
     }
 
@@ -295,7 +301,8 @@ public sealed class EfProductionRepository(ProductionDbContext db) : IProduction
             var token = entry.ConcurrencyToken;
             var changed = await db.Entries.Where(row => row.Id == id && row.ConcurrencyToken == token
                     && row.WorkStartedAt == null && row.WorkCompletedAt == null)
-                .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.AssignedUserId, (int?)userId), cancellationToken);
+                .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.AssignedUserId, (int?)userId)
+                    .SetProperty(row => row.AssignedAt, (DateTimeOffset?)DateTimeOffset.UtcNow), cancellationToken);
             result.Add(new(id, changed == 1 ? "assigned" : "conflict"));
         }
         return new AssignmentBatchResult(result);
@@ -313,27 +320,9 @@ public sealed class EfProductionRepository(ProductionDbContext db) : IProduction
     {
         var entry = await db.Entries.SingleOrDefaultAsync(item => item.Id == id, cancellationToken);
         if (entry is null || entry.WorkStartedAt is not null || entry.WorkCompletedAt is not null) return false;
+        if (entry.AssignedUserId == userId) return true;
+        entry.AssignedAt = userId is null ? null : DateTimeOffset.UtcNow;
         entry.AssignedUserId = userId;
-        try { await db.SaveChangesAsync(cancellationToken); return true; }
-        catch (DbUpdateConcurrencyException) { return false; }
-    }
-
-    public async Task<bool> StartWorkAsync(string id, int userId, DateTimeOffset startedAt, bool canOverrideAssignment, CancellationToken cancellationToken)
-    {
-        var entry = await db.Entries.SingleOrDefaultAsync(item => item.Id == id, cancellationToken);
-        if (entry is null || entry.WorkStartedAt is not null || entry.WorkCompletedAt is not null || (!canOverrideAssignment && entry.AssignedUserId != userId)) return false;
-        entry.WorkStartedAt = startedAt;
-        if (entry.AssignedUserId is null && canOverrideAssignment) entry.AssignedUserId = userId;
-        try { await db.SaveChangesAsync(cancellationToken); return true; }
-        catch (DbUpdateConcurrencyException) { return false; }
-    }
-
-    public async Task<bool> CompleteWorkAsync(string id, int userId, DateTimeOffset completedAt, bool canOverrideAssignment, CancellationToken cancellationToken)
-    {
-        var entry = await db.Entries.SingleOrDefaultAsync(item => item.Id == id, cancellationToken);
-        if (entry is null || entry.WorkStartedAt is null || entry.WorkCompletedAt is not null || (!canOverrideAssignment && entry.AssignedUserId != userId)) return false;
-        entry.WorkCompletedAt = completedAt;
-        entry.WorkCompletedByUserId = userId;
         try { await db.SaveChangesAsync(cancellationToken); return true; }
         catch (DbUpdateConcurrencyException) { return false; }
     }
@@ -342,12 +331,79 @@ public sealed class EfProductionRepository(ProductionDbContext db) : IProduction
         IReadOnlyCollection<int> visibleUserIds, bool allUsers, int? selectedUserId,
         DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken)
     {
-        var entries = db.Entries.AsNoTracking().AsQueryable();
-        if (!allUsers) entries = entries.Where(entry => entry.AssignedUserId != null && visibleUserIds.Contains(entry.AssignedUserId.Value));
-        if (selectedUserId is int userId) entries = entries.Where(entry => entry.AssignedUserId == userId);
-        if (fromUtc is not null) entries = entries.Where(entry => entry.WorkCompletedAt >= fromUtc);
-        if (toUtc is not null) entries = entries.Where(entry => entry.WorkCompletedAt < toUtc);
+        var entries = db.Entries.AsNoTracking().Include(entry => entry.Evidence).AsQueryable();
+        if (!allUsers)
+            entries = entries.Where(entry => entry.AssignedUserId != null && visibleUserIds.Contains(entry.AssignedUserId.Value)
+                || entry.Evidence != null && visibleUserIds.Contains(entry.Evidence.UserId));
+        if (selectedUserId is int userId)
+            entries = entries.Where(entry => entry.AssignedUserId == userId || entry.Evidence != null && entry.Evidence.UserId == userId);
+        if (fromUtc is not null) entries = entries.Where(entry => entry.Evidence != null && entry.Evidence.RecordedAt >= fromUtc);
+        if (toUtc is not null) entries = entries.Where(entry => entry.Evidence != null && entry.Evidence.RecordedAt < toUtc);
         return await entries.ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<DashboardLoadProgress>> GetDashboardLoadProgressAsync(
+        int[] resultIds, CancellationToken cancellationToken)
+    {
+        if (resultIds.Length == 0 || db.CurrentEmpresaId <= 0) return [];
+
+        return await db.Database.SqlQuery<DashboardLoadProgress>($"""
+            SELECT r.id AS ResultId, s.total_files_processed AS FilesProcessed,
+                   COALESCE(s.total_files, totals.Files) AS TotalFiles, totals.Pages AS TotalPages,
+                   CASE WHEN success.AllExpectedItemsProcessed = 1 THEN totals.Pages
+                        ELSE progress.PagesProcessed END AS PagesProcessed,
+                   CASE WHEN success.AllExpectedItemsProcessed = 1 THEN totals.Pages
+                        ELSE progress.PagesSucceeded END AS PagesSucceeded
+            FROM dbo.[result] r
+            OUTER APPLY (
+                SELECT TOP (1) st.[status], st.total_files_processed, st.total_files,
+                               st.total_items_expected, st.total_items_processed
+                FROM dbo.result_status st
+                WHERE st.empresa_id = r.empresa_id AND st.result_id = r.id
+                ORDER BY st.last_updated DESC, st.id DESC
+            ) s
+            CROSS APPLY (
+                SELECT COUNT(*) AS Files, COALESCE(SUM(f.pages), 0) AS Pages
+                FROM dbo.result_file f
+                WHERE f.empresa_id = r.empresa_id AND f.result_id = r.id
+            ) totals
+            CROSS APPLY (VALUES (
+                CASE WHEN s.[status] = 'COMPLETED' AND s.total_items_expected > 0
+                          AND s.total_items_processed >= s.total_items_expected THEN 1 ELSE 0 END
+            )) success(AllExpectedItemsProcessed)
+            CROSS APPLY (
+                SELECT COUNT(*) AS PagesProcessed, COALESCE(SUM(HasPrediction), 0) AS PagesSucceeded
+                FROM (
+                    SELECT FileId, Page, MAX(HasPrediction) AS HasPrediction
+                    FROM (
+                        SELECT p.result_file_id AS FileId, p.pagina AS Page, 1 AS HasPrediction
+                        FROM dbo.result_prediction p
+                        JOIN dbo.result_file f ON f.empresa_id = p.empresa_id AND f.id = p.result_file_id
+                                              AND f.result_id = r.id
+                        WHERE p.empresa_id = r.empresa_id AND p.result_id = r.id
+                        UNION ALL
+                        SELECT f.id, TRY_CONVERT(int, JSON_VALUE(i.[data], '$.pagina')), 0
+                        FROM dbo.result_item i
+                        CROSS APPLY (
+                            SELECT MIN(candidateFile.id) AS Id
+                            FROM dbo.result_file candidateFile
+                            WHERE candidateFile.empresa_id = i.empresa_id AND candidateFile.result_id = r.id
+                              AND (candidateFile.id = i.result_file_id OR (
+                                  i.result_file_id IS NULL AND i.result_id = r.id AND candidateFile.task_id = i.task_id
+                                  AND candidateFile.filename = COALESCE(JSON_VALUE(i.[data], '$.nombre_archivo'),
+                                                               JSON_VALUE(i.[data], '$.filename'))
+                              ))
+                            HAVING COUNT(*) = 1
+                        ) f
+                        WHERE i.empresa_id = r.empresa_id AND (i.result_id IS NULL OR i.result_id = r.id)
+                    ) candidates
+                    WHERE Page IS NOT NULL
+                    GROUP BY FileId, Page
+                ) distinct_pages
+            ) progress
+            WHERE r.empresa_id = {db.CurrentEmpresaId} AND r.deleted_at IS NULL
+                AND r.id IN (SELECT CONVERT(int, [value]) FROM OPENJSON({System.Text.Json.JsonSerializer.Serialize(resultIds)}))
+            """).ToListAsync(cancellationToken);
     }
 
     public async Task<AuditResultsDashboard> GetAuditResultsDashboardAsync(

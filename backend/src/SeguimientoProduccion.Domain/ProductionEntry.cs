@@ -16,6 +16,8 @@ public sealed class ProductionEntry
     public string Additional { get; set; } = "";
     public string LeaderName { get; set; } = "";
     public int? AssignedUserId { get; set; }
+    public DateTimeOffset? AssignedAt { get; set; }
+    public LoadEvidence? Evidence { get; set; }
     public DateTimeOffset ImportedAt { get; set; }
     public int ImportedByUserId { get; set; }
     public int ImportBatchId { get; set; }
@@ -24,7 +26,16 @@ public sealed class ProductionEntry
     public int? WorkCompletedByUserId { get; set; }
     public byte[] ConcurrencyToken { get; set; } = [];
 
-    public string Status => WorkCompletedAt is not null ? "Completado" : WorkStartedAt is not null ? "En proceso" : "Pendiente";
+    public string Status => Evidence?.Status switch
+    {
+        "COMPLETED" when AssignedUserId is not null && AssignedAt is null => "Cargada · antigüedad sin determinar",
+        "COMPLETED" when Evidence.RecordedAt < AssignedAt => "Ya estaba cargada",
+        "COMPLETED" => "Cargada",
+        "FAILED" => "Intento fallido",
+        "UPLOADING" or "PENDING" or "RUNNING" => "Carga en curso",
+        null => "Pendiente",
+        _ => "Intento sin estado confirmado"
+    };
     public TimeSpan? ProcessingDuration => WorkStartedAt is not null && WorkCompletedAt is not null
         ? WorkCompletedAt - WorkStartedAt
         : null;

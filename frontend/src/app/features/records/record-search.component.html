@@ -43,11 +43,12 @@
         <div><dt>Observaciones del inventario</dt><dd>{{ record.observations || '—' }}</dd></div>
         <div><dt>Adicionales</dt><dd>{{ record.additional || '—' }}</dd></div>
         <div><dt>Líder</dt><dd>{{ record.leaderName || '—' }}</dd></div>
+        <div *ngIf="record.evidence as evidence"><dt>Registrado por</dt><dd>{{ evidence.username || ('Cuenta ' + evidence.userId) }} · {{ formatTimestamp(evidence.recordedAt) }}</dd></div>
         <div><dt>Estado</dt><dd>{{ record.status }}</dd></div>
         <div><dt>Asignado a</dt><dd>{{ personName(record.assignedUserId) }}</dd></div>
-        <div><dt>Inicio de trabajo</dt><dd>{{ formatTimestamp(record.workStartedAt) }}</dd></div>
-        <div><dt>Finalización</dt><dd>{{ formatTimestamp(record.workCompletedAt) }}</dd></div>
-        <div><dt>Tiempo transcurrido</dt><dd>{{ formatDuration(record.processingMinutes) }}</dd></div>
+        <div><dt>Inicio manual histórico</dt><dd>{{ formatTimestamp(record.workStartedAt) }}</dd></div>
+        <div><dt>Finalización manual histórica</dt><dd>{{ formatTimestamp(record.workCompletedAt) }}</dd></div>
+        <div><dt>Duración manual histórica</dt><dd>{{ formatDuration(record.processingMinutes) }}</dd></div>
       </dl>
     </details>
 
@@ -101,20 +102,16 @@
     <div class="table-wrapper inventory-table" role="region" tabindex="0" aria-labelledby="inventory-caption">
       <table>
         <caption id="inventory-caption">Produccion de producción</caption>
-        <thead><tr><th scope="col">ID</th><th scope="col">Cajas</th><th scope="col">Unidad / tipo</th><th scope="col">Líder</th><th scope="col">Asignación</th><th scope="col">Estado</th><th scope="col">Tiempo</th><th scope="col">Acción</th></tr></thead>
+        <thead><tr><th scope="col">ID</th><th scope="col">Cajas</th><th scope="col">Unidad / tipo</th><th scope="col">Líder</th><th scope="col">Asignación</th><th scope="col">Estado</th><th scope="col">Registrado por</th><th scope="col">Fecha del resultado</th></tr></thead>
         <tbody>
           <tr *ngFor="let record of records()">
             <th scope="row"><button class="link-button" type="button" [attr.aria-label]="'Consultar registro ' + record.id" (click)="lookupId = record.id; findById()">{{ record.id }}</button></th>
             <td><span>PYS: {{ record.pysBox || '—' }}</span><br><span>PROC: {{ record.processingBox || '—' }}</span></td>
             <td>{{ record.storageUnit || record.seriesOrSubseries || '—' }} · {{ record.type || '—' }} {{ record.number }}</td>
             <td>{{ record.leaderName || '—' }}</td><td>{{ personName(record.assignedUserId) }}</td>
-            <td><span class="status-pill" [class.status-warning]="record.status === 'Pendiente'" [class.status-info]="record.status === 'En proceso'" [class.status-success]="record.status === 'Completado'">{{ record.status }}</span></td>
-            <td>{{ formatDuration(record.processingMinutes) }}</td>
-            <td class="action-cell">
-              <button *ngIf="canStart(record)" class="small-button" type="button" [disabled]="updatingRecordId() !== null" (click)="start(record)">{{ updatingRecordId() === record.id ? 'Iniciando…' : 'Iniciar' }}</button>
-              <button *ngIf="canComplete(record)" class="small-button" type="button" [disabled]="updatingRecordId() !== null" (click)="complete(record)">{{ updatingRecordId() === record.id ? 'Completando…' : 'Completar' }}</button>
-              <span *ngIf="!canStart(record) && !canComplete(record)" class="muted">—</span>
-            </td>
+            <td><span class="status-pill" [class.status-warning]="record.status === 'Pendiente'" [class.status-info]="record.status === 'Carga en curso'" [class.status-success]="record.evidence?.status === 'COMPLETED'">{{ record.status }}</span></td>
+            <td>{{ record.evidence ? (record.evidence.username || ('Cuenta ' + record.evidence.userId)) : '—' }}</td>
+            <td>{{ formatTimestamp(record.evidence?.recordedAt ?? null) }}</td>
           </tr>
           <tr *ngIf="records().length === 0 && !loading()"><td colspan="8" class="empty-cell">No hay Produccion que coincidan con estos filtros. Prueba con otro ID o ajusta las fechas.</td></tr>
         </tbody>

@@ -1,10 +1,11 @@
 import { CommonModule } from '@angular/common';
-import { Component, EventEmitter, OnInit, Output, inject, signal } from '@angular/core';
+import { Component, DestroyRef, EventEmitter, OnInit, Output, inject, signal } from '@angular/core';
+import { Subscription } from 'rxjs';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
-import { AuditResultFile, AuditResultPage, AuditResultsDashboard, DashboardMetrics, Person } from '../../core/models';
+import { AuditResultFile, AuditResultPage, AuditResultsDashboard, DashboardMetrics, DashboardStatus, Person } from '../../core/models';
 
 @Component({
   selector: 'app-dashboard',
@@ -17,6 +18,17 @@ export class DashboardComponent implements OnInit {
   @Output() loaded = new EventEmitter<void>();
   private readonly api = inject(ApiService);
   private readonly auth = inject(AuthService);
+  readonly cards: { status: DashboardStatus; label: string; count: keyof Pick<DashboardMetrics,
+    'total' | 'completed' | 'inProgress' | 'pending' | 'loads'> }[] = [
+    { status: 'all', label: 'Total de registros', count: 'total' },
+    { status: 'completed', label: 'IDs atendidos', count: 'completed' },
+    { status: 'in-progress', label: 'Pendientes en curso', count: 'inProgress' },
+    { status: 'pending', label: 'Pendientes totales', count: 'pending' },
+    { status: 'loads', label: 'Cargas realizadas', count: 'loads' },
+  ];
+  readonly activeCard = signal<DashboardStatus | null>(null);
+  private page = 1;
+  private metricsRequest?: Subscription;
   readonly metrics = signal<DashboardMetrics | null>(null);
   readonly auditResults = signal<AuditResultsDashboard | null>(null);
   readonly resultsError = signal('');
@@ -32,22 +44,36 @@ export class DashboardComponent implements OnInit {
   readonly loading = signal(false);
   readonly appliedFilterCount = signal(0);
   readonly user = this.auth.user;
+  private appliedFilters: { userId?: number; from?: string; to?: string } = {};
+  private appliedResultUser?: number;
   selectedUserId = '';
   resultsSelectedUserId = '';
   from = '';
   to = '';
+
+  constructor() {
+    const timer = setInterval(() => {
+      if (!this.loading() && !this.resultsLoading()) this.load(true);
+    }, 60_000);
+    inject(DestroyRef).onDestroy(() => {
+      clearInterval(timer);
+      this.metricsRequest?.unsubscribe();
+    });
+  }
 
   ngOnInit(): void {
     if (this.canFilterPeople()) this.api.visiblePeople().subscribe({ next: people => this.people.set(people) });
     this.load();
   }
 
-  loadAuditResults(): void {
-    this.expandedResultId.set(null); this.expandedFileId.set(null); this.resultFiles.set([]); this.resultPages.set([]);
+  loadAuditResults(preserveDetails = false): void {
+    if (!preserveDetails) {
+      this.expandedResultId.set(null); this.expandedFileId.set(null); this.resultFiles.set([]); this.resultPages.set([]);
+    }
     this.resultsLoading.set(true);
     this.resultsError.set('');
-    const userId = this.resultsSelectedUserId ? Number(this.resultsSelectedUserId) : undefined;
-    this.api.auditResultsDashboard(userId).subscribe({
+    if (!preserveDetails) this.appliedResultUser = this.resultsSelectedUserId ? Number(this.resultsSelectedUserId) : undefined;
+    this.api.auditResultsDashboard(this.appliedResultUser).subscribe({
       next: data => { this.auditResults.set(data); this.resultsLoading.set(false); },
       error: (error: HttpErrorResponse) => {
         this.resultsLoading.set(false);
@@ -78,19 +104,41 @@ export class DashboardComponent implements OnInit {
   clearFilters(): void {
     this.selectedUserId = '';
     this.resultsSelectedUserId = '';
+    this.activeCard.set(null);
     this.from = '';
     this.to = '';
     this.load();
   }
 
-  load(): void {
+  load(background = false): void {
+    if (!background) {
+      this.page = 1;
+      this.appliedFilters = { userId: this.selectedUserId ? Number(this.selectedUserId) : undefined,
+        from: this.from || undefined, to: this.to || undefined };
+    }
+    this.loadAuditResults(background);
+    this.loadMetrics();
+  }
+
+  filterByCard(status: DashboardStatus): void {
+    this.activeCard.set(this.activeCard() === status ? null : status);
+    this.changePage(1);
+  }
+
+  changePage(page: number): void {
+    this.page = page;
+    this.loadMetrics();
+  }
+
+  loadMetrics(): void {
+    this.metricsRequest?.unsubscribe();
     this.loading.set(true);
     this.error.set('');
-    const userId = this.selectedUserId ? Number(this.selectedUserId) : undefined;
-    const filterCount = [userId, this.from, this.to].filter(Boolean).length;
-    this.loadAuditResults();
-    this.api.dashboard({ userId, from: this.from || undefined, to: this.to || undefined }).subscribe({
+    const filterCount = Object.values(this.appliedFilters).filter(Boolean).length;
+    const status = this.activeCard() ?? undefined;
+    this.metricsRequest = this.api.dashboard({ ...this.appliedFilters, status, page: status ? this.page : undefined }).subscribe({
       next: data => {
+        this.page = data.records?.page ?? 1;
         this.metrics.set(data);
         this.appliedFilterCount.set(filterCount);
         this.loading.set(false);

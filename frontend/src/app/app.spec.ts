@@ -8,7 +8,7 @@ import { AuthService } from './core/auth.service';
 
 describe('Navegación por sección', () => {
   beforeEach(() => {
-    sessionStorage.removeItem('desd.session.v1');
+    sessionStorage.removeItem('desd.session.v2');
     TestBed.configureTestingModule({
       imports: [App],
       providers: [provideRouter(routes), provideHttpClient(), provideHttpClientTesting()],
@@ -17,9 +17,10 @@ describe('Navegación por sección', () => {
   afterEach(() => TestBed.inject(AuthService).logout());
 
   function signIn(role: string) {
-    TestBed.inject(AuthService).login('persona', 'test').subscribe();
-    TestBed.inject(HttpTestingController).expectOne('/api/auth/login').flush({
-      user: { id: 1, username: 'persona', role, isActive: true, isAdmin: role === 'admin' },
+    TestBed.inject(AuthService).selectCompany('test', 1).subscribe();
+    TestBed.inject(HttpTestingController).expectOne('/api/auth/select-company').flush({
+      user: { id: 1, username: 'persona', role, isSuperAdmin: false, isActive: true, isAdmin: role === 'admin' },
+      empresa: { id: 1, nombre: 'Prueba', codigo: 'test', role },
       accessToken: 'test', expiresAt: new Date(Date.now() + 60000).toISOString(),
     });
   }
@@ -44,8 +45,8 @@ describe('Navegación por sección', () => {
       fixture.detectChanges();
       for (const request of TestBed.inject(HttpTestingController).match(() => true)) {
         request.flush(request.request.url === '/api/dashboard'
-          ? { total: 0, pending: 0, inProgress: 0, completed: 0, averageProcessingMinutes: null, timeline: [], byPerson: [] }
-          : []);
+          ? { total: 0, pending: 0, inProgress: 0, completed: 0, loads: 0, timeline: [], byPerson: [] }
+          : request.request.url === '/api/dashboard/results' ? { recent: [] } : []);
       }
       await fixture.whenStable();
       const nav = fixture.nativeElement.querySelector('.sidebar nav') as HTMLElement;

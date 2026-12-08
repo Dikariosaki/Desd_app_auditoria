@@ -10,8 +10,8 @@ public sealed class DashboardController(ProductionService production, AuditResul
 {
     [HttpGet]
     public async Task<IActionResult> Get([FromQuery] int? userId, [FromQuery] DateOnly? from,
-        [FromQuery] DateOnly? to, CancellationToken cancellationToken) =>
-        FromResult(await production.GetDashboardAsync(userId, from, to, CurrentActor, cancellationToken));
+        [FromQuery] DateOnly? to, CancellationToken cancellationToken, [FromQuery] string? status = null, [FromQuery] int page = 1) =>
+        FromResult(await production.GetDashboardAsync(userId, from, to, CurrentActor, cancellationToken, status, page));
 
     [HttpGet("results")]
     public async Task<IActionResult> GetResults([FromQuery] int? userId, CancellationToken cancellationToken) =>

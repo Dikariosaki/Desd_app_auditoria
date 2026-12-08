@@ -13,7 +13,7 @@
   <form class="filters" aria-label="Filtros de registros" (ngSubmit)="search()">
     <fieldset class="filter-fields" [disabled]="controlsDisabled()">
       <legend>Buscar registros</legend>
-      <label class="query">ID o líder<input type="search" name="query" [(ngModel)]="query" maxlength="250"></label>
+      <label class="query">ID, Caja PROC o líder<input type="search" name="query" [(ngModel)]="query" maxlength="250"></label>
       <label>Asignación<select name="state" [(ngModel)]="state"><option value="unassigned">Sin asignar</option><option value="assigned">Asignados</option><option value="all">Todos</option></select></label>
       <label>Responsable<select name="responsible" [(ngModel)]="responsible"><option value="">Todos</option><option *ngFor="let user of users()" [value]="user.id">{{ user.username }}</option></select></label>
     </fieldset>
@@ -45,20 +45,32 @@
   <div *ngIf="!loading()" class="table-scroll" role="region" tabindex="0" aria-labelledby="assignment-table-caption">
     <table>
       <caption id="assignment-table-caption">Registros de producción para asignar</caption>
-      <thead><tr><th scope="col"><span class="visually-hidden">Seleccionar</span></th><th scope="col">ID</th><th scope="col">Líder</th><th scope="col">Responsable actual</th><th scope="col">Estado</th><th scope="col">Importado</th><th scope="col">Asignar</th></tr></thead>
+      <thead><tr><th scope="col"><span class="visually-hidden">Seleccionar</span></th><th scope="col">ID</th><th scope="col">Caja PROC</th><th scope="col">Líder</th><th scope="col">Responsable actual</th><th scope="col">Estado</th><th scope="col">Asignado el</th><th scope="col">Registrado por</th><th scope="col">Fecha del resultado</th><th scope="col">Resultado</th><th scope="col">Asignar</th></tr></thead>
       <tbody>
         <tr *ngFor="let row of rows()" [class.selected-row]="isSelected(row.id)">
           <td><input type="checkbox" [checked]="isSelected(row.id)" [disabled]="controlsDisabled() || row.isLocked || !target || row.assignedUserId === +target || (!isSelected(row.id) && selected().length >= selectionLimit)" (change)="toggle(row.id)" [attr.aria-label]="'Seleccionar ' + row.id"></td>
-          <th scope="row"><code>{{ row.id }}</code></th><td>{{ row.leaderName || '—' }}</td>
+          <th scope="row"><code>{{ row.id }}</code></th><td>{{ row.processingBox || '—' }}</td><td>{{ row.leaderName || '—' }}</td>
           <td>{{ row.assignedUsername || (row.assignedUserId ? 'Cuenta sin acceso' : 'Sin asignar') }}</td>
           <td><span class="status" [class.locked]="row.isLocked">{{ row.status }}<span *ngIf="row.isLocked"> · protegido</span></span></td>
-          <td>{{ row.importedAt | date:'short' }}</td>
+          <td>{{ row.assignedAt ? (row.assignedAt | date:'short') : (row.assignedUserId ? 'Sin determinar' : '—') }}</td>
+          <td>{{ row.evidence ? (row.evidence.username || ('Cuenta ' + row.evidence.userId)) : '—' }}</td>
+          <td>{{ row.evidence?.recordedAt | date:'short' }}</td>
+          <td><button *ngIf="row.evidence as load" type="button" class="row-action" (click)="showResult(load.resultId)">{{ load.matchType }} · #{{ load.resultId }}</button></td>
           <td><button type="button" class="row-action" [disabled]="!target || row.isLocked || row.assignedUserId === +target || controlsDisabled()" (click)="assign([row.id])">Asignar</button><span *ngIf="outcomeFor(row.id)" class="row-result" role="status">{{ resultLabel(outcomeFor(row.id)) }}</span></td>
         </tr>
-        <tr *ngIf="rows().length === 0"><td colspan="7" class="empty">No hay registros para estos filtros.</td></tr>
+        <tr *ngIf="rows().length === 0"><td colspan="11" class="empty">No hay registros para estos filtros.</td></tr>
       </tbody>
     </table>
   </div>
+  <section *ngIf="resultId() as id" aria-live="polite">
+    <h3>Archivos del resultado #{{ id }}</h3>
+    <button type="button" class="secondary" (click)="resultId.set(null)">Cerrar detalle</button>
+    <ng-container *ngIf="files() as list; else loadingFiles">
+      <ul><li *ngFor="let file of list">{{ file.fileName }} · {{ file.pages }} páginas</li></ul>
+      <p *ngIf="!list.length">Sin archivos registrados.</p>
+    </ng-container>
+    <ng-template #loadingFiles><p>Cargando archivos…</p></ng-template>
+  </section>
   <footer class="pagination" *ngIf="total() > 0"><span>Mostrando {{ (page - 1) * pageSize + 1 }}–{{ rangeEnd() }} de {{ total() }}</span>
     <div><button class="secondary" type="button" (click)="changePage(page - 1)" [disabled]="page <= 1 || controlsDisabled()">Anterior</button><span>Página {{ page }} de {{ pageCount() }}</span><button class="secondary" type="button" (click)="changePage(page + 1)" [disabled]="page * pageSize >= total() || controlsDisabled()">Siguiente</button></div>
   </footer>

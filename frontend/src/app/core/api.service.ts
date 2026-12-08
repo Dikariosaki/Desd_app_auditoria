@@ -2,7 +2,7 @@ import { Injectable } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import {
-  AssignmentBatchResult, AssignmentPage, AuditResultFile, AuditResultPage, AuditResultsDashboard, Company, DashboardMetrics, ImportSummary, LeaderMapping, LeaderMappingImpact, LoginResponse, Person, ProductionNote,
+  AssignmentBatchResult, AssignmentPage, AuditResultFile, AuditResultPage, AuditResultsDashboard, Company, DashboardMetrics, DashboardStatus, ImportSummary, LeaderMapping, LeaderMappingImpact, LoginResponse, Person, ProductionNote,
   ProductionRecord, RecordLookup, UserAccount,
 } from './models';
 
@@ -12,11 +12,13 @@ export class ApiService {
 
   visiblePeople(): Observable<Person[]> { return this.http.get<Person[]>('/api/people'); }
 
-  dashboard(filters: { userId?: number; from?: string; to?: string }): Observable<DashboardMetrics> {
+  dashboard(filters: { userId?: number; from?: string; to?: string; status?: DashboardStatus; page?: number }): Observable<DashboardMetrics> {
     let params = new HttpParams();
     if (filters.userId) params = params.set('userId', filters.userId);
     if (filters.from) params = params.set('from', filters.from);
     if (filters.to) params = params.set('to', filters.to);
+    if (filters.status) params = params.set('status', filters.status);
+    if (filters.page) params = params.set('page', filters.page);
     return this.http.get<DashboardMetrics>('/api/dashboard', { params });
   }
 
@@ -44,8 +46,6 @@ export class ApiService {
   addNote(id: string, kind: 'Missing' | 'Observation', text: string): Observable<ProductionNote> {
     return this.http.post<ProductionNote>(`/api/production/${encodeURIComponent(id)}/notes`, { kind, text });
   }
-  startWork(id: string): Observable<void> { return this.http.post<void>(`/api/production/${encodeURIComponent(id)}/start`, {}); }
-  completeWork(id: string): Observable<void> { return this.http.post<void>(`/api/production/${encodeURIComponent(id)}/complete`, {}); }
 
   upload(kind: 'auto' | 'inventory' | 'observations', file: File): Observable<ImportSummary> {
     const form = new FormData();

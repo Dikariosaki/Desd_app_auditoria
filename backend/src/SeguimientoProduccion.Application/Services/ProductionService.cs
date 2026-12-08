@@ -56,6 +56,7 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
             StorageUnit = row.StorageUnit, Type = row.Type, Number = row.Number, Observations = row.Observations,
             Additional = row.Additional, LeaderName = row.Leader,
             AssignedUserId = byLeader.TryGetValue(NormalizeLeader(row.Leader), out var userId) ? userId : null,
+            AssignedAt = byLeader.ContainsKey(NormalizeLeader(row.Leader)) ? now : null,
             ImportedAt = now, ImportedByUserId = actor.UserId, ImportBatchId = batch.Id
         }).ToArray();
         await repository.SaveInventoryImportAsync(batch, entries, cancellationToken);
@@ -167,8 +168,12 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
     }
 
     public async Task<ServiceResult<DashboardMetrics>> GetDashboardAsync(
-        int? userId, DateOnly? from, DateOnly? to, Actor actor, CancellationToken cancellationToken)
+        int? userId, DateOnly? from, DateOnly? to, Actor actor, CancellationToken cancellationToken,
+        string? status = null, int page = 1)
     {
+        if (status is not (null or "all" or "completed" or "in-progress" or "pending" or "loads") || page < 1)
+            return ServiceResult<DashboardMetrics>.Fail("El filtro de estado o la página no es válido.", 400);
+
         var scope = await GetScopeAsync(actor, cancellationToken);
         if (userId is not null && !actor.IsAdministrator && !scope.Contains(userId.Value))
             return ServiceResult<DashboardMetrics>.Fail("No tienes permiso para consultar las métricas de esa persona.", 403);
@@ -178,24 +183,70 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
         var records = await repository.GetDashboardEntriesAsync(scope, actor.IsAdministrator, userId, fromUtc, toUtc, cancellationToken);
         var users = await repository.GetUsersAsync(cancellationToken);
         var userNames = users.ToDictionary(user => user.Id, user => user.Username);
-        var completed = records.Where(record => record.WorkCompletedAt is not null).ToArray();
-        var zoneId = OperatingSystem.IsWindows() ? "SA Pacific Standard Time" : "America/Bogota";
-        var bogota = TimeZoneInfo.FindSystemTimeZoneById(zoneId);
-        var timeline = completed.GroupBy(record => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(record.WorkCompletedAt!.Value, bogota).DateTime))
+        bool Visible(int? id) => (userId is null || id == userId)
+            && (actor.IsAdministrator || id is int person && scope.Contains(person));
+        var assigned = records.Where(record => Visible(record.AssignedUserId)).ToArray();
+        var loadedRecords = records.Where(record => record.Evidence is { Status: "COMPLETED" } evidence && Visible(evidence.UserId))
+            .DistinctBy(record => (record.EmpresaId, record.Evidence!.MatchType,
+                Reference: record.Evidence.MatchType == "Caja PROC" ? record.ProcessingBox.Trim() : record.Id))
+            .ToArray();
+        var loads = loadedRecords.Select(record => record.Evidence!).ToArray();
+        var bogota = TimeZoneInfo.FindSystemTimeZoneById(OperatingSystem.IsWindows() ? "SA Pacific Standard Time" : "America/Bogota");
+        var timeline = loads.GroupBy(load => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(load.RecordedAt, bogota).DateTime))
             .OrderBy(group => group.Key).Select(group => new DailyProduction(group.Key, group.Count())).ToArray();
-        var people = records.GroupBy(record => record.AssignedUserId)
-            .Select(group => new PersonProduction(group.Key, group.Key is int id ? userNames.GetValueOrDefault(id, recordLeader(group)) : "Sin asignar",
-                group.Count(), group.Count(record => record.WorkCompletedAt is not null),
-                AverageMinutes(group.Where(record => record.ProcessingDuration is not null).Select(record => record.ProcessingDuration!.Value.TotalMinutes))))
-            .OrderByDescending(person => person.Completed).ThenBy(person => person.Person).ToArray();
-        var average = AverageMinutes(completed.Where(record => record.ProcessingDuration is not null)
-            .Select(record => record.ProcessingDuration!.Value.TotalMinutes));
-        return ServiceResult<DashboardMetrics>.Ok(new(
-            records.Count, records.Count(record => record.WorkStartedAt is null),
-            records.Count(record => record.WorkStartedAt is not null && record.WorkCompletedAt is null),
-            completed.Length, records.Count(record => record.ReceptionDate is null), average, timeline, people));
+        var tasksByOwner = assigned.ToLookup(record => record.AssignedUserId);
+        var loadsByAuthor = loads.ToLookup(load => (int?)load.UserId);
+        var people = tasksByOwner.Select(group => group.Key).Union(loadsByAuthor.Select(group => group.Key))
+            .Select(id =>
+            {
+                var tasks = tasksByOwner[id];
+                var name = id.HasValue ? userNames.GetValueOrDefault(id.Value)
+                    ?? loadsByAuthor[id].FirstOrDefault()?.Username ?? $"Cuenta {id}" : "Sin asignar";
+                return new PersonProduction(id, name, tasks.Count(), tasks.Count(record => record.Evidence?.Status == "COMPLETED"),
+                    tasks.Count(record => record.Evidence is { Status: "COMPLETED" } load && load.UserId == id
+                        && load.RecordedAt >= record.AssignedAt), loadsByAuthor[id].Count());
+            }).OrderByDescending(person => person.Loads).ThenBy(person => person.Person).ToArray();
+        var completed = assigned.Where(record => record.Evidence?.Status == "COMPLETED").ToArray();
+        var pending = assigned.Where(record => record.Evidence?.Status != "COMPLETED").ToArray();
+        var inProgress = pending.Where(record => record.Status == "Carga en curso").ToArray();
 
-        static string recordLeader(IEnumerable<ProductionEntry> group) => group.Select(record => record.LeaderName).FirstOrDefault(name => !string.IsNullOrWhiteSpace(name)) ?? "Sin asignar";
+        var details = status switch
+        {
+            "all" => assigned,
+            "completed" => completed,
+            "pending" => pending,
+            "in-progress" => inProgress,
+            "loads" => loadedRecords,
+            _ => null
+        };
+
+        DashboardRecordPage? resultPage = null;
+        if (details is not null)
+        {
+            const int pageSize = 25;
+            page = Math.Min(page, Math.Max(1, (details.Length - 1) / pageSize + 1));
+            var pageRecords = details.OrderBy(record => record.Id, StringComparer.Ordinal)
+                .Skip((page - 1) * pageSize).Take(pageSize).ToArray();
+            var resultIds = pageRecords.Where(record => record.Evidence is not null)
+                .Select(record => record.Evidence!.ResultId).Distinct().ToArray();
+            var progress = (await repository.GetDashboardLoadProgressAsync(resultIds, cancellationToken))
+                .ToDictionary(item => item.ResultId);
+            var rows = pageRecords.Select(record =>
+                {
+                    var evidence = record.Evidence;
+                    var reference = status == "loads" && evidence?.MatchType == "Caja PROC"
+                        ? record.ProcessingBox.Trim() : record.Id;
+                    var owner = status != "loads" && record.AssignedUserId is int id
+                        ? userNames.GetValueOrDefault(id, $"Cuenta {id}") : null;
+                    return new DashboardRecord(reference, record.ProcessingBox, owner,
+                        status == "loads" ? "Cargada" : record.Status,
+                        evidence is null ? null : evidence.Username ?? $"Cuenta {evidence.UserId}", evidence?.RecordedAt, evidence is null ? null : progress.GetValueOrDefault(evidence.ResultId));
+                }).ToArray();
+            resultPage = new(rows, page, pageSize, details.Length);
+        }
+
+        return ServiceResult<DashboardMetrics>.Ok(new(assigned.Length, pending.Length, inProgress.Length, completed.Length,
+            assigned.Count(record => record.ReceptionDate is null), loads.Length, timeline, people, resultPage));
     }
 
     public async Task<ServiceResult<IReadOnlyList<AppUser>>> GetVisiblePeopleAsync(Actor actor, CancellationToken cancellationToken)
@@ -301,33 +352,6 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
         return ServiceResult<bool>.Ok(true);
     }
 
-    public async Task<ServiceResult<bool>> StartWorkAsync(string id, Actor actor, CancellationToken cancellationToken)
-    {
-        var record = await repository.FindEntryAsync(id, cancellationToken);
-        if (record is null) return ServiceResult<bool>.Fail("No se encontró el registro.", 404);
-        var scope = await GetScopeAsync(actor, cancellationToken);
-        if (!CanSee(record, actor, scope)) return ServiceResult<bool>.Fail("No tienes acceso a este registro.", 403);
-        if (!actor.IsAdministrator && record.AssignedUserId != actor.UserId)
-            return ServiceResult<bool>.Fail("El registro debe estar asignado a tu cuenta.", 409);
-        return await repository.StartWorkAsync(id, actor.UserId, clock.GetUtcNow(), actor.IsAdministrator, cancellationToken)
-            ? ServiceResult<bool>.Ok(true) : ServiceResult<bool>.Fail("El registro ya fue iniciado o completado.", 409);
-    }
-
-    public async Task<ServiceResult<bool>> CompleteWorkAsync(string id, Actor actor, CancellationToken cancellationToken)
-    {
-        var record = await repository.FindEntryAsync(id, cancellationToken);
-        if (record is null) return ServiceResult<bool>.Fail("No se encontró el registro.", 404);
-        var scope = await GetScopeAsync(actor, cancellationToken);
-        if (!CanSee(record, actor, scope)) return ServiceResult<bool>.Fail("No tienes acceso a este registro.", 403);
-        if (!actor.IsAdministrator && record.AssignedUserId != actor.UserId)
-            return ServiceResult<bool>.Fail("El registro debe estar asignado a tu cuenta.", 403);
-        var completedAt = clock.GetUtcNow();
-        if (record.WorkStartedAt is null || completedAt < record.WorkStartedAt)
-            return ServiceResult<bool>.Fail("La finalización debe ocurrir después del inicio.", 409);
-        return await repository.CompleteWorkAsync(id, actor.UserId, completedAt, actor.IsAdministrator, cancellationToken)
-            ? ServiceResult<bool>.Ok(true) : ServiceResult<bool>.Fail("Primero inicia el registro y complétalo una sola vez.", 409);
-    }
-
     private async Task<IReadOnlySet<int>> GetScopeAsync(Actor actor, CancellationToken cancellationToken)
     {
         if (actor.IsAdministrator) return new HashSet<int>();
@@ -373,11 +397,5 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
         DateTimeOffset? fromUtc = from is null ? null : new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(from.Value.ToDateTime(TimeOnly.MinValue), zone), TimeSpan.Zero);
         DateTimeOffset? toUtc = to is null ? null : new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(to.Value.AddDays(1).ToDateTime(TimeOnly.MinValue), zone), TimeSpan.Zero);
         return (fromUtc, toUtc);
-    }
-
-    private static double? AverageMinutes(IEnumerable<double> values)
-    {
-        var items = values.ToArray();
-        return items.Length == 0 ? null : Math.Round(items.Average(), 1);
     }
 }

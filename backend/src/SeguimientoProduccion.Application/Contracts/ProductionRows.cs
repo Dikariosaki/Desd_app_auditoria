@@ -39,7 +39,7 @@ public sealed record ProductionAssignmentQuery(
 
 public sealed record ProductionAssignmentRow(
     string Id, string LeaderName, int? AssignedUserId, string? AssignedUsername,
-    string Status, DateTimeOffset ImportedAt, bool IsLocked);
+    string Status, DateTimeOffset ImportedAt, bool IsLocked, string ProcessingBox, DateTimeOffset? AssignedAt, Domain.LoadEvidence? Evidence);
 
 public sealed record ProductionAssignmentPage(
     IReadOnlyList<ProductionAssignmentRow> Items, int Page, int PageSize, int TotalCount);
@@ -56,9 +56,19 @@ public sealed record DashboardMetrics(
     int InProgress,
     int Completed,
     int UndatedReceptionRecords,
-    double? AverageProcessingMinutes,
+    int Loads,
     IReadOnlyList<DailyProduction> Timeline,
-    IReadOnlyList<PersonProduction> ByPerson);
+    IReadOnlyList<PersonProduction> ByPerson,
+    DashboardRecordPage? Records = null);
+
+public sealed record DashboardRecordPage(IReadOnlyList<DashboardRecord> Items, int Page, int PageSize, int Total);
+
+public sealed record DashboardRecord(
+    string Reference, string ProcessingBox, string? AssignedUsername, string Status,
+    string? UploadedBy, DateTimeOffset? RecordedAt, DashboardLoadProgress? Progress);
+
+public sealed record DashboardLoadProgress(
+    int ResultId, int? FilesProcessed, int TotalFiles, int PagesProcessed, int TotalPages, int PagesSucceeded);
 
 public sealed record AuditResultsDashboard(
     int Collections, int Files, int FilesProcessed, int Items, int ItemsProcessed,
@@ -75,7 +85,7 @@ public sealed record AuditResultPageRow(int Page, bool Rotation, decimal? Rotati
     bool Blank, decimal? BlankConfidence, decimal? InferenceTime);
 
 public sealed record DailyProduction(DateOnly Date, int Completed);
-public sealed record PersonProduction(int? UserId, string Person, int Total, int Completed, double? AverageMinutes);
+public sealed record PersonProduction(int? UserId, string Person, int Total, int Completed, int NewOwnRecords, int Loads);
 
 public sealed record RecordLookup(bool Exists, Domain.ProductionEntry? Record, IReadOnlyList<Domain.ProductionNote> Notes);
 public sealed record ServiceResult<T>(T? Value, string? Error = null, int StatusCode = 200)

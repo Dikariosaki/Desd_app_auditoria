@@ -8,6 +8,7 @@ COPY backend/src/SeguimientoProduccion.Api/SeguimientoProduccion.Api.csproj back
 RUN dotnet restore backend/src/SeguimientoProduccion.Api/SeguimientoProduccion.Api.csproj
 
 COPY backend/src/ backend/src/
+COPY backend/database/tenant/07_seguimiento_cargas.sql backend/database/tenant/
 RUN dotnet publish backend/src/SeguimientoProduccion.Api/SeguimientoProduccion.Api.csproj \
     --configuration Release --no-restore --output /app/publish /p:UseAppHost=false
 

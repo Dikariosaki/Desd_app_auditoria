@@ -25,13 +25,13 @@ public sealed record ProductionRecordResponse(
     string Id, string ReceptionDateRaw, DateOnly? ReceptionDate, string PysBox, string ProcessingBox,
     string SeriesOrSubseries, string StorageUnit, string Type, string Number, string Observations,
     string Additional, string LeaderName, int? AssignedUserId, string Status,
-    DateTimeOffset? WorkStartedAt, DateTimeOffset? WorkCompletedAt, double? ProcessingMinutes)
+    DateTimeOffset? WorkStartedAt, DateTimeOffset? WorkCompletedAt, double? ProcessingMinutes, LoadEvidence? Evidence)
 {
     public static ProductionRecordResponse From(ProductionEntry record) => new(
         record.Id, record.ReceptionDateRaw, record.ReceptionDate, record.PysBox, record.ProcessingBox,
         record.SeriesOrSubseries, record.StorageUnit, record.Type, record.Number, record.Observations,
         record.Additional, record.LeaderName, record.AssignedUserId, record.Status,
-        record.WorkStartedAt, record.WorkCompletedAt, record.ProcessingDuration?.TotalMinutes);
+        record.WorkStartedAt, record.WorkCompletedAt, record.ProcessingDuration?.TotalMinutes, record.Evidence);
 }
 
 public sealed record NoteResponse(long Id, string IdReference, string Kind, string Text, DateTimeOffset CreatedAt, int CreatedByUserId)

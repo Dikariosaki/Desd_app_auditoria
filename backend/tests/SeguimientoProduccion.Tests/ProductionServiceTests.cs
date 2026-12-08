@@ -101,6 +101,7 @@ public sealed class ProductionServiceTests
     {
         await using var db = CreateDb();
         db.Users.Add(User(10, "operator"));
+        db.EmpresaUsuarios.Add(new EmpresaUsuario { EmpresaId = -1, UserId = 10, IsActive = true });
         db.LeaderMappings.Add(new LeaderUserMapping { LeaderKey = "ELKIN A. LOPEZ", LeaderName = "ELKIN A. LOPEZ", UserId = 10 });
         await db.SaveChangesAsync();
         var service = CreateService(db);
@@ -114,6 +115,7 @@ public sealed class ProductionServiceTests
         Assert.Equal("26-nov", record.ReceptionDateRaw);
         Assert.Null(record.ReceptionDate);
         Assert.Equal(10, record.AssignedUserId);
+        Assert.Equal(Now, record.AssignedAt);
     }
 
     [Fact]
@@ -196,38 +198,63 @@ public sealed class ProductionServiceTests
     }
 
     [Fact]
-    public async Task CompletionRequiresStartAndTimelineUsesBogotaDate()
+    public async Task DashboardCreditsOneBoxToUploaderAndTracksIdsByAssignee()
     {
         await using var db = CreateDb();
-        db.Users.Add(User(10, "operator"));
-        db.Entries.Add(Entry("late-night", 10, completedAt: new DateTimeOffset(2026, 12, 1, 3, 0, 0, TimeSpan.Zero)));
+        db.Users.AddRange(User(10, "Ana"), User(11, "Luis"));
+        var date = new DateTimeOffset(2026, 12, 1, 3, 0, 0, TimeSpan.Zero);
+        foreach (var id in new[] { "1", "2" })
+        {
+            var record = Entry(id, 10);
+            record.ProcessingBox = "C2836";
+            record.AssignedAt = date.AddDays(1);
+            record.Evidence = new LoadEvidence { RecordId = id, ResultId = 100, UserId = 11, Username = "Luis",
+                MatchType = "Caja PROC", Status = "COMPLETED", RecordedAt = date };
+            Assert.Equal("Ya estaba cargada", record.Status);
+            db.Entries.Add(record);
+        }
+        db.Entries.Add(Entry("manual", 10, completedAt: date));
         await db.SaveChangesAsync();
         var service = CreateService(db);
-        var actor = new Actor(10, "user", false);
-
-        var completion = await service.CompleteWorkAsync("late-night", actor, CancellationToken.None);
-        var dashboard = await service.GetDashboardAsync(null, null, null, actor, CancellationToken.None);
-
-        Assert.False(completion.IsSuccess);
-        Assert.Equal(new DateOnly(2026, 11, 30), Assert.Single(dashboard.Value!.Timeline).Date);
+        var metrics = (await service.GetDashboardAsync(null, null, null, new Actor(1, "admin", true), default)).Value!;
+        Assert.Equal(1, metrics.Loads);
+        Assert.Equal(2, metrics.Completed);
+        Assert.Equal(1, metrics.Pending);
+        Assert.Equal(0, metrics.ByPerson.Single(person => person.UserId == 10).NewOwnRecords);
+        Assert.Equal(1, metrics.ByPerson.Single(person => person.UserId == 11).Loads);
+        Assert.Equal(new DateOnly(2026, 11, 30), Assert.Single(metrics.Timeline).Date);
+        var uploader = (await service.GetDashboardAsync(null, null, null, new Actor(11, "user", false), default)).Value!;
+        Assert.Equal(0, uploader.Total);
+        Assert.Equal(11, Assert.Single(uploader.ByPerson).UserId);
+        var owner = (await service.GetDashboardAsync(null, null, null, new Actor(10, "user", false), default)).Value!;
+        Assert.Equal(0, owner.Loads);
+        Assert.Equal(2, owner.Completed);
+        var admin = new Actor(1, "admin", true);
+        foreach (var (status, count) in new[] { ("all", 3), ("completed", 2), ("pending", 1), ("in-progress", 0), ("loads", 1) })
+        {
+            var filtered = (await service.GetDashboardAsync(null, null, null, admin, default, status, 50)).Value!;
+            Assert.Equal(3, filtered.Total);
+            Assert.Equal(count, filtered.Records!.Total);
+            Assert.Equal(1, filtered.Records.Page);
+        }
+        var byUploader = (await service.GetDashboardAsync(11, null, null, admin, default, "loads")).Value!;
+        var load = Assert.Single(byUploader.Records!.Items);
+        Assert.Equal("C2836", load.Reference);
+        Assert.Equal("Luis", load.UploadedBy);
+        Assert.Null(load.AssignedUsername);
     }
 
-    [Fact]
-    public async Task AssignedUserCanStartAndCompleteARecordOnce()
+    [Theory]
+    [InlineData("COMPLETED", null, "Cargada · antigüedad sin determinar")]
+    [InlineData("COMPLETED", -1, "Cargada")]
+    [InlineData("FAILED", -1, "Intento fallido")]
+    [InlineData("RUNNING", -1, "Carga en curso")]
+    public void StatusUsesExternalEvidence(string status, int? assignmentOffset, string expected)
     {
-        await using var db = CreateDb();
-        db.Users.Add(User(10, "operator"));
-        db.Entries.Add(Entry("assigned", 10));
-        await db.SaveChangesAsync();
-        var time = new MutableTimeProvider(Now);
-        var service = new ProductionService(new EfProductionRepository(db), time);
-        var actor = new Actor(10, "user", false);
-
-        Assert.True((await service.StartWorkAsync("assigned", actor, CancellationToken.None)).IsSuccess);
-        time.Advance(TimeSpan.FromMinutes(35));
-        Assert.True((await service.CompleteWorkAsync("assigned", actor, CancellationToken.None)).IsSuccess);
-        Assert.False((await service.CompleteWorkAsync("assigned", actor, CancellationToken.None)).IsSuccess);
-        Assert.Equal(35, (await db.Entries.SingleAsync()).ProcessingDuration!.Value.TotalMinutes);
+        var record = Entry("1", 10);
+        record.AssignedAt = assignmentOffset is int days ? Now.AddDays(days) : null;
+        record.Evidence = new LoadEvidence { Status = status, RecordedAt = Now };
+        Assert.Equal(expected, record.Status);
     }
 
     private static ProductionDbContext CreateDb() => new(new DbContextOptionsBuilder<ProductionDbContext>()
@@ -266,12 +293,5 @@ public sealed class ProductionServiceTests
     private sealed class FixedTimeProvider(DateTimeOffset value) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => value;
-    }
-
-    private sealed class MutableTimeProvider(DateTimeOffset value) : TimeProvider
-    {
-        private DateTimeOffset current = value;
-        public override DateTimeOffset GetUtcNow() => current;
-        public void Advance(TimeSpan duration) => current += duration;
     }
 }

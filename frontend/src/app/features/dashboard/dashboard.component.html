@@ -17,18 +17,18 @@
         <legend class="visually-hidden" id="dashboard-filters-title">Filtros de producción</legend>
         <div class="filter-grid">
           <div *ngIf="canFilterPeople()">
-            <label for="dashboard-person">Responsable</label>
+            <label for="dashboard-person">Persona</label>
             <select id="dashboard-person" name="person" [(ngModel)]="selectedUserId">
               <option value="">Todas las personas permitidas</option>
               <option *ngFor="let person of people()" [value]="person.id">{{ person.username }}</option>
             </select>
           </div>
           <div>
-            <label for="dashboard-from">Desde</label>
+            <label for="dashboard-from">Desde resultado</label>
             <input id="dashboard-from" name="from" type="date" [(ngModel)]="from">
           </div>
           <div>
-            <label for="dashboard-to">Hasta</label>
+            <label for="dashboard-to">Hasta resultado</label>
             <input id="dashboard-to" name="to" type="date" [(ngModel)]="to">
           </div>
           <div class="filter-actions">
@@ -51,27 +51,51 @@
 
   <ng-container *ngIf="metrics() as data">
     <section class="production-summary" aria-label="Indicadores de producción">
-      <article class="summary-total">
-        <span>Total de registros</span>
-        <strong>{{ data.total }}</strong>
-        <small>En el período seleccionado</small>
-      </article>
-      <article class="summary-stat">
-        <span>Completados</span>
-        <strong>{{ data.completed }}</strong>
-      </article>
-      <article class="summary-stat">
-        <span>En proceso</span>
-        <strong>{{ data.inProgress }}</strong>
-      </article>
-      <article class="summary-stat">
-        <span>Pendientes</span>
-        <strong>{{ data.pending }}</strong>
-      </article>
-      <article class="summary-stat summary-average">
-        <span>Tiempo promedio</span>
-        <strong>{{ data.averageProcessingMinutes === null ? '—' : (data.averageProcessingMinutes | number:'1.0-1') + ' min' }}</strong>
-      </article>
+      <button *ngFor="let card of cards" type="button" [class.summary-total]="card.status === 'all'"
+        [attr.aria-pressed]="activeCard() === card.status" (click)="filterByCard(card.status)">
+        <span>{{ card.label }}</span>
+        <strong>{{ data[card.count] }}</strong>
+      </button>
+    </section>
+
+    <section *ngIf="activeCard() as status" class="audit-section" aria-labelledby="dashboard-records-title"
+      [attr.aria-busy]="loading()">
+      <div class="section-heading">
+        <h3 id="dashboard-records-title">Detalle de {{ status === 'loads' ? 'cargas' : 'registros' }}</h3>
+      </div>
+      <ng-container *ngIf="!loading() && !error() && data.records as detail">
+        <p class="section-note" role="status">{{ detail.total }} {{ status === 'loads' ? 'cargas' : 'registros' }}</p>
+        <div *ngIf="detail.items.length; else noRecords" class="table-wrapper" role="region" tabindex="0"
+          aria-labelledby="dashboard-records-title">
+          <table>
+            <thead><tr><th scope="col">{{ status === 'loads' ? 'Caja o ID' : 'ID' }}</th>
+              <th scope="col" *ngIf="status !== 'loads'">Caja PROC</th>
+              <th scope="col" *ngIf="status !== 'loads'">Responsable</th><th scope="col">Estado</th>
+              <th scope="col">Registrado por</th><th scope="col">Fecha del resultado</th>
+              <th scope="col">Archivos procesados / total</th>
+              <th scope="col">Páginas procesadas / total</th>
+              <th scope="col">Páginas con éxito / total</th></tr></thead>
+            <tbody><tr *ngFor="let row of detail.items">
+              <th scope="row">{{ row.reference }}</th>
+              <td *ngIf="status !== 'loads'">{{ row.processingBox || '—' }}</td>
+              <td *ngIf="status !== 'loads'">{{ row.assignedUsername || 'Sin asignar' }}</td>
+              <td>{{ row.status }}</td><td>{{ row.uploadedBy || '—' }}</td>
+              <td>{{ row.recordedAt ? formatDateTime(row.recordedAt) : '—' }}</td>
+              <td>{{ row.progress ? (row.progress.filesProcessed ?? '—') + ' / ' + row.progress.totalFiles : '—' }}</td>
+              <td>{{ row.progress ? row.progress.pagesProcessed + ' / ' + row.progress.totalPages : '—' }}</td>
+              <td>{{ row.progress ? row.progress.pagesSucceeded + ' / ' + row.progress.totalPages : '—' }}</td>
+            </tr></tbody>
+          </table>
+        </div>
+        <p *ngIf="detail.items.length" class="section-note">El avance corresponde al resultado asociado. Si varios IDs comparten una carga, verás las mismas cifras en cada fila. Durante el procesamiento, las páginas con éxito son las que ya tienen un resultado de auditoría guardado.</p>
+        <ng-template #noRecords><p class="empty-state">No hay resultados para este filtro.</p></ng-template>
+        <nav *ngIf="detail.total > detail.pageSize" aria-label="Páginas del detalle">
+          <button class="text-action" type="button" (click)="changePage(detail.page - 1)" [disabled]="detail.page === 1">Anterior</button>
+          <span>Página {{ detail.page }}</span>
+          <button class="text-action" type="button" (click)="changePage(detail.page + 1)"
+            [disabled]="detail.total <= detail.page * detail.pageSize">Siguiente</button>
+        </nav>
+      </ng-container>
     </section>
 
     <section class="audit-section" aria-labelledby="audit-results-title">
@@ -163,11 +187,11 @@
       <details class="analytics-panel">
         <summary>Producción por día</summary>
         <div class="analytics-content">
-          <p class="section-note">Registros completados en la zona horaria de Colombia.</p>
+          <p class="section-note">Cargas por caja o ID en la zona horaria de Colombia.</p>
           <div class="chart-scroll" *ngIf="data.timeline.length > 0; else noTimeline">
             <svg class="chart" [attr.viewBox]="'0 0 ' + chartWidth() + ' 200'" [style.width.px]="chartWidth()" role="img" aria-labelledby="timeline-title timeline-description">
               <title id="timeline-title">Producción completada por día</title>
-              <desc id="timeline-description">Barras que comparan los registros completados cada día.</desc>
+              <desc id="timeline-description">Barras que comparan los cargas realizadas cada día.</desc>
               <line x1="20" y1="170" [attr.x2]="chartWidth() - 10" class="chart-axis" />
               <g *ngFor="let item of data.timeline; let index = index">
                 <rect [attr.x]="barX(index)" [attr.y]="170 - barHeight(item.completed)" width="28" [attr.height]="barHeight(item.completed)" rx="4" class="chart-bar" />
@@ -175,12 +199,12 @@
               </g>
             </svg>
           </div>
-          <ng-template #noTimeline><p class="empty-state">Aún no hay registros completados para este período.</p></ng-template>
+          <ng-template #noTimeline><p class="empty-state">Aún no hay cargas realizadas para este período.</p></ng-template>
           <details class="daily-data" *ngIf="data.timeline.length">
             <summary>Ver cifras por día</summary>
             <div class="table-wrapper" role="region" tabindex="0" aria-labelledby="timeline-table-caption">
               <table>
-                <caption id="timeline-table-caption">Detalle diario de registros completados</caption>
+                <caption id="timeline-table-caption">Cargas realizadas por día</caption>
                 <thead><tr><th scope="col">Fecha</th><th scope="col">Completados</th></tr></thead>
                 <tbody><tr *ngFor="let item of data.timeline"><th scope="row">{{ formatDate(item.date) }}</th><td>{{ item.completed }}</td></tr></tbody>
               </table>
@@ -194,16 +218,16 @@
         <div class="analytics-content">
           <div class="table-wrapper people-table" role="region" tabindex="0" aria-labelledby="person-table-caption">
             <table>
-              <caption id="person-table-caption">Asignaciones y tiempo promedio de trabajo</caption>
-              <thead><tr><th scope="col">Persona</th><th scope="col">Asignados</th><th scope="col">Completados</th><th scope="col">Tiempo promedio</th></tr></thead>
+              <caption id="person-table-caption">Seguimiento por responsable y cargas por autor</caption>
+              <thead><tr><th scope="col">Persona</th><th scope="col">Asignados</th><th scope="col">IDs atendidos</th><th scope="col">IDs pendientes</th><th scope="col">IDs cargados por el asignado después de asignar</th><th scope="col">Cargas realizadas por la persona</th></tr></thead>
               <tbody>
                 <tr *ngFor="let person of data.byPerson">
                   <th scope="row">{{ person.person }}</th>
                   <td>{{ person.total }}</td>
                   <td>{{ person.completed }}</td>
-                  <td>{{ person.averageMinutes === null ? '—' : (person.averageMinutes | number:'1.0-1') + ' min' }}</td>
+                  <td>{{ person.total - person.completed }}</td><td>{{ person.newOwnRecords }}</td><td>{{ person.loads }}</td>
                 </tr>
-                <tr *ngIf="data.byPerson.length === 0"><td colspan="4" class="empty-cell">Sin datos para los filtros seleccionados.</td></tr>
+                <tr *ngIf="data.byPerson.length === 0"><td colspan="6" class="empty-cell">Sin datos para los filtros seleccionados.</td></tr>
               </tbody>
             </table>
           </div>

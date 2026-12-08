@@ -38,11 +38,11 @@ public interface IProductionRepository
     Task<LeaderMappingImpact> PreviewLeaderMappingAsync(string leaderKey, CancellationToken cancellationToken);
     Task SaveLeaderMappingAsync(LeaderUserMapping mapping, CancellationToken cancellationToken);
     Task<bool> AssignEntryAsync(string id, int? userId, CancellationToken cancellationToken);
-    Task<bool> StartWorkAsync(string id, int userId, DateTimeOffset startedAt, bool canOverrideAssignment, CancellationToken cancellationToken);
-    Task<bool> CompleteWorkAsync(string id, int userId, DateTimeOffset completedAt, bool canOverrideAssignment, CancellationToken cancellationToken);
     Task<IReadOnlyList<ProductionEntry>> GetDashboardEntriesAsync(
         IReadOnlyCollection<int> visibleUserIds, bool allUsers, int? selectedUserId,
         DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken);
+    Task<IReadOnlyList<DashboardLoadProgress>> GetDashboardLoadProgressAsync(
+        int[] resultIds, CancellationToken cancellationToken);
     Task<AuditResultsDashboard> GetAuditResultsDashboardAsync(IReadOnlyCollection<int> visibleUserIds, int? selectedUserId, CancellationToken cancellationToken);
     Task<IReadOnlyList<AuditResultFileRow>?> GetAuditResultFilesAsync(int resultId, IReadOnlyCollection<int> visibleUserIds, CancellationToken cancellationToken);
     Task<IReadOnlyList<AuditResultPageRow>?> GetAuditResultPagesAsync(int resultId, int fileId, IReadOnlyCollection<int> visibleUserIds, CancellationToken cancellationToken);

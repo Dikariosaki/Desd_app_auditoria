@@ -167,6 +167,13 @@ public sealed class ProductionDbContext(DbContextOptions<ProductionDbContext> op
             entity.Property(import => import.RejectedRows).HasColumnName("rejected_rows");
         });
 
+        modelBuilder.Entity<LoadEvidence>(entity =>
+        {
+            entity.ToView("production_load_evidence", "dbo");
+            entity.HasKey(load => new { load.EmpresaId, load.RecordId });
+            entity.HasOne<ProductionEntry>().WithOne(entry => entry.Evidence)
+                .HasForeignKey<LoadEvidence>(load => new { load.EmpresaId, load.RecordId });
+        });
         modelBuilder.Entity<ProductionEntry>(entity =>
         {
             entity.ToTable("production_record", "dbo");
@@ -188,6 +195,7 @@ public sealed class ProductionDbContext(DbContextOptions<ProductionDbContext> op
             entity.Property(record => record.ImportedAt).HasColumnName("imported_at");
             entity.Property(record => record.ImportedByUserId).HasColumnName("imported_by_user_id");
             entity.Property(record => record.ImportBatchId).HasColumnName("import_batch_id");
+            entity.Property(record => record.AssignedAt).HasColumnName("assigned_at");
             entity.Property(record => record.WorkStartedAt).HasColumnName("work_started_at");
             entity.Property(record => record.WorkCompletedAt).HasColumnName("work_completed_at");
             entity.Property(record => record.WorkCompletedByUserId).HasColumnName("work_completed_by_user_id");

@@ -22,7 +22,6 @@ export class RecordSearchComponent implements OnInit {
   readonly loading = signal(false);
   readonly lookupLoading = signal(false);
   readonly savingNote = signal(false);
-  readonly updatingRecordId = signal<string | null>(null);
   readonly message = signal('');
   readonly error = signal('');
   readonly user = this.auth.user;
@@ -85,34 +84,6 @@ export class RecordSearchComponent implements OnInit {
       },
       error: error => { this.savingNote.set(false); this.error.set(this.errorText(error, 'No fue posible guardar el registro.')); },
     });
-  }
-
-  start(record: ProductionRecord): void { this.updateWork(record, true); }
-  complete(record: ProductionRecord): void { this.updateWork(record, false); }
-
-  private updateWork(record: ProductionRecord, start: boolean): void {
-    if (this.updatingRecordId()) return;
-    this.updatingRecordId.set(record.id);
-    const action = start ? this.api.startWork(record.id) : this.api.completeWork(record.id);
-    action.subscribe({
-      next: () => {
-        this.updatingRecordId.set(null);
-        this.message.set(start ? `Iniciaste el registro ${record.id}.` : `Completaste el registro ${record.id}.`);
-        this.loadRecords();
-        if (this.lookupId.trim() === record.id) this.findById();
-      },
-      error: error => { this.updatingRecordId.set(null); this.error.set(this.errorText(error, 'No fue posible actualizar el trabajo.')); },
-    });
-  }
-
-  canStart(record: ProductionRecord): boolean {
-    const user = this.user();
-    return record.status === 'Pendiente' && (user?.isAdmin === true || user?.role.toLowerCase() === 'admin' || record.assignedUserId === user?.id);
-  }
-
-  canComplete(record: ProductionRecord): boolean {
-    const user = this.user();
-    return record.status === 'En proceso' && (user?.isAdmin === true || user?.role.toLowerCase() === 'admin' || record.assignedUserId === user?.id);
   }
 
   formatTimestamp(value: string | null): string {

@@ -12,16 +12,23 @@ public static class DatabaseInitializer
         try
         {
             await using var command = db.Database.GetDbConnection().CreateCommand();
-            command.CommandText = await ReadSchemaAsync();
-            await command.ExecuteNonQueryAsync(cancellationToken);
+            foreach (var name in new[] { "Schema.sql", "Tracking.sql" })
+            {
+                var sql = await ReadSchemaAsync(name);
+                foreach (var batch in sql.ReplaceLineEndings("\n").Split("\nGO\n"))
+                {
+                    command.CommandText = batch;
+                    await command.ExecuteNonQueryAsync(cancellationToken);
+                }
+            }
         }
         finally { await db.Database.CloseConnectionAsync(); }
     }
 
-    private static async Task<string> ReadSchemaAsync()
+    private static async Task<string> ReadSchemaAsync(string fileName)
     {
         var assembly = Assembly.GetExecutingAssembly();
-        var resource = assembly.GetManifestResourceNames().Single(name => name.EndsWith("Persistence.Schema.sql", StringComparison.Ordinal));
+        var resource = assembly.GetManifestResourceNames().Single(name => name.EndsWith("Persistence." + fileName, StringComparison.Ordinal));
         await using var stream = assembly.GetManifestResourceStream(resource)!;
         using var reader = new StreamReader(stream);
         return await reader.ReadToEndAsync();

@@ -1,8 +1,8 @@
 import { CommonModule } from '@angular/common';
-import { Component, inject, signal } from '@angular/core';
+import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../../core/api.service';
-import { AssignmentOutcome, AssignmentRow, UserAccount } from '../../core/models';
+import { AssignmentOutcome, AssignmentRow, AuditResultFile, UserAccount } from '../../core/models';
 
 @Component({
   selector: 'app-assignments', standalone: true, imports: [CommonModule, FormsModule],
@@ -14,6 +14,8 @@ export class AssignmentsComponent {
   readonly users = signal<UserAccount[]>([]);
   readonly selected = signal<string[]>([]);
   readonly outcomes = signal<AssignmentOutcome[]>([]);
+  readonly resultId = signal<number | null>(null);
+  readonly files = signal<AuditResultFile[] | null>(null);
   readonly total = signal(0);
   readonly loading = signal(false);
   readonly selectingRange = signal(false);
@@ -36,12 +38,30 @@ export class AssignmentsComponent {
   constructor() {
     this.api.users().subscribe({ next: users => this.users.set(users.filter(user => user.isActive)), error: error => this.fail(error) });
     this.load();
+    const timer = setInterval(() => {
+      if (!this.controlsDisabled()) this.load(true, true);
+    }, 60_000);
+    inject(DestroyRef).onDestroy(() => clearInterval(timer));
   }
 
-  load(preserveOutcome = false): void {
-    this.loading.set(true); this.error.set('');
+  showResult(id: number): void {
+    this.resultId.set(id);
+    this.files.set(null);
+    this.api.auditResultFiles(id).subscribe({
+      next: files => { if (this.resultId() === id) this.files.set(files); },
+      error: error => { if (this.resultId() === id) { this.resultId.set(null); this.fail(error); } },
+    });
+  }
+
+  private request = 0;
+
+  load(preserveOutcome = false, background = false): void {
+    const request = ++this.request;
+    if (!background) this.loading.set(true);
+    this.error.set('');
     this.api.assignments({ ...this.filters, page: this.page, pageSize: this.pageSize }).subscribe({
       next: data => {
+        if (request !== this.request) return;
         this.total.set(data.totalCount);
         if (this.page > Math.max(1, this.pageCount())) {
           this.page = Math.max(1, this.pageCount());
@@ -52,7 +72,7 @@ export class AssignmentsComponent {
         if (!preserveOutcome) this.outcomes.set([]);
         this.loading.set(false);
       },
-      error: error => { this.loading.set(false); this.fail(error); },
+      error: error => { if (request === this.request) { this.loading.set(false); this.fail(error); } },
     });
   }
 

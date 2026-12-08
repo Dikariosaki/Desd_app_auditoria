@@ -98,7 +98,8 @@ export interface ProductionRecord {
   additional: string;
   leaderName: string;
   assignedUserId: number | null;
-  status: 'Pendiente' | 'En proceso' | 'Completado';
+  status: string;
+  evidence: LoadEvidence | null;
   workStartedAt: string | null;
   workCompletedAt: string | null;
   processingMinutes: number | null;
@@ -145,7 +146,31 @@ export interface PersonProduction {
   person: string;
   total: number;
   completed: number;
-  averageMinutes: number | null;
+  newOwnRecords: number;
+  loads: number;
+}
+
+export type DashboardStatus = 'all' | 'completed' | 'in-progress' | 'pending' | 'loads';
+
+export interface DashboardRecordPage {
+  items: {
+    reference: string;
+    processingBox: string;
+    assignedUsername: string | null;
+    status: string;
+    uploadedBy: string | null;
+    recordedAt: string | null;
+    progress: {
+      filesProcessed: number | null;
+      totalFiles: number;
+      pagesProcessed: number;
+      totalPages: number;
+      pagesSucceeded: number;
+    } | null;
+  }[];
+  page: number;
+  pageSize: number;
+  total: number;
 }
 
 export interface DashboardMetrics {
@@ -154,9 +179,10 @@ export interface DashboardMetrics {
   inProgress: number;
   completed: number;
   undatedReceptionRecords: number;
-  averageProcessingMinutes: number | null;
+  loads: number;
   timeline: DailyProduction[];
   byPerson: PersonProduction[];
+  records: DashboardRecordPage | null;
 }
 
 export interface UserAccount extends Person {
@@ -173,7 +199,19 @@ export interface LeaderMapping {
   userId: number;
 }
 
+export interface LoadEvidence {
+  resultId: number;
+  matchType: string;
+  userId: number;
+  username: string | null;
+  recordedAt: string;
+  status: string;
+}
+
 export interface AssignmentRow {
+  processingBox: string;
+  assignedAt: string | null;
+  evidence: LoadEvidence | null;
   id: string;
   leaderName: string;
   assignedUserId: number | null;
