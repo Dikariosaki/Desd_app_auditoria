@@ -60,6 +60,7 @@ export class AdminPanelComponent {
   readonly teamBusy = signal(false);
   readonly error = signal('');
   readonly message = signal('');
+  readonly createUserError = signal('');
   readonly busy = signal(false);
   username = '';
   password = '';
@@ -100,12 +101,29 @@ export class AdminPanelComponent {
     if (this.managerId) this.loadTeam();
   }
 
-  createUser(): void {
-    this.error.set(''); this.message.set(''); this.busy.set(true);
+  openCreateUser(dialog: HTMLDialogElement): void {
+    if (dialog.open || this.busy()) return;
+    this.username = '';
+    this.password = '';
+    this.role = 'user';
+    this.createUserError.set('');
+    this.message.set('');
+    dialog.showModal();
+  }
+
+  createUser(dialog: HTMLDialogElement): void {
+    this.createUserError.set(''); this.message.set('');
+    if (!this.username.trim()) { this.createUserError.set('El usuario es obligatorio.'); return; }
+    if (this.password.length < 12) { this.createUserError.set('La contraseña inicial debe tener al menos 12 caracteres.'); return; }
+    this.busy.set(true);
     this.api.createUser({ username: this.username.trim(), password: this.password, role: this.role }).subscribe({
-      next: () => { this.busy.set(false); this.username = ''; this.password = ''; this.message.set('Cuenta creada.'); this.reload(); },
-      error: error => { this.busy.set(false); this.fail(error); },
+      next: () => { this.busy.set(false); this.username = ''; this.password = ''; this.message.set('Cuenta creada.'); dialog.close(); this.reload(); },
+      error: error => { this.busy.set(false); this.createUserError.set(this.errorMessage(error)); },
     });
+  }
+
+  closeCreateUser(dialog: HTMLDialogElement): void {
+    if (!this.busy()) dialog.close();
   }
 
   openUser(user: UserAccount, dialog: HTMLDialogElement): void {
@@ -216,5 +234,14 @@ export class AdminPanelComponent {
   usernameFor(id: number): string { return this.users().find(user => user.id === id)?.username ?? `Cuenta ${id}`; }
   isLinked(id: number): boolean { return this.teamUserIds().includes(id); }
   selectedTeamUserId(): number { return Number(this.teamUserId); }
-  private fail(error: HttpErrorResponse): void { this.error.set(error.error?.error ?? 'No fue posible completar la operación.'); }
+  private errorMessage(error: HttpErrorResponse): string {
+    const validationErrors = error.error?.errors as Record<string, string[]> | undefined;
+    const validationMessage = validationErrors ? Object.values(validationErrors).flat().join(' ') : null;
+    return error.error?.error ?? validationMessage ?? 'No fue posible completar la operación.';
+  }
+  private fail(error: HttpErrorResponse): void {
+    const validationErrors = error.error?.errors as Record<string, string[]> | undefined;
+    const validationMessage = validationErrors ? Object.values(validationErrors).flat().join(' ') : null;
+    this.error.set(error.error?.error ?? validationMessage ?? 'No fue posible completar la operación.');
+  }
 }

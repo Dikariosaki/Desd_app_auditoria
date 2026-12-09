@@ -22,6 +22,8 @@ public sealed class AuthenticationController(AuthenticationService authenticatio
         var empresas = await authentication.GetEmpresasAsync(user, cancellationToken);
         if (empresas.Count == 0 && !user.IsSuperAdmin)
             return StatusCode(403, new { error = "Tu cuenta no tiene empresas activas asignadas." });
+        if (empresas.Count == 1)
+            return Ok(tokens.Issue(user, empresas[0]));
         return Ok(tokens.IssueSelection(user, empresas));
     }
 

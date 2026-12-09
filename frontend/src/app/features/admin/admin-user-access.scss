@@ -66,8 +66,17 @@
 .page-button:disabled { color: var(--muted-ink); opacity: .45; cursor: default; }
 .user-dialog { inline-size: min(100% - 2rem, 34rem); max-block-size: calc(100dvh - 2rem); margin: auto; padding: 0; overflow: auto; overscroll-behavior: contain; border: 1px solid var(--border); border-radius: 1rem; background: var(--surface); color: var(--ink); box-shadow: 0 1.5rem 4rem rgb(32 33 36 / 22%); }
 .user-dialog:modal { overscroll-behavior: contain; }
-.user-dialog::backdrop { background: rgb(32 33 36 / 48%); }
+.user-dialog::backdrop { overflow: hidden; overscroll-behavior: contain; background: rgb(32 33 36 / 48%); }
 .user-dialog-content { display: grid; gap: 1.1rem; padding: clamp(1.1rem, 4vw, 1.6rem); }
+.create-user-dialog { inline-size: min(100% - 2rem, 34rem); }
+.create-user-dialog form { display: grid; gap: .75rem; }
+.create-user-dialog fieldset { display: grid; gap: .75rem; min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+.create-user-fields { display: grid; gap: .8rem; }
+.create-user-field { display: grid; gap: .35rem; }
+.create-user-field label { color: var(--ink-soft); font-weight: 600; }
+.create-user-field input, .create-user-field select { min-block-size: 2.9rem; inline-size: 100%; padding: .65rem .8rem; border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--surface); color: var(--ink); font: inherit; }
+.create-user-field small { color: var(--muted-ink); }
+.create-user-dialog .feedback { margin: 0; }
 .user-dialog-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
 .user-dialog-heading h2 { margin: 0; font-size: 1.2rem; font-weight: 650; overflow-wrap: anywhere; }
 .user-dialog-heading p { margin: .35rem 0 0; color: var(--muted-ink); font-size: .88rem; }

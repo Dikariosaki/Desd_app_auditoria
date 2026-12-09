@@ -28,8 +28,8 @@ public sealed class AdminController(AuthenticationService authentication, Produc
     {
         if (string.IsNullOrWhiteSpace(request.Username)) return BadRequest(new { error = "El usuario es obligatorio." });
         if (request.Password.Length < 12) return BadRequest(new { error = "La contraseña debe tener al menos 12 caracteres." });
-        var role = NormalizeRole(request.Role);
-        if (role is null) return BadRequest(new { error = "El rol debe ser admin, encargado o user." });
+        var role = NormalizeCreateRole(request.Role);
+        if (role is null) return BadRequest(new { error = "Solo puedes crear Coordinador de calidad o Usuario de calidad." });
         if (await authentication.FindUserByUsernameAsync(request.Username, cancellationToken) is not null)
             return Conflict(new { error = "Ese nombre de usuario ya existe." });
         var draft = new AppUser
@@ -136,6 +136,13 @@ public sealed class AdminController(AuthenticationService authentication, Produc
     {
         "admin" => "admin",
         "encargado" or "manager" => "encargado",
+        "user" or "operator" => "user",
+        _ => null
+    };
+
+    private static string? NormalizeCreateRole(string value) => value.Trim().ToLowerInvariant() switch
+    {
+        "admin" => "admin",
         "user" or "operator" => "user",
         _ => null
     };
