@@ -2,10 +2,14 @@ namespace SeguimientoProduccion.Domain;
 
 public sealed class Empresa
 {
+    public const int DefaultConfidence = 60;
     public int Id { get; set; }
     public string Codigo { get; set; } = "";
     public string Nombre { get; set; } = "";
-    public bool IsActive { get; set; }
+    public string? NombreProducto { get; set; }
+    public string? Descripcion { get; set; }
+    public int NivelConfianza { get; set; } = DefaultConfidence;
+    public bool IsActive { get; set; } = true;
 }
 
 public sealed class EmpresaUsuario

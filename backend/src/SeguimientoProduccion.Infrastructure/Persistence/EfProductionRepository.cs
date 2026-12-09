@@ -47,13 +47,9 @@ public sealed class EfProductionRepository(ProductionDbContext db) : IProduction
     public async Task<IReadOnlyList<Empresa>> GetEmpresasAsync(CancellationToken cancellationToken) =>
         await db.Empresas.AsNoTracking().OrderBy(company => company.Nombre).ToListAsync(cancellationToken);
 
-    public Task<bool> EmpresaCodeExistsAsync(string code, CancellationToken cancellationToken) =>
-        db.Empresas.AnyAsync(company => company.Codigo == code, cancellationToken);
-
     public async Task<Empresa> CreateEmpresaAsync(Empresa empresa, CancellationToken cancellationToken)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        empresa.IsActive = true;
         db.Empresas.Add(empresa);
         await db.SaveChangesAsync(cancellationToken);
         empresa.Codigo = $"EMP-{empresa.Id:D6}";
@@ -67,8 +63,25 @@ public sealed class EfProductionRepository(ProductionDbContext db) : IProduction
         var existing = await db.Empresas.SingleOrDefaultAsync(item => item.Id == empresa.Id, cancellationToken)
             ?? throw new InvalidOperationException("La empresa no existe.");
         existing.Nombre = empresa.Nombre;
+        existing.NombreProducto = empresa.NombreProducto;
+        existing.Descripcion = empresa.Descripcion;
+        existing.NivelConfianza = empresa.NivelConfianza;
         existing.IsActive = empresa.IsActive;
         await db.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task<Empresa?> UpdateEmpresaAsync(int id, Empresa empresa, CancellationToken cancellationToken)
+    {
+        var company = await db.Empresas.SingleOrDefaultAsync(item => item.Id == id, cancellationToken);
+        if (company is null) return null;
+
+        company.Nombre = empresa.Nombre;
+        company.NombreProducto = empresa.NombreProducto;
+        company.Descripcion = empresa.Descripcion;
+        company.NivelConfianza = empresa.NivelConfianza;
+        company.IsActive = empresa.IsActive;
+        await db.SaveChangesAsync(cancellationToken);
+        return company;
     }
 
     public async Task<IReadOnlyList<AppUser>> GetUsersAsync(CancellationToken cancellationToken)

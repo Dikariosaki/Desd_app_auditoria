@@ -1,42 +1,52 @@
 :host { display: block; }
 .platform-page { display: grid; gap: 1rem; }
-.platform-heading, .company-card-heading, .company-actions { display: flex; align-items: center; gap: .75rem; }
-.platform-heading { justify-content: space-between; }
-.platform-heading h2, .create-company h3, .company-identity h3 { margin: .15rem 0 0; }
+.platform-heading, .companies-list-heading, .company-card-heading, .company-actions, .form-heading { display: flex; align-items: center; gap: .75rem; }
+.platform-heading, .companies-list-heading { justify-content: space-between; }
+.platform-heading h2, .company-form-card h3, .companies-list-heading h3, .company-identity h4 { margin: .15rem 0 0; }
 .platform-heading h2 { font-size: 1.5rem; }
+.companies-list-heading h3 { font-size: 1.1rem; }
 .eyebrow { margin: 0; color: var(--primary-ink); font-size: .75rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
-.muted, .company-identity p { color: var(--muted-ink); }
-.platform-heading .muted, .create-company .muted { margin: .35rem 0 0; }
-.company-total { padding: .45rem .75rem; border: 1px solid var(--border); border-radius: 999px; color: var(--ink-soft); font-size: .85rem; }
-.create-company { display: grid; grid-template-columns: minmax(13rem, .8fr) minmax(18rem, 1.2fr); align-items: center; gap: 1.5rem; }
-.create-company form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: .55rem .75rem; }
-.create-company label { grid-column: 1 / -1; color: var(--ink-soft); font-size: .88rem; font-weight: 600; }
-input { min-block-size: 2.9rem; inline-size: 100%; padding: .65rem .8rem; border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--surface); color: var(--ink); font: inherit; }
-input:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+.muted, .company-identity p, .company-details dt { color: var(--muted-ink); }
+.platform-heading .muted, .form-heading .muted, .companies-list-heading p { margin: .35rem 0 0; }
+.company-total { padding: .45rem .75rem; border: 1px solid var(--border); border-radius: 999px; color: var(--ink-soft); font-size: .85rem; white-space: nowrap; }
+.company-form-card form { display: grid; gap: .85rem; margin-block-start: 1rem; }
+.company-form-card fieldset { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem 1rem; min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+.field { display: grid; align-content: start; gap: .35rem; min-inline-size: 0; }
+.field-description { grid-column: 1 / -1; }
+label { color: var(--ink-soft); font-size: .88rem; font-weight: 600; }
+input:not([type="checkbox"]), textarea { min-block-size: 2.9rem; inline-size: 100%; padding: .65rem .8rem; border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--surface); color: var(--ink); font: inherit; }
+textarea { resize: vertical; }
+.checkbox { display: flex; align-items: center; gap: .5rem; min-block-size: 2.9rem; }
+.checkbox input { inline-size: 1.125rem; block-size: 1.125rem; accent-color: var(--primary); }
+input:focus-visible, textarea:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+.hint { margin: 0; color: var(--muted-ink); font-size: .82rem; }
+.form-actions, .company-actions { display: flex; flex-wrap: wrap; gap: .55rem; }
 .primary, .secondary, .text-button { display: inline-flex; align-items: center; justify-content: center; min-block-size: 2.75rem; padding: .5rem .85rem; border: 1px solid transparent; border-radius: var(--radius-control); font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
 .primary { background: var(--primary); color: #fff; }
 .secondary { border-color: var(--border); background: var(--surface); color: var(--ink); }
 .text-button { background: transparent; color: var(--primary-ink); }
 button:disabled { cursor: wait; opacity: .6; }
-.company-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1rem; }
-.company-card { display: grid; align-content: start; gap: 1rem; min-inline-size: 0; }
+.company-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 1rem; }
+.company-card { display: grid; align-content: start; gap: .85rem; min-inline-size: 0; }
 .company-card-heading { justify-content: space-between; }
 .company-mark { display: grid; place-items: center; inline-size: 2.8rem; aspect-ratio: 1; border-radius: .8rem; background: var(--primary-soft); color: var(--primary-ink); font-size: 1.2rem; font-weight: 750; }
 .status-chip { display: inline-flex; padding: .28rem .62rem; border-radius: 999px; background: #e6f4ea; color: var(--success); font-size: .78rem; font-weight: 650; }
 .status-chip.inactive { background: var(--surface-muted); color: var(--muted-ink); }
-.company-identity h3 { overflow-wrap: anywhere; font-size: 1.1rem; }
+.company-identity h4 { overflow-wrap: anywhere; font-size: 1.1rem; }
 .company-identity p { margin: .3rem 0 0; font-size: .84rem; }
-.company-actions { flex-wrap: wrap; }
+.company-details { display: grid; grid-template-columns: 1fr auto; gap: .55rem 1rem; margin: 0; padding-block: .75rem; border-block: 1px solid var(--border); }
+.company-details div { min-inline-size: 0; }
+.company-details dt { font-size: .78rem; }
+.company-details dd { margin: .15rem 0 0; overflow-wrap: anywhere; }
+.company-details .description { grid-column: 1 / -1; }
 .company-actions .text-button { margin-inline-start: auto; }
-.edit-company { display: grid; gap: .65rem; }
-.edit-company label { color: var(--ink-soft); font-weight: 600; }
 .feedback { margin: 0; }
 .error { color: var(--danger); }
 .success { color: var(--accent-ink); }
 .loading-state, .empty-state { color: var(--muted-ink); }
 @media (max-width: 42rem) {
-  .create-company { grid-template-columns: minmax(0, 1fr); }
-  .create-company form { grid-template-columns: minmax(0, 1fr); }
-  .create-company form label { grid-column: auto; }
+  .company-form-card fieldset { grid-template-columns: minmax(0, 1fr); }
+  .field-description { grid-column: auto; }
   .company-actions .text-button { margin-inline-start: 0; }
+  .companies-list-heading { align-items: flex-start; }
 }

@@ -28,10 +28,10 @@ export class LoginComponent {
   password = '';
 
   submit(): void {
-    if (this.submitting()) return;
+    const selection = this.tenantSelection();
+    if (this.submitting() || (selection && !this.selectedEmpresaId)) return;
     this.submitting.set(true);
     this.error.set('');
-    const selection = this.tenantSelection();
     const request: Observable<AuthenticationResponse | LoginResponse> = selection
       ? this.auth.selectCompany(selection.selectionToken, Number(this.selectedEmpresaId))
       : this.bootstrapMode()
@@ -46,7 +46,7 @@ export class LoginComponent {
           const requested = this.route.snapshot.queryParamMap.get('volver') ?? '';
           const target = result.user.isSuperAdmin
             ? '/plataforma'
-            : /^\/(produccion|inventario|importaciones|administracion)(?:[?#]|$)/.test(requested) ? requested : '/produccion';
+            : /^\/(produccion|inventario|importaciones|administracion|asignaciones)(?:[?#]|$)/.test(requested) ? requested : '/produccion';
           void this.router.navigateByUrl(target, { replaceUrl: true });
           return;
         }

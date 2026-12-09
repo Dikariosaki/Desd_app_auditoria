@@ -5,7 +5,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Router, RouterLink } from '@angular/router';
 import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
-import { Company } from '../../core/models';
+import { Company, CompanySettings } from '../../core/models';
 
 @Component({
   selector: 'app-companies',
@@ -22,15 +22,19 @@ export class CompaniesComponent {
   readonly loading = signal(true);
   readonly saving = signal(false);
   readonly busyCompanyId = signal<number | null>(null);
-  readonly editing = signal<number | null>(null);
+  readonly editing = signal<Company | null>(null);
   readonly error = signal('');
   readonly message = signal('');
   name = '';
-  editedName = '';
+  productName = '';
+  description = '';
+  confidence: number | null = 60;
+  active = true;
 
   constructor() { this.load(); }
 
   load(): void {
+    if (this.saving()) return;
     this.loading.set(true);
     this.error.set('');
     this.api.companies().subscribe({
@@ -39,46 +43,60 @@ export class CompaniesComponent {
     });
   }
 
-  create(): void {
-    if (this.saving()) return;
+  edit(company: Company): void {
+    this.editing.set(company);
+    this.name = company.nombre;
+    this.productName = company.nombreProducto ?? '';
+    this.description = company.descripcion ?? '';
+    this.confidence = company.nivelConfianza;
+    this.active = company.isActive;
+    this.error.set('');
+    this.message.set('');
+  }
+
+  reset(): void {
+    this.editing.set(null);
+    this.name = '';
+    this.productName = '';
+    this.description = '';
+    this.confidence = 60;
+    this.active = true;
+    this.error.set('');
+  }
+
+  save(): void {
+    const nombre = this.name.trim();
+    const nivelConfianza = this.confidence;
+    if (this.saving() || this.loading() || !nombre || nivelConfianza === null
+      || !Number.isInteger(nivelConfianza) || nivelConfianza < 0 || nivelConfianza > 100) return;
+    const editing = this.editing();
+    const input: CompanySettings = {
+      nombre,
+      nombreProducto: this.productName.trim() || null,
+      descripcion: this.description.trim() || null,
+      nivelConfianza,
+      isActive: this.active,
+    };
     this.saving.set(true);
     this.error.set('');
     this.message.set('');
-    this.api.createCompany({ nombre: this.name.trim() }).subscribe({
+    const request = editing ? this.api.updateCompany(editing.id, input) : this.api.createCompany(input);
+    request.subscribe({
       next: company => {
-        this.companies.update(rows => [...rows, company].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')));
-        this.name = '';
-        this.message.set(`Empresa ${company.nombre} creada.`);
+        this.companies.update(rows => [...rows.filter(row => row.id !== company.id), company]
+          .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')));
+        this.reset();
+        this.message.set(editing ? `Cambios guardados para ${company.nombre}.` : `Empresa ${company.nombre} creada.`);
         this.saving.set(false);
       },
       error: error => { this.saving.set(false); this.fail(error); },
     });
   }
 
-  edit(company: Company): void {
-    this.editing.set(company.id);
-    this.editedName = company.nombre;
-    this.error.set('');
-  }
-
-  save(company: Company): void {
-    if (this.busyCompanyId()) return;
-    this.busyCompanyId.set(company.id);
-    this.api.updateCompany(company.id, { nombre: this.editedName.trim(), isActive: company.isActive }).subscribe({
-      next: saved => {
-        this.companies.update(rows => rows.map(row => row.id === saved.id ? saved : row));
-        this.editing.set(null);
-        this.message.set('Empresa actualizada.');
-        this.busyCompanyId.set(null);
-      },
-      error: error => { this.busyCompanyId.set(null); this.fail(error); },
-    });
-  }
-
   toggle(company: Company): void {
     if (this.busyCompanyId()) return;
     this.busyCompanyId.set(company.id);
-    this.api.updateCompany(company.id, { nombre: company.nombre, isActive: !company.isActive }).subscribe({
+    this.api.updateCompany(company.id, { ...company, isActive: !company.isActive }).subscribe({
       next: saved => {
         this.companies.update(rows => rows.map(row => row.id === saved.id ? saved : row));
         this.message.set(`Empresa ${saved.isActive ? 'activada' : 'desactivada'}.`);

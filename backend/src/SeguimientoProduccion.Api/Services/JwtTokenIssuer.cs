@@ -8,6 +8,8 @@ namespace SeguimientoProduccion.Api.Services;
 
 public sealed class JwtTokenIssuer(byte[] signingKey, string issuer, string audience, TimeProvider clock)
 {
+    private static readonly TenantOption CompanyAdministration = new(0, "", "Administrar empresas", "admin");
+
     public TenantSelectionResponse IssueSelection(AppUser user, IReadOnlyList<EmpresaAccess> empresas)
     {
         var now = clock.GetUtcNow();
@@ -19,16 +21,23 @@ public sealed class JwtTokenIssuer(byte[] signingKey, string issuer, string audi
             new Claim("token_purpose", "tenant_selection")
         };
         var safeRole = user.IsSuperAdmin ? "admin" : user.Role;
+        var options = empresas.Select(item => new TenantOption(item.Empresa.Id, item.Empresa.Codigo, item.Empresa.Nombre, item.Role));
+        if (user.IsSuperAdmin) options = options.Append(CompanyAdministration);
         return new TenantSelectionResponse(WriteToken(claims, now, expires), expires,
             new SafeUser(user.Id, user.Username, safeRole, user.IsSuperAdmin, user.IsActive, user.IsSuperAdmin),
-            empresas.Select(item => new TenantOption(item.Empresa.Id, item.Empresa.Codigo, item.Empresa.Nombre, item.Role)).ToArray());
+            options.ToArray());
     }
 
-    public LoginResponse Issue(AppUser user, EmpresaAccess access)
+    public LoginResponse Issue(AppUser user, EmpresaAccess access) =>
+        Issue(user, new TenantOption(access.Empresa.Id, access.Empresa.Codigo, access.Empresa.Nombre, access.Role));
+
+    public LoginResponse IssueCompanyAdministration(AppUser user) => Issue(user, CompanyAdministration);
+
+    private LoginResponse Issue(AppUser user, TenantOption empresa)
     {
         var now = clock.GetUtcNow();
         var expires = now.AddHours(8);
-        var role = access.Role;
+        var role = empresa.Role;
         var claims = new[]
         {
             new Claim(ClaimTypes.NameIdentifier, user.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)),
@@ -36,11 +45,11 @@ public sealed class JwtTokenIssuer(byte[] signingKey, string issuer, string audi
             new Claim(ClaimTypes.Role, role),
             new Claim("is_admin", role == "admin" ? "true" : "false"),
             new Claim("is_super_admin", user.IsSuperAdmin ? "true" : "false"),
-            new Claim("empresa_id", access.Empresa.Id.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            new Claim("empresa_id", empresa.Id.ToString(System.Globalization.CultureInfo.InvariantCulture))
         };
         return new LoginResponse(WriteToken(claims, now, expires), expires,
             new SafeUser(user.Id, user.Username, role, role == "admin", user.IsActive, user.IsSuperAdmin),
-            new TenantOption(access.Empresa.Id, access.Empresa.Codigo, access.Empresa.Nombre, role));
+            empresa);
     }
 
     public LoginResponse IssueGlobalAdmin(AppUser user)

@@ -2,7 +2,7 @@
   <header class="platform-heading">
     <div>
       <p class="eyebrow">Administración global</p>
-      <h2 id="platform-title">Empresas</h2>
+      <h2 id="platform-title">Empresas y proyectos</h2>
       <p class="muted">Administra empresas y sus accesos desde la plataforma.</p>
     </div>
     <span class="company-total">{{ companies().length }} empresas</span>
@@ -11,55 +11,78 @@
   <p *ngIf="error()" class="feedback error" role="alert">{{ error() }}</p>
   <p *ngIf="message()" class="feedback success" role="status" aria-live="polite">{{ message() }}</p>
 
-  <section class="create-company bento-card" aria-labelledby="create-company-title">
-    <div>
-      <p class="eyebrow">Nueva empresa</p>
-      <h3 id="create-company-title">Crear empresa</h3>
-      <p class="muted">El código se asigna automáticamente.</p>
+  <section class="company-form-card bento-card" aria-labelledby="company-form-title">
+    <div class="form-heading">
+      <div>
+        <p class="eyebrow">{{ editing() ? 'Editar empresa ' + editing()!.codigo : 'Nueva empresa' }}</p>
+        <h3 id="company-form-title">{{ editing() ? 'Actualizar datos' : 'Crear empresa' }}</h3>
+        <p class="muted">El código se genera automáticamente.</p>
+      </div>
     </div>
-    <form (ngSubmit)="create()">
-      <label for="company-name">Nombre de la empresa</label>
-      <input id="company-name" name="name" [(ngModel)]="name" required maxlength="250" autocomplete="organization">
-      <button class="primary" type="submit" [disabled]="saving()">
-        {{ saving() ? 'Creando…' : 'Crear empresa' }}
-      </button>
+    <form #companyForm="ngForm" (ngSubmit)="save()" aria-labelledby="company-form-title">
+      <fieldset [disabled]="saving()">
+        <div class="field">
+          <label for="company-name">Cliente</label>
+          <input id="company-name" name="name" [(ngModel)]="name" required maxlength="250" autocomplete="organization">
+        </div>
+        <div class="field">
+          <label for="company-product">Nombre del producto</label>
+          <input id="company-product" name="productName" [(ngModel)]="productName" maxlength="250">
+        </div>
+        <div class="field field-description">
+          <label for="company-description">Descripción</label>
+          <textarea id="company-description" name="description" [(ngModel)]="description" rows="2" maxlength="1000"></textarea>
+        </div>
+        <div class="field">
+          <label for="company-confidence">Nivel de confianza (%)</label>
+          <input id="company-confidence" name="confidence" type="number" [(ngModel)]="confidence"
+            required min="0" max="100" step="1" aria-describedby="company-confidence-hint">
+          <p id="company-confidence-hint" class="hint">Número entero entre 0 y 100.</p>
+        </div>
+        <label class="checkbox"><input name="active" type="checkbox" [(ngModel)]="active"> Empresa activa</label>
+      </fieldset>
+
+      <div class="form-actions">
+        <button class="primary" type="submit" [disabled]="saving() || loading() || companyForm.invalid || !name.trim()
+          || confidence === null || confidence % 1 !== 0">
+          {{ saving() ? 'Guardando…' : editing() ? 'Guardar cambios' : 'Crear empresa' }}
+        </button>
+        <button *ngIf="editing()" class="secondary" type="button" (click)="reset()" [disabled]="saving()">Cancelar</button>
+      </div>
     </form>
   </section>
 
+  <div class="companies-list-heading">
+    <div><h3>Empresas registradas</h3><p class="muted">Selecciona una empresa para administrar sus usuarios o ingresar.</p></div>
+    <button class="secondary" type="button" (click)="load()" [disabled]="loading() || saving()">Actualizar</button>
+  </div>
   <p class="loading-state" role="status" *ngIf="loading()">Cargando empresas…</p>
   <div class="company-grid" *ngIf="!loading() && companies().length" aria-label="Empresas registradas">
     <article class="company-card bento-card" *ngFor="let company of companies()">
-      <ng-container *ngIf="editing() !== company.id; else editForm">
-        <div class="company-card-heading">
-          <span class="company-mark" aria-hidden="true">{{ company.nombre.slice(0, 1).toUpperCase() }}</span>
-          <span class="status-chip" [class.inactive]="!company.isActive">{{ company.isActive ? 'Activa' : 'Inactiva' }}</span>
-        </div>
-        <div class="company-identity">
-          <h3>{{ company.nombre }}</h3>
-          <p>Código {{ company.codigo }}</p>
-        </div>
-        <div class="company-actions">
-          <a class="primary action-link" [routerLink]="['/plataforma/empresas', company.id, 'usuarios']">Usuarios</a>
-          <button class="secondary" type="button" (click)="edit(company)">Editar</button>
-          <button class="secondary" type="button" [disabled]="busyCompanyId() === company.id" (click)="toggle(company)">
-            {{ company.isActive ? 'Desactivar' : 'Activar' }}
-          </button>
-          <button class="text-button" type="button" [disabled]="!company.isActive || busyCompanyId() === company.id" (click)="enter(company)">
-            {{ busyCompanyId() === company.id ? 'Abriendo…' : 'Entrar a empresa' }}
-          </button>
-        </div>
-      </ng-container>
-      <ng-template #editForm>
-        <form class="edit-company" (ngSubmit)="save(company)">
-          <label [for]="'edit-company-' + company.id">Nombre de la empresa</label>
-          <input [id]="'edit-company-' + company.id" [name]="'editName-' + company.id" [(ngModel)]="editedName" required maxlength="250">
-          <div class="company-actions">
-            <button class="primary" type="submit" [disabled]="busyCompanyId() === company.id">Guardar</button>
-            <button class="secondary" type="button" (click)="editing.set(null)">Cancelar</button>
-          </div>
-        </form>
-      </ng-template>
+      <div class="company-card-heading">
+        <span class="company-mark" aria-hidden="true">{{ company.nombre.slice(0, 1).toUpperCase() }}</span>
+        <span class="status-chip" [class.inactive]="!company.isActive">{{ company.isActive ? 'Activa' : 'Inactiva' }}</span>
+      </div>
+      <div class="company-identity">
+        <h4>{{ company.nombre }}</h4>
+        <p>Código {{ company.codigo }}</p>
+      </div>
+      <dl class="company-details">
+        <div><dt>Producto</dt><dd>{{ company.nombreProducto || 'Sin producto' }}</dd></div>
+        <div><dt>Confianza</dt><dd>{{ company.nivelConfianza }}%</dd></div>
+        <div class="description" *ngIf="company.descripcion"><dt>Descripción</dt><dd>{{ company.descripcion }}</dd></div>
+      </dl>
+      <div class="company-actions">
+        <a class="primary action-link" [routerLink]="['/plataforma/empresas', company.id, 'usuarios']">Usuarios</a>
+        <button class="secondary" type="button" (click)="edit(company)" [disabled]="saving()">Editar</button>
+        <button class="secondary" type="button" [disabled]="busyCompanyId() === company.id" (click)="toggle(company)">
+          {{ company.isActive ? 'Desactivar' : 'Activar' }}
+        </button>
+        <button class="text-button" type="button" [disabled]="!company.isActive || busyCompanyId() === company.id" (click)="enter(company)">
+          {{ busyCompanyId() === company.id ? 'Abriendo…' : 'Entrar a empresa' }}
+        </button>
+      </div>
     </article>
   </div>
-  <p class="empty-state" *ngIf="!loading() && !companies().length">Aún no hay empresas. Crea la primera para comenzar.</p>
+  <p class="empty-state" *ngIf="!loading() && companies().length === 0">Aún no hay empresas registradas.</p>
 </section>

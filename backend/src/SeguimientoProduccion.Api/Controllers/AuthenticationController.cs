@@ -20,7 +20,8 @@ public sealed class AuthenticationController(AuthenticationService authenticatio
         if (user is null) return Unauthorized(new { error = "Usuario o contraseña incorrectos." });
         if (user.IsSuperAdmin) return Ok(tokens.IssueGlobalAdmin(user));
         var empresas = await authentication.GetEmpresasAsync(user, cancellationToken);
-        if (empresas.Count == 0) return StatusCode(403, new { error = "Tu cuenta no tiene empresas activas asignadas." });
+        if (empresas.Count == 0 && !user.IsSuperAdmin)
+            return StatusCode(403, new { error = "Tu cuenta no tiene empresas activas asignadas." });
         return Ok(tokens.IssueSelection(user, empresas));
     }
 
@@ -38,7 +39,10 @@ public sealed class AuthenticationController(AuthenticationService authenticatio
             return Unauthorized(new { error = "La selección de empresa venció. Inicia sesión de nuevo." });
         var user = await authentication.GetUserAsync(userId, cancellationToken);
         if (user is null || !user.IsActive) return Unauthorized();
-        var access = await authentication.GetEmpresaAccessAsync(user, request.EmpresaId, cancellationToken);
+        if (request.EmpresaId is not int empresaId) return BadRequest();
+        if (empresaId == 0)
+            return user.IsSuperAdmin ? Ok(tokens.IssueCompanyAdministration(user)) : Forbid();
+        var access = await authentication.GetEmpresaAccessAsync(user, empresaId, cancellationToken);
         return access is null ? Forbid() : Ok(tokens.Issue(user, access));
     }
 
@@ -53,7 +57,6 @@ public sealed class AuthenticationController(AuthenticationService authenticatio
         var user = await authentication.CreateOrUpdateBootstrapAdminAsync(request.Username, request.Password, cancellationToken);
         if (user.IsSuperAdmin) return Ok(tokens.IssueGlobalAdmin(user));
         var empresas = await authentication.GetEmpresasAsync(user, cancellationToken);
-        if (empresas.Count == 0) return StatusCode(403, new { error = "Crea y activa una empresa antes de iniciar sesión." });
         return Ok(tokens.IssueSelection(user, empresas));
     }
 

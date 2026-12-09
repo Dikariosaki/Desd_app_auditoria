@@ -46,9 +46,13 @@ public sealed class ProductionDbContext(DbContextOptions<ProductionDbContext> op
         {
             entity.ToTable("empresa", "dbo");
             entity.HasKey(company => company.Id);
-            entity.Property(company => company.Id).HasColumnName("id");
-            entity.Property(company => company.Codigo).HasColumnName("codigo").HasMaxLength(80).IsRequired();
+            entity.Property(company => company.Id).HasColumnName("id").UseIdentityColumn();
+            entity.Property(company => company.Codigo).HasColumnName("codigo_visible").HasMaxLength(80)
+                .HasComputedColumnSql("ISNULL([codigo], N'EMP:' + CONVERT(nvarchar(11), [id]))", stored: true);
             entity.Property(company => company.Nombre).HasColumnName("nombre").HasMaxLength(250).IsRequired();
+            entity.Property(company => company.NombreProducto).HasColumnName("nombre_producto").HasMaxLength(250);
+            entity.Property(company => company.Descripcion).HasColumnName("descripcion").HasMaxLength(1000);
+            entity.Property(company => company.NivelConfianza).HasColumnName("nivel_confianza");
             entity.Property(company => company.IsActive).HasColumnName("is_active");
         });
 
