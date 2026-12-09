@@ -11,6 +11,14 @@ namespace SeguimientoProduccion.Api.Controllers;
 [Authorize(Roles = "admin")]
 public sealed class AdminController(AuthenticationService authentication, ProductionService production) : ApiControllerBase
 {
+    [HttpGet("platform/users")]
+    [Authorize(Policy = CompaniesController.Policy)]
+    public async Task<IActionResult> GetProjectUsers(CancellationToken cancellationToken)
+    {
+        if (User.FindFirstValue("global_admin") != "true") return Forbid();
+        return Ok(await authentication.GetProjectUsersAsync(cancellationToken));
+    }
+
     [HttpGet("users")]
     public async Task<IActionResult> GetUsers([FromQuery] int? empresaId, CancellationToken cancellationToken)
     {

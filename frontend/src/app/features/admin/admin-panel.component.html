@@ -23,7 +23,26 @@
     </section>
 
     <section class="admin-section users-card bento-card" aria-labelledby="users-title">
-      <div class="section-head"><div><p class="eyebrow">Directorio</p><h3 id="users-title">Cuentas de usuario</h3><p class="section-description">Selecciona una tarjeta para consultar o modificar la cuenta.</p></div><button type="button" class="secondary refresh-button" [disabled]="usersLoading() || mappingsLoading()" (click)="reload()">{{ usersLoading() || mappingsLoading() ? 'Actualizando…' : 'Actualizar' }}</button></div>
+      <div class="section-head">
+        <div><p class="eyebrow">Directorio</p><h3 id="users-title">Cuentas de usuario</h3><p class="section-description">Selecciona una tarjeta para consultar o modificar la cuenta.</p></div>
+        <div class="user-actions">
+          <button type="button" class="primary" (click)="showCreateUser.set(!showCreateUser())"
+            [attr.aria-expanded]="showCreateUser()" aria-controls="create-user-form" [disabled]="busy()">
+            {{ showCreateUser() ? 'Ocultar formulario' : 'Crear usuario' }}
+          </button>
+          <button type="button" class="secondary refresh-button" [disabled]="busy() || usersLoading() || mappingsLoading()" (click)="reload()">{{ usersLoading() || mappingsLoading() ? 'Actualizando…' : 'Actualizar' }}</button>
+        </div>
+      </div>
+      <form id="create-user-form" [hidden]="!showCreateUser()" #createForm="ngForm" (ngSubmit)="createUser()">
+        <fieldset [disabled]="busy()"><legend class="visually-hidden">Datos de acceso</legend>
+          <div class="form-grid">
+            <div><label for="new-username">Usuario</label><input id="new-username" name="username" [(ngModel)]="username" required maxlength="250" autocomplete="username"></div>
+            <div><label for="new-password">Contraseña inicial</label><input id="new-password" name="password" type="password" [(ngModel)]="password" required minlength="12" autocomplete="new-password"></div>
+            <div><label for="new-role">Rol</label><select id="new-role" name="role" [(ngModel)]="role"><option value="user">Usuario de calidad</option><option value="encargado">Encargado</option><option value="admin">Coordinador de calidad</option></select></div>
+            <button class="primary" type="submit" [disabled]="busy() || createForm.invalid || !username.trim()">{{ busy() ? 'Creando…' : 'Guardar usuario' }}</button>
+          </div>
+        </fieldset>
+      </form>
       <p class="loading-state" role="status" aria-live="polite" *ngIf="usersLoading()">Cargando cuentas…</p>
       <div *ngIf="!usersLoading() && users().length > 0" class="users-toolbar">
         <label class="search-field" for="user-filter"><span class="visually-hidden">Buscar usuario</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/></svg><input id="user-filter" type="search" [ngModel]="userQuery()" (ngModelChange)="userQuery.set($event); filterUsers()" placeholder="Buscar por nombre, rol o ID" autocomplete="off"></label>
@@ -52,20 +71,6 @@
         <div class="pagination-controls"><button type="button" class="page-button" aria-label="Página anterior" [disabled]="userPage() === 1" (click)="setPage(userPage() - 1)">‹</button><span>Página <strong>{{ userPage() }}</strong> de {{ userPageCount() }}</span><button type="button" class="page-button" aria-label="Página siguiente" [disabled]="userPage() >= userPageCount()" (click)="setPage(userPage() + 1)">›</button></div>
       </footer>
     </section>
-
-    <details class="admin-section bento-card">
-      <summary>Crear cuenta</summary>
-      <form (ngSubmit)="createUser()">
-        <fieldset><legend class="visually-hidden">Datos de acceso</legend>
-          <div class="form-grid">
-            <div><label for="new-username">Usuario</label><input id="new-username" name="username" [(ngModel)]="username" required maxlength="250" autocomplete="username"></div>
-            <div><label for="new-password">Contraseña inicial</label><input id="new-password" name="password" type="password" [(ngModel)]="password" required minlength="12" autocomplete="new-password"></div>
-            <div><label for="new-role">Rol</label><select id="new-role" name="role" [(ngModel)]="role"><option value="user">Usuario</option><option value="encargado">Encargado</option><option value="admin">Administrador</option></select></div>
-          </div>
-          <button class="primary" type="submit" [disabled]="busy()">{{ busy() ? 'Creando cuenta…' : 'Crear usuario' }}</button>
-        </fieldset>
-      </form>
-    </details>
 
     <details class="admin-section bento-card">
       <summary>Asignar líderes del Excel</summary>

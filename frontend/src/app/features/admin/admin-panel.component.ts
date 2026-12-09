@@ -61,6 +61,7 @@ export class AdminPanelComponent {
   readonly error = signal('');
   readonly message = signal('');
   readonly busy = signal(false);
+  readonly showCreateUser = signal(false);
   username = '';
   password = '';
   role = 'user';
@@ -101,9 +102,19 @@ export class AdminPanelComponent {
   }
 
   createUser(): void {
+    const username = this.username.trim();
+    if (!this.showCreateUser() || this.busy() || !username || this.password.length < 12) return;
     this.error.set(''); this.message.set(''); this.busy.set(true);
-    this.api.createUser({ username: this.username.trim(), password: this.password, role: this.role }).subscribe({
-      next: () => { this.busy.set(false); this.username = ''; this.password = ''; this.message.set('Cuenta creada.'); this.reload(); },
+    this.api.createUser({ username, password: this.password, role: this.role }).subscribe({
+      next: () => {
+        this.busy.set(false);
+        this.showCreateUser.set(false);
+        this.username = '';
+        this.password = '';
+        this.role = 'user';
+        this.message.set('Cuenta creada.');
+        this.reload();
+      },
       error: error => { this.busy.set(false); this.fail(error); },
     });
   }

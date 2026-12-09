@@ -73,7 +73,7 @@
         <div class="description" *ngIf="company.descripcion"><dt>Descripción</dt><dd>{{ company.descripcion }}</dd></div>
       </dl>
       <div class="company-actions">
-        <a class="primary action-link" [routerLink]="['/plataforma/empresas', company.id, 'usuarios']">Usuarios</a>
+        <a class="primary action-link" [routerLink]="['/plataforma/empresas', company.id, 'usuarios']">Gestionar usuarios</a>
         <button class="secondary" type="button" (click)="edit(company)" [disabled]="saving()">Editar</button>
         <button class="secondary" type="button" [disabled]="busyCompanyId() === company.id" (click)="toggle(company)">
           {{ company.isActive ? 'Desactivar' : 'Activar' }}

@@ -21,15 +21,17 @@ public sealed class JwtTokenIssuer(byte[] signingKey, string issuer, string audi
             new Claim("token_purpose", "tenant_selection")
         };
         var safeRole = user.IsSuperAdmin ? "admin" : user.Role;
-        var options = empresas.Select(item => new TenantOption(item.Empresa.Id, item.Empresa.Codigo, item.Empresa.Nombre, item.Role));
+        var options = empresas.Select(ToTenantOption);
         if (user.IsSuperAdmin) options = options.Append(CompanyAdministration);
         return new TenantSelectionResponse(WriteToken(claims, now, expires), expires,
             new SafeUser(user.Id, user.Username, safeRole, user.IsSuperAdmin, user.IsActive, user.IsSuperAdmin),
             options.ToArray());
     }
 
-    public LoginResponse Issue(AppUser user, EmpresaAccess access) =>
-        Issue(user, new TenantOption(access.Empresa.Id, access.Empresa.Codigo, access.Empresa.Nombre, access.Role));
+    public LoginResponse Issue(AppUser user, EmpresaAccess access) => Issue(user, ToTenantOption(access));
+
+    private static TenantOption ToTenantOption(EmpresaAccess access) =>
+        new(access.Empresa.Id, access.Empresa.Codigo, access.Empresa.Nombre, access.Role, access.Empresa.NombreProducto);
 
     public LoginResponse IssueCompanyAdministration(AppUser user) => Issue(user, CompanyAdministration);
 

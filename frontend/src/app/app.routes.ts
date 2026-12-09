@@ -31,6 +31,7 @@ export const routes: Routes = [
   },
   { path: '', pathMatch: 'full', redirectTo: 'produccion' },
   { path: 'plataforma', canActivate: [requireAccess], component: CompaniesComponent, title: 'Empresas', data: { superAdmin: true } },
+  { path: 'plataforma/usuarios', canActivate: [requireAccess], component: TenantUsersComponent, title: 'Usuarios', data: { superAdmin: true } },
   { path: 'plataforma/empresas/:empresaId/usuarios', canActivate: [requireAccess], component: TenantUsersComponent, title: 'Usuarios de la empresa', data: { superAdmin: true } },
   { path: 'produccion', canActivate: [requireAccess], component: DashboardComponent, title: 'Producción' },
   { path: 'inventario', canActivate: [requireAccess], component: RecordSearchComponent, title: 'Inventario' },

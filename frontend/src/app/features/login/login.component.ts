@@ -3,9 +3,9 @@ import { CommonModule } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Observable } from 'rxjs';
+import { Observable, of, switchMap } from 'rxjs';
 import { AuthService } from '../../core/auth.service';
-import { AuthenticationResponse, LoginResponse, TenantSelectionResponse } from '../../core/models';
+import { AuthenticationResponse, TenantSelectionResponse } from '../../core/models';
 
 @Component({
   selector: 'app-login',
@@ -32,19 +32,26 @@ export class LoginComponent {
     if (this.submitting() || (selection && !this.selectedEmpresaId)) return;
     this.submitting.set(true);
     this.error.set('');
-    const request: Observable<AuthenticationResponse | LoginResponse> = selection
+    const request: Observable<AuthenticationResponse> = selection
       ? this.auth.selectCompany(selection.selectionToken, Number(this.selectedEmpresaId))
       : this.bootstrapMode()
         ? this.auth.bootstrapAdmin(this.username, this.password)
         : this.auth.login(this.username, this.password);
 
-    request.subscribe({
+    request.pipe(
+      switchMap(result => {
+        if ('empresas' in result && result.empresas.length === 1) {
+          return this.auth.selectCompany(result.selectionToken, result.empresas[0].id);
+        }
+        return of(result);
+      }),
+    ).subscribe({
       next: result => {
         this.submitting.set(false);
         if ('accessToken' in result) {
-          this.auth.saveGlobalAdmin(result);
+          if (result.empresa === null) this.auth.saveGlobalAdmin(result);
           const requested = this.route.snapshot.queryParamMap.get('volver') ?? '';
-          const target = result.user.isSuperAdmin
+          const target = result.empresa === null
             ? '/plataforma'
             : /^\/(produccion|inventario|importaciones|administracion|asignaciones)(?:[?#]|$)/.test(requested) ? requested : '/produccion';
           void this.router.navigateByUrl(target, { replaceUrl: true });
@@ -55,7 +62,6 @@ export class LoginComponent {
           return;
         }
         this.tenantSelection.set(result);
-        this.selectedEmpresaId = result.empresas.length === 1 ? String(result.empresas[0].id) : '';
       },
       error: (error: HttpErrorResponse) => {
         this.submitting.set(false);

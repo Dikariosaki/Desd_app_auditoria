@@ -21,6 +21,7 @@ export interface TenantOption {
   codigo: string;
   nombre: string;
   role: string;
+  nombreProducto?: string | null;
 }
 
 export interface TenantSelectionResponse {
@@ -199,6 +200,10 @@ export interface UserAccount extends Person {
   isSuperAdmin?: boolean;
   isAdmin: boolean;
   isActive: boolean;
+}
+
+export interface ProjectUser extends UserAccount {
+  empresaId: number | null;
 }
 
 export interface LeaderMapping {

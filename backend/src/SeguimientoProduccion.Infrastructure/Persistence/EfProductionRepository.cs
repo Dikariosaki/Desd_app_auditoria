@@ -121,6 +121,29 @@ public sealed class EfProductionRepository(ProductionDbContext db) : IProduction
         }).ToArray();
     }
 
+    public async Task<IReadOnlyList<ProjectUserRow>> GetProjectUsersAsync(CancellationToken cancellationToken)
+    {
+        // The legacy user and project membership role columns can have different SQL collations.
+        var rows = await (from user in db.Users.IgnoreQueryFilters().AsNoTracking()
+                          join membership in db.EmpresaUsuarios.IgnoreQueryFilters().AsNoTracking()
+                              on user.Id equals membership.UserId into memberships
+                          from membership in memberships.DefaultIfEmpty()
+                          orderby user.Username, membership.EmpresaId
+                          select new
+                          {
+                              user.Id, user.Username, user.Role, user.IsActive, user.IsSuperAdmin,
+                              EmpresaId = (int?)membership.EmpresaId,
+                              MembershipRole = (string?)membership.Role,
+                              MembershipActive = (bool?)membership.IsActive
+                          }).ToListAsync(cancellationToken);
+        return rows.Select(row =>
+        {
+            var role = row.MembershipRole ?? row.Role;
+            return new ProjectUserRow(row.Id, row.Username, role, role == "admin" || row.IsSuperAdmin,
+                row.IsActive && (row.MembershipActive ?? true), row.IsSuperAdmin, row.EmpresaId);
+        }).ToArray();
+    }
+
     public async Task<IReadOnlySet<int>> GetManagedUserIdsAsync(int managerId, CancellationToken cancellationToken) =>
         (await db.ManagerUsers.AsNoTracking().Where(link => link.ManagerId == managerId)
             .Select(link => link.UserId).ToListAsync(cancellationToken)).ToHashSet();

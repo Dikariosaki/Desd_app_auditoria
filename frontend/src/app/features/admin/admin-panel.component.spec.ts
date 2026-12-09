@@ -51,6 +51,43 @@ describe('AdminPanelComponent user management', () => {
     requests.verify();
   });
 
+  it('creates a user from the directory and refreshes the list', async () => {
+    const { fixture, requests } = mount();
+    const root = fixture.nativeElement as HTMLElement;
+    const toggle = root.querySelector<HTMLButtonElement>('[aria-controls="create-user-form"]')!;
+    const form = root.querySelector<HTMLFormElement>('#create-user-form')!;
+    expect(toggle.textContent).toContain('Crear usuario');
+    expect(form.hidden).toBe(true);
+
+    toggle.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(form.hidden).toBe(false);
+    const save = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    expect(save.disabled).toBe(true);
+
+    const username = form.querySelector<HTMLInputElement>('#new-username')!;
+    const password = form.querySelector<HTMLInputElement>('#new-password')!;
+    username.value = ' operario-nuevo ';
+    username.dispatchEvent(new Event('input'));
+    password.value = 'clave-de-prueba';
+    password.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(save.disabled).toBe(false);
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+
+    const create = requests.expectOne({ method: 'POST', url: '/api/admin/users' });
+    expect(create.request.body).toEqual({ username: 'operario-nuevo', password: 'clave-de-prueba', role: 'user' });
+    const account = { id: 4, username: 'operario-nuevo', role: 'user', isAdmin: false, isActive: true };
+    create.flush(account);
+    requests.expectOne({ method: 'GET', url: '/api/admin/users' }).flush([...accounts, account]);
+    requests.expectOne('/api/admin/leader-mappings').flush([]);
+    fixture.detectChanges();
+    expect(form.hidden).toBe(true);
+    expect(root.querySelector('[aria-label="Gestionar cuenta de operario-nuevo"]')).not.toBeNull();
+    requests.verify();
+  });
+
   it('saves the selected role and deactivation through the admin endpoint', () => {
     const { fixture, requests } = mount();
     const component = fixture.componentInstance;
