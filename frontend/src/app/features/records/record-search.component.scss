@@ -33,6 +33,20 @@ dd { margin: .2rem 0 0; color: var(--ink-soft); font-size: .9rem; font-weight: 5
 .empty-cell { color: var(--muted-ink); text-align: center; }
 .table-wrapper { max-block-size: 28rem; }
 .inventory-table table { min-inline-size: 68rem; }
+.inventory-tree { display: grid; gap: .65rem; }
+.inventory-box, .inventory-file { border: 1px solid var(--border); border-radius: .75rem; background: var(--surface); }
+.inventory-box > summary, .inventory-file > summary { display: flex; align-items: center; gap: .8rem; padding: .85rem 1rem; cursor: pointer; list-style-position: inside; }
+.inventory-box > summary { background: var(--surface-muted); border-radius: .75rem; }
+.inventory-box > summary > :first-of-type, .inventory-file > summary > :first-of-type { font-weight: 650; }
+.inventory-box > summary > :nth-child(2), .inventory-file > summary > :nth-child(2) { margin-inline-start: auto; color: var(--muted-ink); }
+.inventory-files { display: grid; gap: .5rem; padding: .6rem .8rem .8rem 1.4rem; }
+.inventory-file > summary { padding: .65rem .8rem; }
+.file-name { overflow-wrap: anywhere; }
+.page-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: .45rem; margin: .5rem 0 .7rem; padding-inline-start: 2.1rem; }
+.page-list li { padding: .35rem .5rem; color: var(--ink-soft); }
+.page-list li .status-pill { margin-inline-start: .4rem; }
+.inventory-pagination { display: flex; align-items: center; justify-content: center; gap: .8rem; margin-block: .5rem; }
+.inventory-pagination button { padding: .45rem .75rem; }
 .loading-state { margin: 0; }
 .feedback { margin: 0; }
 
@@ -48,4 +62,7 @@ dd { margin: .2rem 0 0; color: var(--ink-soft); font-size: .9rem; font-weight: 5
   .note-form legend, .note-form > fieldset > label, .note-form textarea, .note-fields { grid-column: auto; }
   .note-form button { inline-size: 100%; }
   .result-heading, .list-heading { align-items: flex-start; flex-direction: column; }
+  .inventory-box > summary, .inventory-file > summary { align-items: flex-start; flex-direction: column; }
+  .inventory-box > summary > :nth-child(2), .inventory-file > summary > :nth-child(2) { margin-inline-start: 0; }
+  .inventory-files { padding-inline-start: .5rem; }
 }

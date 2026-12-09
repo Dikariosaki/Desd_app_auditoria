@@ -28,7 +28,7 @@ public sealed class AuthenticationController(AuthenticationService authenticatio
     }
 
     [AllowAnonymous]
-    [EnableRateLimiting("login")]
+    [EnableRateLimiting("company-selection")]
     [HttpPost("select-company")]
     public async Task<ActionResult<LoginResponse>> SelectCompany(TenantSelectionRequest request, CancellationToken cancellationToken)
     {

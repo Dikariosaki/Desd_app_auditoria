@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using SeguimientoProduccion.Application.Abstractions;
 using SeguimientoProduccion.Application.Contracts;
 using SeguimientoProduccion.Domain;
@@ -141,6 +142,92 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
         var rows = await repository.SearchEntriesAsync(search.Query?.Trim(), search.UserId, scope, actor.IsAdministrator,
             actor.IsAdministrator, fromUtc, toUtc, Math.Clamp(search.Take, 1, 500), cancellationToken);
         return ServiceResult<IReadOnlyList<ProductionEntry>>.Ok(rows);
+    }
+
+    public async Task<ServiceResult<ProductionInventoryBoxPage>> GetInventoryBoxesAsync(
+        ProductionSearch search, int page, int pageSize, Actor actor, CancellationToken cancellationToken)
+    {
+        var scope = await GetScopeAsync(actor, cancellationToken);
+        if (search.UserId is not null && !actor.IsAdministrator && !scope.Contains(search.UserId.Value))
+            return ServiceResult<ProductionInventoryBoxPage>.Fail("No tienes permiso para consultar esa persona.", 403);
+        if (search.From is not null && search.To is not null && search.From > search.To)
+            return ServiceResult<ProductionInventoryBoxPage>.Fail("La fecha inicial debe ser anterior a la final.", 400);
+        var (fromUtc, toUtc) = DateRange(search.From, search.To);
+        pageSize = Math.Clamp(pageSize, 1, 50);
+        page = Math.Max(1, page);
+        var (items, total) = await repository.GetInventoryBoxesAsync(search.Query?.Trim(), search.UserId, scope,
+            actor.IsAdministrator, actor.IsAdministrator, fromUtc, toUtc, page, pageSize, cancellationToken);
+        return ServiceResult<ProductionInventoryBoxPage>.Ok(new(items, page, pageSize, total));
+    }
+
+    public async Task<ServiceResult<ProductionInventoryFilePage>> GetInventoryFilesAsync(
+        string processingBox, ProductionSearch search, int page, int pageSize, Actor actor, CancellationToken cancellationToken)
+    {
+        if (processingBox.Length > MaximumTextLength)
+            return ServiceResult<ProductionInventoryFilePage>.Fail("La caja no puede superar 4000 caracteres.", 400);
+        var scope = await GetScopeAsync(actor, cancellationToken);
+        if (search.UserId is not null && !actor.IsAdministrator && !scope.Contains(search.UserId.Value))
+            return ServiceResult<ProductionInventoryFilePage>.Fail("No tienes permiso para consultar esa persona.", 403);
+        if (search.From is not null && search.To is not null && search.From > search.To)
+            return ServiceResult<ProductionInventoryFilePage>.Fail("La fecha inicial debe ser anterior a la final.", 400);
+        var (fromUtc, toUtc) = DateRange(search.From, search.To);
+        pageSize = Math.Clamp(pageSize, 1, 100);
+        page = Math.Max(1, page);
+        var (rows, total) = await repository.GetInventoryEntriesForBoxAsync(processingBox, search.Query?.Trim(),
+            search.UserId, scope, actor.IsAdministrator, actor.IsAdministrator, fromUtc, toUtc, page, pageSize,
+            cancellationToken);
+        var auditFiles = await GetMatchedAuditFilesAsync(rows, cancellationToken);
+        var files = rows.Select(entry =>
+        {
+            var auditFile = auditFiles.GetValueOrDefault(entry.Id);
+            return new ProductionInventoryFile(entry.Id, auditFile?.FileName, auditFile?.Pages, auditFile?.Status,
+                entry.AssignedUserId, entry.Status);
+        }).ToArray();
+        return ServiceResult<ProductionInventoryFilePage>.Ok(new(files, page, pageSize, total));
+    }
+
+    public async Task<ServiceResult<ProductionInventoryFileDetail>> GetInventoryFilePagesAsync(
+        string id, Actor actor, CancellationToken cancellationToken)
+    {
+        var record = await repository.FindEntryAsync(id, cancellationToken);
+        if (record is null) return ServiceResult<ProductionInventoryFileDetail>.Fail("El archivo no existe en el inventario.", 404);
+        var scope = await GetScopeAsync(actor, cancellationToken);
+        if (!CanSee(record, actor, scope)) return ServiceResult<ProductionInventoryFileDetail>.Fail("No tienes acceso a este archivo.", 403);
+        var auditFiles = await GetMatchedAuditFilesAsync([record], cancellationToken);
+        var auditFile = auditFiles.GetValueOrDefault(record.Id);
+        if (auditFile is null)
+            return ServiceResult<ProductionInventoryFileDetail>.Ok(new(record.Id, null, null, null, []));
+        var pages = await repository.GetInventoryPageStatusesAsync(auditFile.ResultId, auditFile.FileId,
+            auditFile.Pages, cancellationToken);
+        return ServiceResult<ProductionInventoryFileDetail>.Ok(new(record.Id, auditFile.FileName, auditFile.Pages,
+            auditFile.Status, pages));
+    }
+
+    private async Task<Dictionary<string, ProductionInventoryAuditFile>> GetMatchedAuditFilesAsync(
+        IReadOnlyCollection<ProductionEntry> entries, CancellationToken cancellationToken)
+    {
+        var resultIds = entries.Where(entry => entry.Evidence is not null).Select(entry => entry.Evidence!.ResultId).Distinct().ToArray();
+        var auditFiles = await repository.GetInventoryAuditFilesAsync(resultIds, cancellationToken);
+        var byResult = auditFiles.GroupBy(file => file.ResultId).ToDictionary(group => group.Key, group => group.ToArray());
+        var matches = new Dictionary<string, ProductionInventoryAuditFile>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in entries)
+        {
+            if (entry.Evidence is null || !byResult.TryGetValue(entry.Evidence.ResultId, out var candidates)) continue;
+            var match = candidates.Where(file => AuditFileKey(file.FileName).Equals(entry.Id, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(file => file.FileId).FirstOrDefault();
+            if (match is not null) matches[entry.Id] = match;
+        }
+        return matches;
+    }
+
+
+    private static string AuditFileKey(string fileName)
+    {
+        var name = fileName.Replace('\\', '/');
+        name = name[(name.LastIndexOf('/') + 1)..];
+        var extension = Path.GetExtension(name);
+        if (extension.Length > 0) name = name[..^extension.Length];
+        return Regex.Replace(name, "_[0-9]{8}_[0-9]{6}.*$", "", RegexOptions.CultureInvariant).Trim();
     }
 
     public async Task<ServiceResult<ProductionNote>> AddNoteAsync(

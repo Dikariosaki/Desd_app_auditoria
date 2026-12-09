@@ -8,7 +8,7 @@ using SeguimientoProduccion.Domain;
 namespace SeguimientoProduccion.Api.Controllers;
 
 [Route("api/admin")]
-[Authorize(Roles = "admin")]
+[Authorize(Roles = "admin,encargado,manager")]
 public sealed class AdminController(AuthenticationService authentication, ProductionService production) : ApiControllerBase
 {
     [HttpGet("platform/users")]

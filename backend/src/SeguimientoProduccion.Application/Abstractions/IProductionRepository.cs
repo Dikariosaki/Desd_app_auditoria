@@ -30,6 +30,17 @@ public interface IProductionRepository
         string? query, int? selectedUserId, IReadOnlyCollection<int> visibleUserIds, bool allUsers,
         bool includeUnassigned, DateTimeOffset? fromUtc, DateTimeOffset? toUtc, int take,
         CancellationToken cancellationToken);
+    Task<(IReadOnlyList<ProductionInventoryBox> Items, int Total)> GetInventoryBoxesAsync(
+        string? query, int? selectedUserId, IReadOnlyCollection<int> visibleUserIds, bool allUsers,
+        bool includeUnassigned, DateTimeOffset? fromUtc, DateTimeOffset? toUtc, int page, int pageSize,
+        CancellationToken cancellationToken);
+    Task<(IReadOnlyList<ProductionEntry> Items, int Total)> GetInventoryEntriesForBoxAsync(
+        string processingBox, string? query, int? selectedUserId, IReadOnlyCollection<int> visibleUserIds,
+        bool allUsers, bool includeUnassigned, DateTimeOffset? fromUtc, DateTimeOffset? toUtc,
+        int page, int pageSize, CancellationToken cancellationToken);
+    Task<IReadOnlyList<ProductionInventoryAuditFile>> GetInventoryAuditFilesAsync(int[] resultIds, CancellationToken cancellationToken);
+    Task<IReadOnlyList<ProductionInventoryPageStatus>> GetInventoryPageStatusesAsync(
+        int resultId, int fileId, int pageCount, CancellationToken cancellationToken);
     Task<IReadOnlyList<ProductionNote>> GetNotesAsync(
         string id, IReadOnlyCollection<int> visibleUserIds, bool allCreators, CancellationToken cancellationToken);
     Task SaveInventoryImportAsync(ProductionImport batch, IReadOnlyCollection<ProductionEntry> entries, CancellationToken cancellationToken);

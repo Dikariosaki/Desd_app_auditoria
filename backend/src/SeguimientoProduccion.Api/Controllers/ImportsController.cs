@@ -7,7 +7,7 @@ using SeguimientoProduccion.Application.Services;
 namespace SeguimientoProduccion.Api.Controllers;
 
 [Route("api/imports")]
-[Authorize(Roles = "admin")]
+[Authorize(Roles = "admin,encargado,manager")]
 public sealed class ImportsController(ProductionSpreadsheetReader reader, ProductionService production) : ApiControllerBase
 {
     [HttpGet("template")]
@@ -38,6 +38,7 @@ public sealed class ImportsController(ProductionSpreadsheetReader reader, Produc
             }
             if (kind == "inventory")
             {
+                if (CurrentActor.IsSuperAdmin) return Forbid();
                 var parsed = reader.ReadInventory(workbook);
                 if (parsed.Errors.Count > 0) return UnprocessableEntity(FailedSummary("Inventario", parsed.Errors));
                 if (parsed.Rows.Count == 0) return BadRequest(new { error = "La hoja no contiene filas de datos." });

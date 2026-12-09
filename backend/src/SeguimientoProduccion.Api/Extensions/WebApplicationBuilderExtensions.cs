@@ -4,6 +4,7 @@ using SeguimientoProduccion.Application.Services;
 using SeguimientoProduccion.Infrastructure.Persistence;
 using SeguimientoProduccion.Infrastructure.Security;
 using Microsoft.AspNetCore.RateLimiting;
+using System.Net;
 using System.Threading.RateLimiting;
 
 namespace SeguimientoProduccion.Api.Extensions;
@@ -30,15 +31,44 @@ public static class WebApplicationBuilderExtensions
         builder.Services.AddScoped<EmpresaService>();
         builder.Services.AddScoped<AuditResultsService>();
         builder.Services.AddScoped<ProductionService>();
-        builder.Services.AddRateLimiter(options => options.AddPolicy("login", context =>
-            RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions
+        builder.Services.AddRateLimiter(options =>
+        {
+            options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            options.OnRejected = async (context, cancellationToken) =>
             {
-                PermitLimit = 8,
-                Window = TimeSpan.FromMinutes(1),
-                QueueLimit = 0,
-                AutoReplenishment = true
-            })));
+                context.HttpContext.Response.Headers["Retry-After"] = "60";
+                await context.HttpContext.Response.WriteAsJsonAsync(
+                    new { error = "Demasiados intentos. Espera un minuto antes de volver a intentarlo." }, cancellationToken);
+            };
+            options.AddPolicy("login", context => RateLimitPartition.GetFixedWindowLimiter(
+                ClientAddress(context), _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 8,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0,
+                    AutoReplenishment = true
+                }));
+            options.AddPolicy("company-selection", context => RateLimitPartition.GetFixedWindowLimiter(
+                ClientAddress(context), _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 30,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0,
+                    AutoReplenishment = true
+                }));
+        });
 
         return builder;
+    }
+
+    private static string ClientAddress(HttpContext context)
+    {
+        var forwardedFor = context.Request.Headers["X-Forwarded-For"].ToString();
+        var lastForwardedAddress = forwardedFor.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .LastOrDefault();
+        if (lastForwardedAddress is not null && IPAddress.TryParse(lastForwardedAddress, out var clientAddress))
+            return clientAddress.MapToIPv6().ToString();
+
+        return context.Connection.RemoteIpAddress?.MapToIPv6().ToString() ?? "unknown";
     }
 }

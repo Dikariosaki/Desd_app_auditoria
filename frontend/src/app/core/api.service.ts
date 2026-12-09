@@ -3,7 +3,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import {
   AssignmentBatchResult, AssignmentPage, AuditResultFile, AuditResultPage, AuditResultsDashboard, Company, DashboardMetrics, DashboardStatus, ImportSummary, LeaderMapping, LeaderMappingImpact, LoginResponse, Person, ProductionNote,
-  CompanySettings, ProductionRecord, ProjectUser, RecordLookup, UserAccount,
+  CompanySettings, ProductionInventoryBoxPage, ProductionInventoryFileDetail, ProductionInventoryFilePage, ProductionRecord, ProjectUser, RecordLookup, UserAccount,
 } from './models';
 
 @Injectable({ providedIn: 'root' })
@@ -40,6 +40,20 @@ export class ApiService {
     if (filters.to) params = params.set('to', filters.to);
     if (filters.take) params = params.set('take', filters.take);
     return this.http.get<ProductionRecord[]>('/api/production', { params });
+  }
+
+  productionInventory(filters: { query?: string; userId?: number; from?: string; to?: string; page?: number; pageSize?: number }): Observable<ProductionInventoryBoxPage> {
+    let params = new HttpParams();
+    for (const [key, value] of Object.entries(filters)) if (value !== undefined && value !== '') params = params.set(key, value);
+    return this.http.get<ProductionInventoryBoxPage>('/api/production/inventory', { params });
+  }
+  productionInventoryFiles(box: string, filters: { query?: string; userId?: number; from?: string; to?: string; page?: number; pageSize?: number }): Observable<ProductionInventoryFilePage> {
+    let params = new HttpParams().set('box', box);
+    for (const [key, value] of Object.entries(filters)) if (value !== undefined && value !== '') params = params.set(key, value);
+    return this.http.get<ProductionInventoryFilePage>('/api/production/inventory/boxes/files', { params });
+  }
+  productionInventoryPages(id: string): Observable<ProductionInventoryFileDetail> {
+    return this.http.get<ProductionInventoryFileDetail>(`/api/production/inventory/files/${encodeURIComponent(id)}/pages`);
   }
 
   record(id: string): Observable<RecordLookup> { return this.http.get<RecordLookup>(`/api/production/${encodeURIComponent(id)}`); }

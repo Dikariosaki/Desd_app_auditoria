@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using System.Text.Json;
 using SeguimientoProduccion.Application.Abstractions;
 using SeguimientoProduccion.Application.Contracts;
 using SeguimientoProduccion.Domain;
@@ -284,6 +285,44 @@ public sealed class EfProductionRepository(ProductionDbContext db) : IProduction
         bool includeUnassigned, DateTimeOffset? fromUtc, DateTimeOffset? toUtc, int take,
         CancellationToken cancellationToken)
     {
+        return await FilterEntries(query, selectedUserId, visibleUserIds, allUsers, includeUnassigned, fromUtc, toUtc)
+            .Include(entry => entry.Evidence).OrderBy(entry => entry.Id).Take(take).ToListAsync(cancellationToken);
+    }
+
+    public async Task<(IReadOnlyList<ProductionInventoryBox> Items, int Total)> GetInventoryBoxesAsync(
+        string? query, int? selectedUserId, IReadOnlyCollection<int> visibleUserIds, bool allUsers,
+        bool includeUnassigned, DateTimeOffset? fromUtc, DateTimeOffset? toUtc, int page, int pageSize,
+        CancellationToken cancellationToken)
+    {
+        var grouped = FilterEntries(query, selectedUserId, visibleUserIds, allUsers, includeUnassigned, fromUtc, toUtc)
+            .GroupBy(entry => entry.ProcessingBox.Trim() == "" ? "Sin caja" : entry.ProcessingBox.Trim())
+            .Select(group => new { ProcessingBox = group.Key, FileCount = group.Count() });
+        var total = await grouped.CountAsync(cancellationToken);
+        var rows = await grouped.OrderBy(box => box.ProcessingBox).Skip((page - 1) * pageSize).Take(pageSize)
+            .ToListAsync(cancellationToken);
+        var items = rows.Select(box => new ProductionInventoryBox(box.ProcessingBox, box.FileCount)).ToArray();
+        return (items, total);
+    }
+
+    public async Task<(IReadOnlyList<ProductionEntry> Items, int Total)> GetInventoryEntriesForBoxAsync(
+        string processingBox, string? query, int? selectedUserId, IReadOnlyCollection<int> visibleUserIds,
+        bool allUsers, bool includeUnassigned, DateTimeOffset? fromUtc, DateTimeOffset? toUtc,
+        int page, int pageSize, CancellationToken cancellationToken)
+    {
+        var entries = FilterEntries(query, selectedUserId, visibleUserIds, allUsers, includeUnassigned, fromUtc, toUtc);
+        entries = string.Equals(processingBox, "Sin caja", StringComparison.OrdinalIgnoreCase)
+            ? entries.Where(entry => entry.ProcessingBox.Trim() == "")
+            : entries.Where(entry => entry.ProcessingBox.Trim() == processingBox.Trim());
+        var total = await entries.CountAsync(cancellationToken);
+        var items = await entries.Include(entry => entry.Evidence).OrderBy(entry => entry.Id)
+            .Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(cancellationToken);
+        return (items, total);
+    }
+
+    private IQueryable<ProductionEntry> FilterEntries(
+        string? query, int? selectedUserId, IReadOnlyCollection<int> visibleUserIds, bool allUsers,
+        bool includeUnassigned, DateTimeOffset? fromUtc, DateTimeOffset? toUtc)
+    {
         var entries = db.Entries.AsNoTracking().AsQueryable();
         if (allUsers)
         {
@@ -305,7 +344,50 @@ public sealed class EfProductionRepository(ProductionDbContext db) : IProduction
         }
         if (fromUtc is not null) entries = entries.Where(entry => entry.ReceptionDate != null && entry.ReceptionDate >= DateOnly.FromDateTime(fromUtc.Value.UtcDateTime));
         if (toUtc is not null) entries = entries.Where(entry => entry.ReceptionDate != null && entry.ReceptionDate < DateOnly.FromDateTime(toUtc.Value.UtcDateTime));
-        return await entries.Include(entry => entry.Evidence).OrderBy(entry => entry.Id).Take(take).ToListAsync(cancellationToken);
+        return entries;
+    }
+
+    public async Task<IReadOnlyList<ProductionInventoryAuditFile>> GetInventoryAuditFilesAsync(
+        int[] resultIds, CancellationToken cancellationToken)
+    {
+        if (resultIds.Length == 0 || db.CurrentEmpresaId <= 0) return [];
+        return await db.Database.SqlQuery<ProductionInventoryAuditFile>($"""
+            SELECT f.result_id AS ResultId, f.id AS FileId, f.filename AS FileName, f.pages AS Pages,
+                   status.[status] AS Status
+            FROM dbo.result_file f
+            OUTER APPLY (
+                SELECT TOP (1) s.[status]
+                FROM dbo.result_status s
+                WHERE s.empresa_id = f.empresa_id AND s.result_id = f.result_id
+                ORDER BY s.last_updated DESC, s.id DESC
+            ) status
+            WHERE f.empresa_id = {db.CurrentEmpresaId}
+              AND f.result_id IN (SELECT CONVERT(int, [value]) FROM OPENJSON({JsonSerializer.Serialize(resultIds)}))
+            """).ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<ProductionInventoryPageStatus>> GetInventoryPageStatusesAsync(
+        int resultId, int fileId, int pageCount, CancellationToken cancellationToken)
+    {
+        if (pageCount <= 0 || db.CurrentEmpresaId <= 0) return [];
+        var empresaId = db.CurrentEmpresaId;
+        var predictedPages = await db.AuditResultPredictions.AsNoTracking()
+            .Where(prediction => prediction.ResultId == resultId && prediction.ResultFileId == fileId)
+            .Select(prediction => prediction.Page).Distinct().ToListAsync(cancellationToken);
+        var processedPages = await db.Database.SqlQuery<int>($"""
+            SELECT DISTINCT TRY_CONVERT(int, JSON_VALUE(i.[data], '$.pagina')) AS [Value]
+            FROM dbo.result_item i
+            JOIN dbo.result_file f ON f.empresa_id = i.empresa_id AND f.result_id = {resultId} AND f.id = {fileId}
+            WHERE i.empresa_id = {empresaId}
+              AND (i.result_file_id = f.id OR (i.result_file_id IS NULL AND i.result_id = f.result_id
+                   AND i.task_id = f.task_id
+                   AND COALESCE(JSON_VALUE(i.[data], '$.nombre_archivo'), JSON_VALUE(i.[data], '$.filename')) = f.filename))
+              AND TRY_CONVERT(int, JSON_VALUE(i.[data], '$.pagina')) BETWEEN 1 AND {pageCount}
+            """).ToListAsync(cancellationToken);
+        var predicted = predictedPages.ToHashSet();
+        var processed = processedPages.ToHashSet();
+        return Enumerable.Range(1, pageCount).Select(page => new ProductionInventoryPageStatus(page,
+            predicted.Contains(page) ? "Con resultado" : processed.Contains(page) ? "Procesada sin resultado" : "Pendiente")).ToArray();
     }
 
     public async Task<IReadOnlyList<ProductionNote>> GetNotesAsync(
@@ -535,21 +617,22 @@ public sealed class EfProductionRepository(ProductionDbContext db) : IProduction
         if (selectedUserId is int userId) results = results.Where(result => result.UserId == userId);
         var collections = await results.CountAsync(cancellationToken);
         var files = await db.AuditResultFiles.AsNoTracking().CountAsync(file => results.Any(result => result.Id == file.ResultId), cancellationToken);
-        var filesProcessed = await db.AuditResultStatuses.AsNoTracking()
+        var items = await db.AuditResultFiles.AsNoTracking()
+            .Where(file => results.Any(result => result.Id == file.ResultId))
+            .SumAsync(file => (int?)file.Pages, cancellationToken) ?? 0;
+        var latestStatuses = await db.AuditResultStatuses.AsNoTracking()
             .Where(status => results.Any(result => result.Id == status.ResultId))
-            .SumAsync(status => (int?)status.TotalFilesProcessed, cancellationToken) ?? 0;
-        var items = await db.AuditResultItems.AsNoTracking()
-            .CountAsync(item => item.ResultId != null && results.Any(result => result.Id == item.ResultId), cancellationToken);
-        var itemsProcessed = await db.AuditResultStatuses.AsNoTracking()
-            .Where(status => results.Any(result => result.Id == status.ResultId))
-            .SumAsync(status => (int?)status.TotalItemsProcessed, cancellationToken) ?? 0;
+            .GroupBy(status => status.ResultId)
+            .Select(group => group.OrderByDescending(status => status.LastUpdated).ThenByDescending(status => status.Id).First())
+            .ToListAsync(cancellationToken);
+        var filesProcessed = latestStatuses.Sum(status => status.TotalFilesProcessed ?? 0);
+        var itemsProcessed = latestStatuses.Sum(status => status.TotalItemsProcessed);
         var predictedPages = await db.AuditResultPredictions.AsNoTracking()
             .CountAsync(prediction => results.Any(result => result.Id == prediction.ResultId), cancellationToken);
         var duplicates = await db.AuditResultDuplicates.AsNoTracking()
             .CountAsync(duplicate => db.AuditResultItems.Any(item => item.Id == duplicate.ResultItemId
                 && item.ResultId != null && results.Any(result => result.Id == item.ResultId)), cancellationToken);
-        var failedCollections = await db.AuditResultStatuses.AsNoTracking()
-            .CountAsync(status => status.Status == "FAILED" && results.Any(result => result.Id == status.ResultId), cancellationToken);
+        var failedCollections = latestStatuses.Count(status => status.Status == "FAILED");
 
         var recent = await results.OrderByDescending(result => result.CreatedAt).ThenByDescending(result => result.Id)
             .Select(result => new RecentAuditResult(
@@ -558,12 +641,15 @@ public sealed class EfProductionRepository(ProductionDbContext db) : IProduction
                 result.UserId,
                 db.Users.Where(user => user.Id == result.UserId).Select(user => user.Username).FirstOrDefault() ?? "Usuario no disponible",
                 result.CreatedAt,
-                db.AuditResultStatuses.Where(status => status.ResultId == result.Id).Select(status => status.Status).FirstOrDefault() ?? "SIN ESTADO",
+                db.AuditResultStatuses.Where(status => status.ResultId == result.Id).OrderByDescending(status => status.LastUpdated)
+                    .ThenByDescending(status => status.Id).Select(status => status.Status).FirstOrDefault() ?? "SIN ESTADO",
                 db.AuditResultFiles.Count(file => file.ResultId == result.Id),
                 db.AuditResultFiles.Where(file => file.ResultId == result.Id).Sum(file => (int?)file.Pages) ?? 0,
-                db.AuditResultStatuses.Where(status => status.ResultId == result.Id).Select(status => status.TotalFilesProcessed).FirstOrDefault() ?? 0,
-                db.AuditResultItems.Count(item => item.ResultId == result.Id),
-                db.AuditResultStatuses.Where(status => status.ResultId == result.Id).Select(status => status.TotalItemsProcessed).FirstOrDefault(),
+                db.AuditResultStatuses.Where(status => status.ResultId == result.Id).OrderByDescending(status => status.LastUpdated)
+                    .ThenByDescending(status => status.Id).Select(status => status.TotalFilesProcessed).FirstOrDefault() ?? 0,
+                db.AuditResultFiles.Where(file => file.ResultId == result.Id).Sum(file => (int?)file.Pages) ?? 0,
+                db.AuditResultStatuses.Where(status => status.ResultId == result.Id).OrderByDescending(status => status.LastUpdated)
+                    .ThenByDescending(status => status.Id).Select(status => status.TotalItemsProcessed).FirstOrDefault(),
                 db.AuditResultPredictions.Count(prediction => prediction.ResultId == result.Id),
                 db.AuditResultDuplicates.Count(duplicate => db.AuditResultItems.Any(item => item.Id == duplicate.ResultItemId && item.ResultId == result.Id))))
             .Take(10).ToListAsync(cancellationToken);

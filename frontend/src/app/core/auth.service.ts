@@ -28,7 +28,8 @@ export class AuthService implements OnDestroy {
   readonly isAdmin = computed(() => this.user()?.isAdmin === true || ['admin', 'encargado', 'manager'].includes(this.user()?.role.toLowerCase() ?? ''));
   readonly isSuperAdmin = computed(() => this.user()?.isSuperAdmin === true);
   readonly isGlobalAdmin = computed(() => this.isSuperAdmin() && this.empresa() === null);
-  readonly canImport = computed(() => this.isAdmin() || ['encargado', 'manager'].includes(this.user()?.role.toLowerCase() ?? ''));
+  readonly canImport = computed(() => !this.user()?.isSuperAdmin
+    && (this.isAdmin() || ['encargado', 'manager'].includes(this.user()?.role.toLowerCase() ?? '')));
   readonly expired = signal(false);
 
   constructor(private readonly http: HttpClient) {
@@ -64,7 +65,7 @@ export class AuthService implements OnDestroy {
     return this.selectCompany('global-admin', empresaId);
   }
 
-  saveGlobalAdmin(session: LoginResponse): void { this.save(session); }
+  saveLoginResponse(session: LoginResponse): void { this.save(session); }
 
   token(): string | null {
     const session = this.session();

@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
-import { Person, ProductionRecord, RecordLookup } from '../../core/models';
+import { Person, ProductionRecord, RecordLookup, ProductionInventoryBoxPage, ProductionInventoryFilePage, ProductionInventoryFileDetail } from '../../core/models';
 
 @Component({
   selector: 'app-record-search',
@@ -17,6 +17,10 @@ export class RecordSearchComponent implements OnInit {
   private readonly api = inject(ApiService);
   private readonly auth = inject(AuthService);
   readonly records = signal<ProductionRecord[]>([]);
+  readonly inventory = signal<ProductionInventoryBoxPage | null>(null);
+  readonly boxFiles = signal<Record<string, ProductionInventoryFilePage>>({});
+  readonly boxPages = signal<Record<string, number>>({});
+  readonly filePages = signal<Record<string, ProductionInventoryFileDetail>>({});
   readonly people = signal<Person[]>([]);
   readonly lookup = signal<RecordLookup | null>(null);
   readonly loading = signal(false);
@@ -32,6 +36,7 @@ export class RecordSearchComponent implements OnInit {
   lookupId = '';
   noteText = '';
   noteKind: 'Missing' | 'Observation' = 'Missing';
+  inventoryPage = 1;
 
   ngOnInit(): void {
     this.loadRecords();
@@ -46,16 +51,54 @@ export class RecordSearchComponent implements OnInit {
   loadRecords(): void {
     this.loading.set(true);
     this.error.set('');
-    this.api.searchRecords({
+    this.boxFiles.set({}); this.boxPages.set({}); this.filePages.set({});
+    this.api.productionInventory({
       query: this.query.trim() || undefined,
       userId: this.selectedUserId ? Number(this.selectedUserId) : undefined,
       from: this.from || undefined,
       to: this.to || undefined,
-      take: 200,
+      page: this.inventoryPage, pageSize: 25,
     }).subscribe({
-      next: rows => { this.records.set(rows); this.loading.set(false); },
+      next: result => { this.inventory.set(result); this.loading.set(false); },
       error: error => { this.loading.set(false); this.error.set(this.errorText(error, 'No fue posible buscar Produccion.')); },
     });
+  }
+
+  loadBox(box: string, page = this.boxPages()[box] ?? 1): void {
+    this.boxPages.update(pages => ({ ...pages, [box]: page }));
+    const key = `${box}::${page}`;
+    if (this.boxFiles()[key]) return;
+    this.api.productionInventoryFiles(box, { query: this.query.trim() || undefined,
+      userId: this.selectedUserId ? Number(this.selectedUserId) : undefined, from: this.from || undefined,
+      to: this.to || undefined, page, pageSize: 100 }).subscribe({
+      next: result => this.boxFiles.update(files => ({ ...files, [key]: result })),
+      error: error => this.error.set(this.errorText(error, 'No fue posible cargar los archivos de la caja.')),
+    });
+  }
+
+  boxPageKey(box: string): string { return `${box}::${this.boxPages()[box] ?? 1}`; }
+
+  loadFile(id: string): void {
+    if (this.filePages()[id]) return;
+    this.api.productionInventoryPages(id).subscribe({
+      next: result => this.filePages.update(pages => ({ ...pages, [id]: result })),
+      error: error => this.error.set(this.errorText(error, 'No fue posible cargar las páginas del archivo.')),
+    });
+  }
+
+  changeInventoryPage(page: number): void {
+    this.inventoryPage = page;
+    this.loadRecords();
+  }
+
+  totalPages(total: number, pageSize: number): number { return Math.max(1, Math.ceil(total / pageSize)); }
+
+  auditStatus(status: string | null): string {
+    if (!status) return 'Pendiente de auditoría';
+    const normalized = status.toUpperCase();
+    if (normalized === 'COMPLETED' || normalized === 'COMPLETADO') return 'Completada';
+    if (normalized === 'PROCESSING' || normalized === 'IN_PROGRESS' || normalized === 'EN PROCESO') return 'En proceso';
+    return status;
   }
 
   findById(): void {

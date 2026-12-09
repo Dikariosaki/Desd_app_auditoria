@@ -36,6 +36,16 @@ public sealed record ProductionSearch(
     DateOnly? To,
     int Take = 100);
 
+public sealed record ProductionInventoryBox(string ProcessingBox, int FileCount);
+public sealed record ProductionInventoryBoxPage(IReadOnlyList<ProductionInventoryBox> Items, int Page, int PageSize, int Total);
+public sealed record ProductionInventoryFile(string Id, string? FileName, int? TotalPages, string? AuditStatus,
+    int? AssignedUserId, string Status);
+public sealed record ProductionInventoryFilePage(IReadOnlyList<ProductionInventoryFile> Items, int Page, int PageSize, int Total);
+public sealed record ProductionInventoryPageStatus(int Page, string Status);
+public sealed record ProductionInventoryFileDetail(string Id, string? FileName, int? TotalPages, string? AuditStatus,
+    IReadOnlyList<ProductionInventoryPageStatus> Pages);
+public sealed record ProductionInventoryAuditFile(int ResultId, int FileId, string FileName, int Pages, string? Status);
+
 public sealed record ProductionAssignmentQuery(
     string? Query, string AssignmentState, int? AssignedUserId, int Page, int PageSize,
     long? IdFrom = null, long? IdTo = null, int? EligibleFor = null);

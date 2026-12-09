@@ -49,7 +49,7 @@ export class LoginComponent {
       next: result => {
         this.submitting.set(false);
         if ('accessToken' in result) {
-          if (result.empresa === null) this.auth.saveGlobalAdmin(result);
+          this.auth.saveLoginResponse(result);
           const requested = this.route.snapshot.queryParamMap.get('volver') ?? '';
           const target = result.empresa === null
             ? '/plataforma'

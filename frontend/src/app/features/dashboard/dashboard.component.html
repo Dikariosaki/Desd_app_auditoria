@@ -126,8 +126,8 @@
       <ng-container *ngIf="auditResults() as results">
         <div class="result-summary" aria-label="Indicadores de auditoría">
           <article><span>Archivos procesados</span><strong>{{ results.filesProcessed }} <small>/ {{ results.files }}</small></strong></article>
-          <article><span>Ítems procesados</span><strong>{{ results.itemsProcessed }} <small>/ {{ results.items }}</small></strong></article>
-          <article><span>Páginas con predicción</span><strong>{{ results.predictedPages }}</strong></article>
+          <article><span>Páginas procesadas por la auditoría</span><strong>{{ results.itemsProcessed }} <small>/ {{ results.items }}</small></strong><small class="metric-hint">Avance que reporta el proceso de la carga.</small></article>
+          <article><span>Páginas con predicción guardada</span><strong>{{ results.predictedPages }}</strong><small class="metric-hint">Tienen un resultado de modelo guardado.</small></article>
           <article><span>Duplicados</span><strong>{{ results.duplicateItems }}</strong></article>
           <article class="failed-metric"><span>Colecciones fallidas</span><strong>{{ results.failedCollections }}</strong></article>
         </div>
@@ -142,9 +142,8 @@
                 <th scope="col">Creada</th>
                 <th scope="col">Estado</th>
                 <th scope="col">Archivos</th>
-                <th scope="col">Páginas</th>
-                <th scope="col">Ítems</th>
-                <th scope="col">Predicciones</th>
+                <th scope="col">Páginas procesadas / total</th>
+                <th scope="col">Páginas con predicción</th>
                 <th scope="col">Duplicados</th>
               </tr>
             </thead>
@@ -156,17 +155,16 @@
                 <td class="date-cell">{{ formatDateTime(result.createdAt) }}</td>
                 <td><span class="result-status" [class.result-status--failed]="result.status === 'FAILED'">{{ result.status }}</span></td>
                 <td class="number-cell"><button class="text-action file-count-button" type="button" [attr.aria-expanded]="expandedResultId() === result.resultId" [attr.aria-label]="(expandedResultId() === result.resultId ? 'Ocultar archivos de ' : 'Ver archivos de ') + result.collectionId" (click)="toggleResultFiles(result.resultId)">{{ result.filesProcessed }} / {{ result.files }}</button></td>
-                <td class="number-cell">{{ result.pages }}</td>
                 <td class="number-cell">{{ result.itemsProcessed }} / {{ result.items }}</td>
                 <td class="number-cell">{{ result.predictedPages }}</td>
                 <td class="number-cell">{{ result.duplicates }}</td>
               </tr>
-              <tr *ngIf="expandedResultId() === result.resultId"><td colspan="9" class="drilldown-cell">
+              <tr *ngIf="expandedResultId() === result.resultId"><td colspan="8" class="drilldown-cell">
                 <p *ngIf="detailLoading()" role="status">Cargando detalle…</p>
                 <p *ngIf="detailError()" class="feedback error" role="alert">{{ detailError() }}</p>
                 <p *ngIf="!detailLoading() && !detailError() && resultFiles().length === 0" class="empty-cell">Esta colección no tiene archivos.</p>
                 <ul class="file-list" *ngIf="!detailLoading() && resultFiles().length">
-                  <li *ngFor="let file of resultFiles()"><div class="file-summary"><div><strong>{{ file.fileName }}</strong><span>{{ file.pages }} páginas · {{ file.predictions }} predicciones · {{ file.items }} ítems · {{ file.duplicates }} duplicados</span></div>
+                  <li *ngFor="let file of resultFiles()"><div class="file-summary"><div><strong>{{ file.fileName }}</strong><span>{{ file.pages }} páginas · {{ file.predictions }} predicciones · {{ file.items }} páginas procesadas · {{ file.duplicates }} duplicados</span></div>
                     <button class="text-action" type="button" [attr.aria-expanded]="expandedFileId() === file.id" (click)="toggleFilePages(result.resultId, file.id)">{{ expandedFileId() === file.id ? 'Ocultar páginas' : 'Ver páginas' }}</button></div>
                     <div class="page-list" *ngIf="expandedFileId() === file.id"><p *ngIf="detailLoading()" role="status">Cargando páginas…</p><p *ngIf="!detailLoading() && !detailError() && resultPages().length === 0">No hay predicciones asociadas a páginas para este archivo.</p>
                       <ul class="page-predictions" *ngIf="!detailLoading() && resultPages().length"><li *ngFor="let page of resultPages()"><strong class="page-number">Pág. {{ page.page }}</strong><div class="model-badges" [attr.aria-label]="'Resultados de modelos para página ' + page.page"><span class="model-badge" [class.model-detected]="page.rotation" [title]="page.rotationConfidence !== null ? 'Confianza: ' + page.rotationConfidence + '%' : 'Sin confianza disponible'">Rotación {{ page.rotation ? 'sí' : 'no' }}<ng-container *ngIf="page.rotationConfidence !== null"> · {{ page.rotationConfidence }}%</ng-container></span><span class="model-badge" [class.model-detected]="page.inclination" [title]="page.inclinationConfidence !== null ? 'Confianza: ' + page.inclinationConfidence + '%' : 'Sin confianza disponible'">Inclinación {{ page.inclination ? 'sí' : 'no' }}<ng-container *ngIf="page.inclinationConfidence !== null"> · {{ page.inclinationConfidence }}%</ng-container></span><span class="model-badge" [class.model-detected]="page.crop" [title]="page.cropConfidence !== null ? 'Confianza: ' + page.cropConfidence + '%' : 'Sin confianza disponible'">Corte {{ page.crop ? 'sí' : 'no' }}<ng-container *ngIf="page.cropConfidence !== null"> · {{ page.cropConfidence }}%</ng-container></span><span class="model-badge" [class.model-detected]="page.legibility" [title]="page.legibilityConfidence !== null ? 'Confianza: ' + page.legibilityConfidence + '%' : 'Sin confianza disponible'">Legibilidad {{ page.legibility ? 'alerta' : 'ok' }}<ng-container *ngIf="page.legibilityConfidence !== null"> · {{ page.legibilityConfidence }}%</ng-container></span><span class="model-badge" [class.model-detected]="page.blank" [title]="page.blankConfidence !== null ? 'Confianza: ' + page.blankConfidence + '%' : 'Sin confianza disponible'">En blanco {{ page.blank ? 'sí' : 'no' }}<ng-container *ngIf="page.blankConfidence !== null"> · {{ page.blankConfidence }}%</ng-container></span></div></li></ul></div>
@@ -175,7 +173,7 @@
               </td></tr>
               </ng-container>
               <tr *ngIf="results.recent.length === 0">
-                <td colspan="9" class="empty-cell">No hay colecciones para este responsable.</td>
+                <td colspan="8" class="empty-cell">No hay colecciones para este responsable.</td>
               </tr>
             </tbody>
           </table>

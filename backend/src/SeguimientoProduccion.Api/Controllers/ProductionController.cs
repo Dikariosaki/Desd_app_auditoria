@@ -18,6 +18,33 @@ public sealed class ProductionController(ProductionService production) : ApiCont
         return FromResult(result, rows => Ok(rows.Select(ProductionRecordResponse.From).ToArray()));
     }
 
+    [HttpGet("inventory")]
+    public async Task<IActionResult> Inventory([FromQuery] string? query, [FromQuery] int? userId,
+        [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 25, CancellationToken cancellationToken = default)
+    {
+        var result = await production.GetInventoryBoxesAsync(new ProductionSearch(query, userId, from, to, 500),
+            page, pageSize, CurrentActor, cancellationToken);
+        return FromResult(result, value => Ok(value));
+    }
+
+    [HttpGet("inventory/boxes/files")]
+    public async Task<IActionResult> InventoryFiles([FromQuery] string box, [FromQuery] string? query,
+        [FromQuery] int? userId, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to,
+        [FromQuery] int page = 1, [FromQuery] int pageSize = 50, CancellationToken cancellationToken = default)
+    {
+        var result = await production.GetInventoryFilesAsync(box, new ProductionSearch(query, userId, from, to, 500),
+            page, pageSize, CurrentActor, cancellationToken);
+        return FromResult(result, value => Ok(value));
+    }
+
+    [HttpGet("inventory/files/{id}/pages")]
+    public async Task<IActionResult> InventoryFilePages(string id, CancellationToken cancellationToken)
+    {
+        var result = await production.GetInventoryFilePagesAsync(id, CurrentActor, cancellationToken);
+        return FromResult(result, value => Ok(value));
+    }
+
     [HttpGet("{id}")]
     public async Task<IActionResult> GetById(string id, CancellationToken cancellationToken)
     {
