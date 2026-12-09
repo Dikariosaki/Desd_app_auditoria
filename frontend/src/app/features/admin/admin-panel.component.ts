@@ -81,8 +81,7 @@ export class AdminPanelComponent {
   }
   roleKey(role: string): string {
     const normalized = role.toLowerCase();
-    if (normalized === 'admin') return 'admin';
-    if (normalized === 'encargado' || normalized === 'manager') return 'manager';
+    if (normalized === 'admin' || normalized === 'encargado' || normalized === 'manager') return 'admin';
     return 'user';
   }
 
@@ -128,7 +127,7 @@ export class AdminPanelComponent {
 
   openUser(user: UserAccount, dialog: HTMLDialogElement): void {
     if (dialog.open || this.editBusy()) return;
-    this.editUser.set({ ...user });
+    this.editUser.set({ ...user, role: this.roleKey(user.role) === 'admin' ? 'admin' : 'user', isAdmin: this.roleKey(user.role) === 'admin' });
     this.editPassword = '';
     this.editError.set('');
     this.editMessage.set('');
@@ -159,8 +158,7 @@ export class AdminPanelComponent {
 
   roleLabel(role: string): string {
     const normalized = role.toLowerCase();
-    if (normalized === 'admin') return 'Coordinador de calidad';
-    if (normalized === 'encargado' || normalized === 'manager') return 'Encargado';
+    if (normalized === 'admin' || normalized === 'encargado' || normalized === 'manager') return 'Coordinador de calidad';
     return 'Usuario de calidad';
   }
 
@@ -230,7 +228,7 @@ export class AdminPanelComponent {
   }
 
   eligibleUsers(): UserAccount[] { return this.users().filter(user => user.isActive && !user.isAdmin); }
-  eligibleManagers(): UserAccount[] { return this.users().filter(user => user.isActive && ['encargado', 'manager'].includes(user.role.toLowerCase())); }
+  eligibleManagers(): UserAccount[] { return this.users().filter(user => user.isActive && this.roleKey(user.role) === 'admin'); }
   usernameFor(id: number): string { return this.users().find(user => user.id === id)?.username ?? `Cuenta ${id}`; }
   isLinked(id: number): boolean { return this.teamUserIds().includes(id); }
   selectedTeamUserId(): number { return Number(this.teamUserId); }

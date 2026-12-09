@@ -27,7 +27,7 @@
       <p class="loading-state" role="status" aria-live="polite" *ngIf="usersLoading()">Cargando cuentas…</p>
       <div *ngIf="!usersLoading() && users().length > 0" class="users-toolbar">
         <label class="search-field" for="user-filter"><span class="visually-hidden">Buscar usuario</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/></svg><input id="user-filter" type="search" [ngModel]="userQuery()" (ngModelChange)="userQuery.set($event); filterUsers()" placeholder="Buscar por nombre, rol o ID" autocomplete="off"></label>
-        <label class="compact-filter"><span>Rol</span><select aria-label="Filtrar por rol" [ngModel]="roleFilter()" (ngModelChange)="roleFilter.set($event); filterUsers()"><option value="all">Todos</option><option value="admin">Coordinadores de calidad</option><option value="manager">Encargados existentes</option><option value="user">Usuarios de calidad</option></select></label>
+        <label class="compact-filter"><span>Rol</span><select aria-label="Filtrar por rol" [ngModel]="roleFilter()" (ngModelChange)="roleFilter.set($event); filterUsers()"><option value="all">Todos</option><option value="admin">Coordinadores de calidad</option><option value="user">Usuarios de calidad</option></select></label>
         <label class="compact-filter"><span>Estado</span><select aria-label="Filtrar por estado" [ngModel]="statusFilter()" (ngModelChange)="statusFilter.set($event); filterUsers()"><option value="all">Todos</option><option value="active">Activos</option><option value="inactive">Inactivos</option></select></label>
         <span class="user-count" role="status">{{ filteredUsers().length }} resultados</span>
       </div>
@@ -67,11 +67,11 @@
     </details>
 
     <details class="admin-section bento-card">
-      <summary>Equipos de encargados</summary>
-      <div class="form-grid team-picker"><div><label for="team-manager">Encargado</label><select id="team-manager" name="manager" [(ngModel)]="managerId" [disabled]="teamLoading() || teamBusy()" (ngModelChange)="loadTeam()"><option value="">Selecciona un encargado</option><option *ngFor="let account of eligibleManagers()" [value]="account.id">{{ account.username }}</option></select></div></div>
-      <p class="empty-state" *ngIf="!managerId">Selecciona un encargado para consultar o modificar su equipo.</p>
+      <summary>Equipos de coordinadores</summary>
+      <div class="form-grid team-picker"><div><label for="team-manager">Coordinador de calidad</label><select id="team-manager" name="manager" [(ngModel)]="managerId" [disabled]="teamLoading() || teamBusy()" (ngModelChange)="loadTeam()"><option value="">Selecciona un coordinador</option><option *ngFor="let account of eligibleManagers()" [value]="account.id">{{ account.username }}</option></select></div></div>
+      <p class="empty-state" *ngIf="!managerId">Selecciona un coordinador para consultar o modificar su equipo.</p>
       <div *ngIf="managerId" class="team-list"><h4>Usuarios vinculados</h4><p class="loading-state" role="status" aria-live="polite" *ngIf="teamLoading()">Cargando equipo…</p>
-        <ul *ngIf="!teamLoading()"><li *ngFor="let id of teamUserIds()"><span>{{ usernameFor(id) }}</span><button type="button" class="small-button danger" [disabled]="teamBusy()" (click)="changeTeam(id, false)">{{ teamBusy() ? 'Actualizando…' : 'Retirar' }}</button></li><li *ngIf="teamUserIds().length === 0">Este encargado aún no tiene usuarios vinculados.</li></ul>
+        <ul *ngIf="!teamLoading()"><li *ngFor="let id of teamUserIds()"><span>{{ usernameFor(id) }}</span><button type="button" class="small-button danger" [disabled]="teamBusy()" (click)="changeTeam(id, false)">{{ teamBusy() ? 'Actualizando…' : 'Retirar' }}</button></li><li *ngIf="teamUserIds().length === 0">Este coordinador aún no tiene usuarios vinculados.</li></ul>
         <div class="add-team-user"><label for="team-user">Agregar usuario</label><select id="team-user" name="teamUser" [(ngModel)]="teamUserId"><option value="">Selecciona una cuenta</option><option *ngFor="let account of eligibleUsers()" [disabled]="isLinked(account.id)" [value]="account.id">{{ account.username }}</option></select>
         <button type="button" class="primary" [disabled]="!teamUserId || isLinked(selectedTeamUserId()) || teamBusy()" (click)="changeTeam(selectedTeamUserId(), true)">{{ teamBusy() ? 'Actualizando…' : 'Agregar al equipo' }}</button></div>
       </div>
@@ -115,7 +115,6 @@
             <div class="account-name-field"><label for="edit-username">Nombre de usuario</label><input id="edit-username" name="username" type="text" [(ngModel)]="draft.username" required maxlength="250" autocomplete="username"></div>
             <fieldset class="role-options"><legend>Rol del usuario</legend>
               <label class="role-option"><input #editRole type="radio" name="role" value="user" [(ngModel)]="draft.role"><span class="role-option-copy"><strong>Usuario de calidad</strong><small>Consulta y trabaja en sus tareas asignadas.</small></span><span class="role-radio-mark" aria-hidden="true"></span></label>
-              <label class="role-option"><input type="radio" name="role" value="encargado" [(ngModel)]="draft.role"><span class="role-option-copy"><strong>Encargado</strong><small>Coordina el equipo y sus asignaciones.</small></span><span class="role-radio-mark" aria-hidden="true"></span></label>
               <label class="role-option"><input type="radio" name="role" value="admin" [(ngModel)]="draft.role"><span class="role-option-copy"><strong>Coordinador de calidad</strong><small>Gestiona usuarios y configuración de la empresa.</small></span><span class="role-radio-mark" aria-hidden="true"></span></label>
             </fieldset>
             <label class="account-status-control"><input name="active" type="checkbox" [(ngModel)]="draft.isActive"><span class="status-toggle-copy"><strong>Cuenta activa</strong><small>{{ draft.isActive ? 'Puede iniciar sesión y usar el sistema.' : 'No podrá iniciar sesión mientras esté desactivada.' }}</small></span><span class="status-toggle" aria-hidden="true"></span></label>

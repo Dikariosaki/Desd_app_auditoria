@@ -6,7 +6,7 @@ namespace SeguimientoProduccion.Api.Contracts;
 public sealed record LoginRequest([Required, StringLength(250)] string Username, [Required] string Password);
 public sealed record TenantSelectionRequest([Required] string SelectionToken, [Required, Range(0, int.MaxValue)] int? EmpresaId);
 public sealed record TenantSelectionResponse(string SelectionToken, DateTimeOffset ExpiresAt, SafeUser User, IReadOnlyList<TenantOption> Empresas);
-public sealed record TenantOption(int Id, string Codigo, string Nombre, string Role);
+public sealed record TenantOption(int Id, string Codigo, string Nombre, string Role, string? NombreProducto = null);
 public sealed record LoginResponse(string AccessToken, DateTimeOffset ExpiresAt, SafeUser User, TenantOption? Empresa);
 public sealed record SafeUser(int Id, string Username, string Role, bool IsAdmin, bool IsActive, bool IsSuperAdmin = false);
 public sealed record AdminUserResponse(int Id, string Username, string Role, bool IsAdmin, bool IsActive, bool IsSuperAdmin, DateTime CreatedAt, DateTime UpdatedAt);
@@ -19,7 +19,11 @@ public sealed record EmpresaSaveRequest(
 public sealed record EmpresaResponse(int Id, string Codigo, string Nombre, string? NombreProducto,
     string? Descripcion, int NivelConfianza, bool IsActive);
 public sealed record BootstrapAdminRequest([Required, StringLength(250)] string Username, [Required, MinLength(12)] string Password);
-public sealed record UserCreateRequest([Required, StringLength(250)] string Username, [Required, MinLength(12)] string Password, [Required] string Role, int? EmpresaId = null);
+public sealed record UserCreateRequest(
+    [Required(ErrorMessage = "El usuario es obligatorio."), StringLength(250, ErrorMessage = "El usuario admite hasta 250 caracteres.")] string Username,
+    [Required(ErrorMessage = "La contraseña es obligatoria."), MinLength(12, ErrorMessage = "La contraseña debe tener al menos 12 caracteres.")] string Password,
+    [Required(ErrorMessage = "Selecciona el rol en la empresa.")] string Role,
+    int? EmpresaId = null);
 public sealed record UserUpdateRequest([Required, StringLength(250)] string Username, [Required] string Role, bool IsActive, string? Password, int? EmpresaId = null);
 public sealed record AddNoteRequest([Required] string Kind, string? Text);
 public sealed record LeaderMappingRequest([Required, StringLength(250)] string Leader, [Range(1, int.MaxValue)] int UserId);

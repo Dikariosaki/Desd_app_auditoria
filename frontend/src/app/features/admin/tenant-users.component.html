@@ -1,10 +1,8 @@
 <section class="tenant-users-page" aria-labelledby="tenant-users-title">
-  <a class="back-link" routerLink="/plataforma">← Volver a empresas</a>
+  <a *ngIf="empresaId !== null" class="back-link" routerLink="/plataforma/usuarios">← Ver todos los usuarios</a>
   <header class="page-heading">
     <div>
-      <p class="eyebrow">Administración del tenant</p>
-      <h2 id="tenant-users-title">{{ company()?.nombre ?? 'Usuarios' }}</h2>
-      <p class="muted">Crea y administra las cuentas de esta empresa.</p>
+      <h2 id="tenant-users-title">{{ company()?.nombre ?? 'Directorio de usuarios' }}</h2>
     </div>
     <span *ngIf="company() as selectedCompany" class="status-chip" [class.inactive]="!selectedCompany.isActive">
       {{ selectedCompany.isActive ? 'Empresa activa' : 'Empresa inactiva' }}
@@ -19,37 +17,97 @@
       <p class="eyebrow">Nueva cuenta</p>
       <h3 id="create-user-title">Crear usuario</h3>
     </div>
-    <form (ngSubmit)="create()">
+    <form #createForm="ngForm" (ngSubmit)="create()">
+      <div class="field" *ngIf="empresaId === null">
+        <label for="new-user-project">Proyecto</label>
+        <select id="new-user-project" name="project" [(ngModel)]="createEmpresaId" required>
+          <option [ngValue]="null" disabled>Selecciona un proyecto</option>
+          <option *ngFor="let project of activeCompanies()" [ngValue]="project.id">{{ projectLabel(project) }}</option>
+        </select>
+      </div>
       <div class="field"><label for="new-tenant-username">Usuario</label><input id="new-tenant-username" name="username" [(ngModel)]="username" required maxlength="250" autocomplete="username"></div>
-      <div class="field"><label for="new-tenant-password">Contraseña inicial</label><input id="new-tenant-password" name="password" type="password" [(ngModel)]="password" required minlength="12" autocomplete="new-password"></div>
+      <div class="field">
+        <label for="new-tenant-password">Contraseña inicial <span class="hint" id="new-password-length">(mín. 12 caracteres)</span></label>
+        <input id="new-tenant-password" name="password" type="password" [(ngModel)]="password"
+          required minlength="12" autocomplete="new-password" aria-describedby="new-password-length"
+          [attr.aria-invalid]="password.length > 0 && password.length < 12 ? 'true' : null">
+      </div>
       <div class="field"><label for="new-tenant-role">Rol en la empresa</label><select id="new-tenant-role" name="role" [(ngModel)]="role"><option value="admin">Coordinador de calidad</option><option value="user">Usuario de calidad</option></select></div>
-      <button class="primary" type="submit" [disabled]="saving() || !company()?.isActive">{{ saving() ? 'Creando…' : 'Crear usuario' }}</button>
+      <button class="primary" type="submit" [disabled]="saving() || loading() || createForm.invalid || !username.trim() || (empresaId !== null && !company()?.isActive)">
+        {{ saving() ? 'Creando…' : 'Crear usuario' }}
+      </button>
     </form>
-    <p class="hint" *ngIf="!company()?.isActive">Activa la empresa para agregar nuevos usuarios.</p>
+    <p class="hint" *ngIf="companiesLoaded() && (empresaId === null ? !activeCompanies().length : !company()?.isActive)">Activa un proyecto para agregar usuarios.</p>
   </section>
 
   <p class="loading-state" role="status" *ngIf="loading()">Cargando usuarios…</p>
-  <section class="users-section" *ngIf="!loading()" aria-label="Usuarios de la empresa">
-    <div class="section-heading"><div><h3>Usuarios registrados</h3><p class="muted">{{ users().length }} cuentas</p></div><button class="secondary" type="button" (click)="load()" [disabled]="loading()">Actualizar</button></div>
-    <div class="user-grid" *ngIf="users().length">
-      <article class="user-card bento-card" *ngFor="let user of users()">
-        <ng-container *ngIf="editingUserId() !== user.id; else editUserForm">
-          <div class="user-card-top"><span class="user-avatar" aria-hidden="true">{{ user.username.slice(0, 1).toUpperCase() }}</span><span class="status-chip" [class.inactive]="!user.isActive">{{ user.isActive ? 'Activa' : 'Inactiva' }}</span></div>
-          <div><h4>{{ user.username }}</h4><p class="muted">{{ roleLabel(user.role) }}</p></div>
-          <button class="secondary" type="button" (click)="edit(user)">Administrar usuario</button>
-        </ng-container>
-        <ng-template #editUserForm>
-          <form class="edit-user-form" (ngSubmit)="save(user)">
-            <h4>Editar {{ user.username }}</h4>
-            <div class="field"><label [for]="'edit-username-' + user.id">Usuario</label><input [id]="'edit-username-' + user.id" [name]="'editUsername-' + user.id" [(ngModel)]="editUsername" required maxlength="250" autocomplete="username"></div>
-            <div class="field"><label [for]="'edit-password-' + user.id">Nueva contraseña</label><input [id]="'edit-password-' + user.id" [name]="'editPassword-' + user.id" type="password" [(ngModel)]="editPassword" minlength="12" autocomplete="new-password"><span class="hint">Déjala vacía para conservar la actual.</span></div>
-            <div class="field"><label [for]="'edit-role-' + user.id">Rol en la empresa</label><select [id]="'edit-role-' + user.id" [name]="'editRole-' + user.id" [(ngModel)]="editRole"><option value="admin">Coordinador de calidad</option><option value="user">Usuario de calidad</option><option *ngIf="editRole === 'encargado'" value="encargado">Encargado (rol existente)</option></select></div>
-            <label class="active-toggle"><input type="checkbox" [name]="'editActive-' + user.id" [(ngModel)]="editIsActive"> Cuenta activa</label>
-            <div class="user-actions"><button class="primary" type="submit" [disabled]="savingUserId() === user.id">Guardar</button><button class="secondary" type="button" (click)="editingUserId.set(null)">Cancelar</button></div>
-          </form>
-        </ng-template>
-      </article>
+  <section class="users-section bento-card" *ngIf="!loading()" aria-labelledby="registered-users-title">
+    <div class="section-heading">
+      <h3 id="registered-users-title">Usuarios registrados</h3>
+      <button class="secondary" type="button" (click)="load()" [disabled]="saving() || updating()">Actualizar</button>
     </div>
-    <p class="empty-state" *ngIf="!users().length">Esta empresa todavía no tiene usuarios asignados.</p>
+    <div class="directory-filters">
+      <label class="field">Buscar por usuario<input type="search" [ngModel]="query()" (ngModelChange)="query.set($event); page.set(1)"></label>
+      <label class="field" *ngIf="empresaId === null">
+        Filtrar por proyecto
+        <select [ngModel]="projectFilter()" (ngModelChange)="projectFilter.set($event); page.set(1)">
+          <option [ngValue]="null">Todos los proyectos</option>
+          <option *ngFor="let project of companies()" [ngValue]="project.id">{{ projectLabel(project) }}</option>
+        </select>
+      </label>
+      <label class="field">
+        Filtrar por rol
+        <select [ngModel]="roleFilter()" (ngModelChange)="roleFilter.set($event); page.set(1)">
+          <option value="">Todos los roles</option>
+          <option *ngFor="let role of roles" [value]="role[0]">{{ role[1] }}</option>
+        </select>
+      </label>
+    </div>
+    <div class="directory-scroll" *ngIf="visibleUsers().length">
+      <table aria-labelledby="registered-users-title">
+        <thead><tr><th scope="col">Usuario</th><th scope="col">Proyecto</th><th scope="col">Rol</th><th scope="col">Estado</th><th scope="col">Acciones</th></tr></thead>
+        <tbody>
+          <ng-container *ngFor="let user of visibleUsers()">
+            <tr>
+              <th scope="row">{{ user.username }}</th>
+              <td>
+                <ng-container *ngIf="user.empresaId !== null && companiesById().get(user.empresaId) as project; else noProject">
+                  {{ projectLabel(project) }}<span class="hint" *ngIf="!project.isActive"> · Inactivo</span>
+                </ng-container>
+                <ng-template #noProject>Sin proyecto</ng-template>
+              </td>
+              <td>{{ roleLabel(user) }}</td>
+              <td><span class="status-chip" [class.inactive]="!user.isActive">{{ user.isActive ? 'Activa' : 'Inactiva' }}</span></td>
+              <td><button *ngIf="user.empresaId !== null && !user.isSuperAdmin" class="secondary" type="button"
+                (click)="edit(user)" [disabled]="updating()" [attr.aria-label]="'Editar ' + user.username">Editar</button></td>
+            </tr>
+            <tr *ngIf="editingUser() === user">
+              <td colspan="5">
+                <form class="edit-user-form" #editForm="ngForm" (ngSubmit)="save(user)">
+                  <h4>Editar {{ user.username }}</h4>
+                  <div class="field"><label for="edit-username">Usuario</label><input id="edit-username" name="editUsername" [(ngModel)]="editUsername" required maxlength="250" autocomplete="username"></div>
+                  <div class="field"><label for="edit-password">Nueva contraseña</label><input id="edit-password" name="editPassword" type="password" [(ngModel)]="editPassword" minlength="12" autocomplete="new-password" aria-describedby="edit-password-hint"><span id="edit-password-hint" class="hint">Mín. 12 caracteres. Déjala vacía para conservar la actual.</span></div>
+                  <div class="field"><label for="edit-role">Rol en la empresa</label><select id="edit-role" name="editRole" [(ngModel)]="editRole"><option value="admin">Coordinador de calidad</option><option value="user">Usuario de calidad</option></select></div>
+                  <label class="active-toggle"><input type="checkbox" name="editActive" [(ngModel)]="editIsActive"> Cuenta activa</label>
+                  <div class="user-actions">
+                    <button class="primary" type="submit" [disabled]="updating() || editForm.invalid || !editUsername.trim()">Guardar</button>
+                    <button class="secondary" type="button" (click)="editingUser.set(null)" [disabled]="updating()">Cancelar</button>
+                  </div>
+                </form>
+              </td>
+            </tr>
+          </ng-container>
+        </tbody>
+      </table>
+    </div>
+    <footer *ngIf="visibleUsers().length" class="directory-pagination" aria-label="Paginación de usuarios">
+      <span role="status">Mostrando {{ pageStart() + 1 }}–{{ pageStart() + visibleUsers().length }} de {{ filteredUsers().length }}</span>
+      <div class="page-controls" *ngIf="pageCount() > 1">
+        <button class="secondary" type="button" [disabled]="currentPage() === 1" (click)="page.set(currentPage() - 1)">Anterior</button>
+        <span>Página {{ currentPage() }} de {{ pageCount() }}</span>
+        <button class="secondary" type="button" [disabled]="currentPage() >= pageCount()" (click)="page.set(currentPage() + 1)">Siguiente</button>
+      </div>
+    </footer>
+    <p class="empty-state" *ngIf="usersLoaded() && !visibleUsers().length">No hay usuarios para mostrar.</p>
   </section>
 </section>

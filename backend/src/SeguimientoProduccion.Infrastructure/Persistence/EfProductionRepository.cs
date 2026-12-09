@@ -7,6 +7,16 @@ namespace SeguimientoProduccion.Infrastructure.Persistence;
 
 public sealed class EfProductionRepository(ProductionDbContext db) : IProductionRepository
 {
+    private static string NormalizeRole(string role) => role.Trim().ToLowerInvariant() switch
+    {
+        "encargado" or "manager" => "admin",
+        "admin" => "admin",
+        "operator" or "user" => "user",
+        _ => role
+    };
+
+    private static bool IsAdministratorRole(string role) => NormalizeRole(role) == "admin";
+
     public Task<AppUser?> FindUserByUsernameAsync(string username, CancellationToken cancellationToken) =>
         db.Users.SingleOrDefaultAsync(user => user.Username == username, cancellationToken);
 
@@ -31,7 +41,7 @@ public sealed class EfProductionRepository(ProductionDbContext db) : IProduction
         var roles = isSuperAdmin ? new Dictionary<int, string>() : await db.EmpresaUsuarios.AsNoTracking()
             .Where(membership => membership.UserId == userId && membership.IsActive)
             .ToDictionaryAsync(membership => membership.EmpresaId, membership => membership.Role, cancellationToken);
-        return companies.Select(company => new EmpresaAccess(company, isSuperAdmin ? "admin" : roles[company.Id])).ToArray();
+        return companies.Select(company => new EmpresaAccess(company, isSuperAdmin ? "admin" : NormalizeRole(roles[company.Id]))).ToArray();
     }
 
     public async Task<EmpresaAccess?> GetEmpresaAccessAsync(int userId, int empresaId, bool isSuperAdmin, CancellationToken cancellationToken)
@@ -41,7 +51,7 @@ public sealed class EfProductionRepository(ProductionDbContext db) : IProduction
         if (isSuperAdmin) return new EmpresaAccess(company, "admin");
         var membership = await db.EmpresaUsuarios.AsNoTracking().SingleOrDefaultAsync(item =>
             item.EmpresaId == empresaId && item.UserId == userId && item.IsActive, cancellationToken);
-        return membership is null ? null : new EmpresaAccess(company, membership.Role);
+        return membership is null ? null : new EmpresaAccess(company, NormalizeRole(membership.Role));
     }
 
     public async Task<IReadOnlyList<Empresa>> GetEmpresasAsync(CancellationToken cancellationToken) =>
@@ -94,7 +104,7 @@ public sealed class EfProductionRepository(ProductionDbContext db) : IProduction
         return users.Select(item =>
         {
             var copy = new AppUser { Id = item.User.Id, Username = item.User.Username, PasswordHash = item.User.PasswordHash,
-                Role = item.Role, IsAdmin = item.Role == "admin", IsActive = item.User.IsActive && item.IsActive,
+                Role = NormalizeRole(item.Role), IsAdmin = IsAdministratorRole(item.Role), IsActive = item.User.IsActive && item.IsActive,
                 IsSuperAdmin = item.User.IsSuperAdmin, CreatedAt = item.User.CreatedAt, UpdatedAt = item.User.UpdatedAt };
             return copy;
         }).ToArray();
@@ -112,12 +122,36 @@ public sealed class EfProductionRepository(ProductionDbContext db) : IProduction
             Id = item.User.Id,
             Username = item.User.Username,
             PasswordHash = item.User.PasswordHash,
-            Role = item.Role,
-            IsAdmin = item.Role == "admin",
+            Role = NormalizeRole(item.Role),
+            IsAdmin = IsAdministratorRole(item.Role),
             IsActive = item.User.IsActive && item.IsActive,
             IsSuperAdmin = item.User.IsSuperAdmin,
             CreatedAt = item.User.CreatedAt,
             UpdatedAt = item.User.UpdatedAt
+        }).ToArray();
+    }
+
+    public async Task<IReadOnlyList<ProjectUserRow>> GetProjectUsersAsync(CancellationToken cancellationToken)
+    {
+        // The legacy user and project membership role columns can have different SQL collations.
+        var rows = await (from user in db.Users.IgnoreQueryFilters().AsNoTracking()
+                          join membership in db.EmpresaUsuarios.IgnoreQueryFilters().AsNoTracking()
+                              on user.Id equals membership.UserId into memberships
+                          from membership in memberships.DefaultIfEmpty()
+                          orderby user.Username, membership.EmpresaId
+                          select new
+                          {
+                              user.Id, user.Username, user.Role, user.IsActive, user.IsSuperAdmin,
+                              EmpresaId = (int?)membership.EmpresaId,
+                              MembershipRole = (string?)membership.Role,
+                              MembershipActive = (bool?)membership.IsActive
+                          }).ToListAsync(cancellationToken);
+        return rows.Select(row =>
+        {
+            var role = row.MembershipRole ?? row.Role;
+            var normalizedRole = NormalizeRole(role);
+            return new ProjectUserRow(row.Id, row.Username, normalizedRole, IsAdministratorRole(role) || row.IsSuperAdmin,
+                row.IsActive && (row.MembershipActive ?? true), row.IsSuperAdmin, row.EmpresaId);
         }).ToArray();
     }
 

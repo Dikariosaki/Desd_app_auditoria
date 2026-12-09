@@ -12,5 +12,6 @@ public sealed class AppUser
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 
-    public bool HasAdministratorAccess => IsAdmin || Role.Equals("admin", StringComparison.OrdinalIgnoreCase);
+    public bool HasAdministratorAccess => IsAdmin || Role.Equals("admin", StringComparison.OrdinalIgnoreCase)
+        || Role.Equals("encargado", StringComparison.OrdinalIgnoreCase) || Role.Equals("manager", StringComparison.OrdinalIgnoreCase);
 }

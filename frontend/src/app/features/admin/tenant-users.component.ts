@@ -1,10 +1,18 @@
 import { CommonModule } from '@angular/common';
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
+import { catchError, forkJoin, map, of } from 'rxjs';
 import { ApiService } from '../../core/api.service';
-import { Company, UserAccount } from '../../core/models';
+import { Company, ProjectUser } from '../../core/models';
+
+const roleLabels = {
+  global: 'Administrador global',
+  admin: 'Coordinador de calidad',
+  encargado: 'Coordinador de calidad',
+  user: 'Usuario de calidad',
+};
 
 @Component({
   selector: 'app-tenant-users',
@@ -16,25 +24,49 @@ import { Company, UserAccount } from '../../core/models';
 export class TenantUsersComponent {
   private readonly api = inject(ApiService);
   private readonly route = inject(ActivatedRoute);
-  readonly empresaId = Number(this.route.snapshot.paramMap.get('empresaId'));
-  readonly company = signal<Company | null>(null);
-  readonly users = signal<UserAccount[]>([]);
+  private readonly routeEmpresaId = this.route.snapshot.paramMap.get('empresaId');
+  readonly empresaId = this.routeEmpresaId === null ? null : Number(this.routeEmpresaId);
+  readonly companies = signal<Company[]>([]);
+  readonly company = computed(() => this.companies().find(company => company.id === this.empresaId));
+  readonly activeCompanies = computed(() => this.companies().filter(company => company.isActive));
+  readonly users = signal<ProjectUser[]>([]);
+  readonly projectFilter = signal<number | null>(null);
+  readonly query = signal('');
+  readonly roles = Object.entries(roleLabels);
+  readonly roleFilter = signal('');
+  readonly pageSize = 20;
+  readonly page = signal(1);
+  readonly filteredUsers = computed(() => {
+    const project = this.projectFilter();
+    const query = this.query().trim().toLocaleLowerCase('es');
+    const role = this.roleFilter();
+    return this.users().filter(user => (project === null || user.empresaId === project)
+      && (!query || user.username.toLocaleLowerCase('es').includes(query))
+      && (!role || this.roleKey(user) === role));
+  });
+  readonly pageCount = computed(() => Math.max(1, Math.ceil(this.filteredUsers().length / this.pageSize)));
+  readonly currentPage = computed(() => Math.min(this.page(), this.pageCount()));
+  readonly pageStart = computed(() => (this.currentPage() - 1) * this.pageSize);
+  readonly visibleUsers = computed(() => this.filteredUsers().slice(this.pageStart(), this.pageStart() + this.pageSize));
   readonly loading = signal(true);
+  readonly usersLoaded = signal(false);
+  readonly companiesLoaded = signal(false);
   readonly saving = signal(false);
-  readonly savingUserId = signal<number | null>(null);
-  readonly editingUserId = signal<number | null>(null);
+  readonly editingUser = signal<ProjectUser | null>(null);
+  readonly updating = signal(false);
   readonly error = signal('');
   readonly message = signal('');
   username = '';
   password = '';
   role = 'user';
+  createEmpresaId = this.empresaId;
   editUsername = '';
   editPassword = '';
   editRole = 'user';
   editIsActive = true;
 
   constructor() {
-    if (!Number.isInteger(this.empresaId) || this.empresaId <= 0) {
+    if (this.empresaId !== null && (!Number.isInteger(this.empresaId) || this.empresaId <= 0)) {
       this.loading.set(false);
       this.error.set('La empresa seleccionada no es válida.');
       return;
@@ -45,31 +77,41 @@ export class TenantUsersComponent {
   load(): void {
     this.loading.set(true);
     this.error.set('');
-    this.api.companies().subscribe({
-      next: companies => {
-        this.company.set(companies.find(company => company.id === this.empresaId) ?? null);
-        if (!this.company()) {
-          this.loading.set(false);
-          this.error.set('No se encontró la empresa.');
-          return;
+    const empresaId = this.empresaId;
+    const users = empresaId === null ? this.api.projectUsers() : this.api.tenantUsers(empresaId)
+      .pipe(map(rows => rows.map(user => ({ ...user, empresaId }))));
+    forkJoin({
+      companies: this.api.companies(),
+      users: users.pipe(catchError((error: HttpErrorResponse) => {
+        this.fail(error, 'No fue posible cargar el directorio de usuarios. Puedes volver a intentarlo con Actualizar.');
+        return of(null);
+      })),
+    }).subscribe({
+      next: result => {
+        this.companies.set(result.companies);
+        this.companiesLoaded.set(true);
+        if (result.users !== null) {
+          this.users.set(result.users);
+          this.usersLoaded.set(true);
         }
-        this.api.tenantUsers(this.empresaId).subscribe({
-          next: users => { this.users.set(users); this.loading.set(false); },
-          error: error => { this.loading.set(false); this.fail(error); },
-        });
+        this.loading.set(false);
+        if (empresaId !== null && !this.company()) this.error.set('No se encontró la empresa.');
       },
       error: error => { this.loading.set(false); this.fail(error); },
     });
   }
 
   create(): void {
-    if (this.saving()) return;
+    const username = this.username.trim();
+    const empresaId = this.createEmpresaId;
+    if (this.saving() || this.loading() || empresaId === null || !this.activeCompanies().some(company => company.id === empresaId)
+      || !username || this.password.length < 12) return;
     this.saving.set(true);
     this.error.set('');
     this.message.set('');
-    this.api.createTenantUser({ username: this.username.trim(), password: this.password, role: this.role, empresaId: this.empresaId }).subscribe({
+    this.api.createTenantUser({ username, password: this.password, role: this.role, empresaId }).subscribe({
       next: user => {
-        this.users.update(rows => [...rows, user].sort((a, b) => a.username.localeCompare(b.username, 'es')));
+        this.users.update(rows => [...rows, { ...user, empresaId }].sort((a, b) => a.username.localeCompare(b.username, 'es')));
         this.username = '';
         this.password = '';
         this.role = 'user';
@@ -80,42 +122,58 @@ export class TenantUsersComponent {
     });
   }
 
-  edit(user: UserAccount): void {
-    this.editingUserId.set(user.id);
+  edit(user: ProjectUser): void {
+    this.editingUser.set(user);
     this.editUsername = user.username;
-    this.editRole = user.role.toLowerCase() === 'admin' ? 'admin' : ['encargado', 'manager'].includes(user.role.toLowerCase()) ? 'encargado' : 'user';
+    this.editRole = ['admin', 'encargado', 'manager'].includes(user.role.toLowerCase()) ? 'admin' : 'user';
     this.editIsActive = user.isActive;
     this.editPassword = '';
     this.error.set('');
+    this.message.set('');
   }
 
-  save(user: UserAccount): void {
-    if (this.savingUserId()) return;
-    this.savingUserId.set(user.id);
+  save(user: ProjectUser): void {
+    if (this.updating() || user.empresaId === null || user.isSuperAdmin) return;
+    this.updating.set(true);
     this.error.set('');
     this.api.updateTenantUser(user.id, {
       username: this.editUsername.trim(),
       role: this.editRole,
       isActive: this.editIsActive,
       password: this.editPassword || undefined,
-      empresaId: this.empresaId,
+      empresaId: user.empresaId,
     }).subscribe({
-      next: saved => {
-        this.users.update(rows => rows.map(row => row.id === saved.id ? saved : row));
-        this.editingUserId.set(null);
+      next: () => {
+        this.editingUser.set(null);
         this.editPassword = '';
         this.message.set('Usuario actualizado.');
-        this.savingUserId.set(null);
+        this.updating.set(false);
+        this.load();
       },
-      error: error => { this.savingUserId.set(null); this.fail(error); },
+      error: error => { this.updating.set(false); this.fail(error); },
     });
   }
 
-  roleLabel(role: string): string {
-    return role.toLowerCase() === 'admin' ? 'Coordinador de calidad' : 'Usuario de calidad';
+  roleLabel(user: ProjectUser): string {
+    return roleLabels[this.roleKey(user)];
   }
 
-  private fail(error: HttpErrorResponse): void {
-    this.error.set(error.error?.error ?? 'No fue posible guardar o cargar los usuarios.');
+  private roleKey(user: ProjectUser): keyof typeof roleLabels {
+    if (user.isSuperAdmin) return 'global';
+    const role = user.role.toLowerCase();
+    if (role === 'admin') return 'admin';
+    return ['encargado', 'manager'].includes(role) ? 'admin' : 'user';
+  }
+
+  readonly companiesById = computed(() => new Map(this.companies().map(company => [company.id, company])));
+
+  projectLabel(company: Company): string {
+    return company.nombreProducto ? `${company.nombreProducto} · ${company.nombre}` : company.nombre;
+  }
+
+  private fail(error: HttpErrorResponse, fallback = 'No fue posible guardar o cargar los usuarios.'): void {
+    const response = error.error as { error?: string; errors?: Record<string, string[]> } | null;
+    const validation = Object.values(response?.errors ?? {}).flat().join(' ');
+    this.error.set(response?.error || validation || fallback);
   }
 }

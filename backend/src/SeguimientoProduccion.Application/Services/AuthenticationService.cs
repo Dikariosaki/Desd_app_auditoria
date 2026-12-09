@@ -1,4 +1,5 @@
 using SeguimientoProduccion.Application.Abstractions;
+using SeguimientoProduccion.Application.Contracts;
 using SeguimientoProduccion.Domain;
 
 namespace SeguimientoProduccion.Application.Services;
@@ -32,6 +33,9 @@ public sealed class AuthenticationService(IProductionRepository repository, IPas
 
     public Task<IReadOnlyList<AppUser>> GetUsersForEmpresaAsync(int empresaId, CancellationToken cancellationToken) =>
         repository.GetUsersForEmpresaAsync(empresaId, cancellationToken);
+
+    public Task<IReadOnlyList<ProjectUserRow>> GetProjectUsersAsync(CancellationToken cancellationToken) =>
+        repository.GetProjectUsersAsync(cancellationToken);
 
     public Task<bool> HasAnyUsersAsync(CancellationToken cancellationToken) => repository.HasAnyUsersAsync(cancellationToken);
 

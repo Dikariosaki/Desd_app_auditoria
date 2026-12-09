@@ -344,8 +344,8 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
         var tenantUsers = await repository.GetUsersAsync(cancellationToken);
         var manager = tenantUsers.SingleOrDefault(user => user.Id == managerId);
         var user = tenantUsers.SingleOrDefault(user => user.Id == userId);
-        if (manager is not { IsActive: true } || !(manager.Role.Equals("encargado", StringComparison.OrdinalIgnoreCase) || manager.Role.Equals("manager", StringComparison.OrdinalIgnoreCase)))
-            return ServiceResult<bool>.Fail("La cuenta indicada como encargado no existe o no tiene ese rol.", 404);
+        if (manager is not { IsActive: true } || !manager.HasAdministratorAccess)
+            return ServiceResult<bool>.Fail("La cuenta indicada como coordinador no existe o no está activa.", 404);
         if (user is not { IsActive: true } || user.HasAdministratorAccess)
             return ServiceResult<bool>.Fail("La persona asignada no existe, está inactiva o tiene rol administrador.", 404);
         await repository.SaveManagerUserLinkAsync(managerId, userId, add, cancellationToken);
@@ -355,11 +355,6 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
     private async Task<IReadOnlySet<int>> GetScopeAsync(Actor actor, CancellationToken cancellationToken)
     {
         if (actor.IsAdministrator) return new HashSet<int>();
-        if (actor.Role.Equals("encargado", StringComparison.OrdinalIgnoreCase) || actor.Role.Equals("manager", StringComparison.OrdinalIgnoreCase))
-        {
-            var ids = new HashSet<int>(await repository.GetManagedUserIdsAsync(actor.UserId, cancellationToken)) { actor.UserId };
-            return ids;
-        }
         return new HashSet<int> { actor.UserId };
     }
 

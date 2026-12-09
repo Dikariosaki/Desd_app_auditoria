@@ -3,7 +3,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import {
   AssignmentBatchResult, AssignmentPage, AuditResultFile, AuditResultPage, AuditResultsDashboard, Company, DashboardMetrics, DashboardStatus, ImportSummary, LeaderMapping, LeaderMappingImpact, LoginResponse, Person, ProductionNote,
-  CompanySettings, ProductionRecord, RecordLookup, UserAccount,
+  CompanySettings, ProductionRecord, ProjectUser, RecordLookup, UserAccount,
 } from './models';
 
 @Injectable({ providedIn: 'root' })
@@ -66,6 +66,7 @@ export class ApiService {
   tenantUsers(empresaId: number): Observable<UserAccount[]> {
     return this.http.get<UserAccount[]>('/api/admin/users', { params: { empresaId } });
   }
+  projectUsers(): Observable<ProjectUser[]> { return this.http.get<ProjectUser[]>('/api/admin/platform/users'); }
   createTenantUser(input: { username: string; password: string; role: string; empresaId: number }): Observable<UserAccount> {
     return this.http.post<UserAccount>('/api/admin/users', input);
   }

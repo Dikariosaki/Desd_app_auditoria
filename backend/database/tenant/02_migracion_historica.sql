@@ -42,7 +42,7 @@ SELECT @EmpresaId = id FROM dbo.empresa WHERE codigo = @Codigo;
 INSERT dbo.empresa_usuario (empresa_id, user_id, role)
 SELECT @EmpresaId, u.id,
        CASE WHEN u.is_admin = 1 OR LOWER(u.role) = 'admin' THEN 'admin'
-            WHEN LOWER(u.role) IN ('encargado', 'manager') THEN 'encargado' ELSE 'user' END
+            WHEN LOWER(u.role) IN ('encargado', 'manager') THEN 'admin' ELSE 'user' END
 FROM dbo.[user] u
 WHERE NOT EXISTS (SELECT 1 FROM dbo.empresa_usuario eu WHERE eu.empresa_id = @EmpresaId AND eu.user_id = u.id);
 

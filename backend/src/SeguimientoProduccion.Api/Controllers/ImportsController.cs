@@ -7,7 +7,7 @@ using SeguimientoProduccion.Application.Services;
 namespace SeguimientoProduccion.Api.Controllers;
 
 [Route("api/imports")]
-[Authorize(Roles = "admin,encargado,manager")]
+[Authorize(Roles = "admin")]
 public sealed class ImportsController(ProductionSpreadsheetReader reader, ProductionService production) : ApiControllerBase
 {
     [HttpGet("template")]

@@ -12,9 +12,6 @@ public sealed class AuditResultsService(IProductionRepository repository)
         HashSet<int> visibleUserIds;
         if (actor.IsAdministrator)
             visibleUserIds = tenantUsers.Select(user => user.Id).ToHashSet();
-        else if (actor.Role.Equals("encargado", StringComparison.OrdinalIgnoreCase)
-                 || actor.Role.Equals("manager", StringComparison.OrdinalIgnoreCase))
-            visibleUserIds = new HashSet<int>(await repository.GetManagedUserIdsAsync(actor.UserId, cancellationToken)) { actor.UserId };
         else
             visibleUserIds = new HashSet<int> { actor.UserId };
 
@@ -49,8 +46,6 @@ public sealed class AuditResultsService(IProductionRepository repository)
     {
         var tenantUsers = await repository.GetUsersAsync(cancellationToken);
         if (actor.IsAdministrator) return tenantUsers.Select(user => user.Id).ToHashSet();
-        if (actor.Role.Equals("encargado", StringComparison.OrdinalIgnoreCase) || actor.Role.Equals("manager", StringComparison.OrdinalIgnoreCase))
-            return new HashSet<int>(await repository.GetManagedUserIdsAsync(actor.UserId, cancellationToken)) { actor.UserId };
         return [actor.UserId];
     }
 }

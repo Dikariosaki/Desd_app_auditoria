@@ -2,31 +2,35 @@
 .tenant-users-page { display: grid; gap: 1rem; }
 .back-link { inline-size: fit-content; color: var(--primary-ink); font-weight: 600; text-decoration: none; }
 .back-link:hover { text-decoration: underline; }
-.page-heading, .section-heading, .user-card-top, .user-actions { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.page-heading, .section-heading, .user-actions { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
 .page-heading h2 { margin: .15rem 0 0; font-size: 1.45rem; }
 .page-heading .muted, .section-heading p { margin: .35rem 0 0; }
 .eyebrow { margin: 0; color: var(--primary-ink); font-size: .75rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 .muted, .hint { color: var(--muted-ink); }
 .create-user { display: grid; gap: 1rem; }
 .create-user h3, .section-heading h3 { margin: .15rem 0 0; }
-.create-user form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; align-items: end; gap: .8rem; }
+.create-user form, .directory-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); align-items: end; gap: .8rem; }
 .field { display: grid; gap: .4rem; min-inline-size: 0; }
 label { color: var(--ink-soft); font-size: .88rem; font-weight: 600; }
 input:not([type="checkbox"]), select { min-block-size: 2.85rem; inline-size: 100%; padding: .65rem .75rem; border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--surface); color: var(--ink); font: inherit; }
 input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+input[aria-invalid="true"] { border-color: var(--danger); }
 .primary, .secondary { display: inline-flex; align-items: center; justify-content: center; min-block-size: 2.75rem; padding: .5rem .85rem; border: 1px solid transparent; border-radius: var(--radius-control); font: inherit; font-weight: 600; cursor: pointer; }
 .primary { background: var(--primary); color: #fff; }
 .secondary { border-color: var(--border); background: var(--surface); color: var(--ink); }
-button:disabled { cursor: wait; opacity: .6; }
+button:disabled { cursor: not-allowed; opacity: .6; }
 .status-chip { display: inline-flex; inline-size: fit-content; padding: .28rem .62rem; border-radius: 999px; background: #e6f4ea; color: var(--success); font-size: .78rem; font-weight: 650; }
 .status-chip.inactive { background: var(--surface-muted); color: var(--muted-ink); }
-.user-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1rem; margin: 1rem 0 0; padding: 0; list-style: none; }
-.user-card { display: grid; align-content: start; gap: 1rem; min-inline-size: 0; }
-.user-avatar { display: grid; place-items: center; inline-size: 2.7rem; aspect-ratio: 1; border-radius: 50%; background: var(--primary-soft); color: var(--primary-ink); font-weight: 700; }
-.user-card h4 { margin: 0; overflow-wrap: anywhere; font-size: 1rem; }
-.user-card .muted { margin: .3rem 0 0; font-size: .88rem; }
+.directory-filters { margin-block: .8rem; max-inline-size: 54rem; }
+.directory-pagination, .page-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; }
+.directory-pagination { justify-content: space-between; margin-block-start: .8rem; color: var(--muted-ink); font-size: .88rem; }
+.directory-scroll { overflow-x: auto; }
+table { inline-size: 100%; border-collapse: collapse; }
+th, td { padding: .65rem .55rem; border-block-end: 1px solid var(--border); text-align: start; overflow-wrap: anywhere; }
+thead th { color: var(--muted-ink); font-size: .82rem; }
 .edit-user-form { display: grid; gap: .8rem; }
-.edit-user-form h4 { margin-block-end: .15rem; }
+.edit-user-form h4 { margin: 0; }
+.edit-user-form .user-actions { justify-content: flex-start; }
 .hint { margin: 0; font-size: .82rem; }
 .active-toggle { display: flex; align-items: center; gap: .6rem; min-block-size: 2.75rem; }
 .active-toggle input { inline-size: 1.1rem; block-size: 1.1rem; accent-color: var(--primary); }
@@ -34,5 +38,3 @@ button:disabled { cursor: wait; opacity: .6; }
 .error { color: var(--danger); }
 .success { color: var(--accent-ink); }
 .loading-state, .empty-state { color: var(--muted-ink); }
-@media (max-width: 64rem) { .create-user form { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 38rem) { .create-user form { grid-template-columns: minmax(0, 1fr); } }

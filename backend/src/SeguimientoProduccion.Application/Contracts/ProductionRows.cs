@@ -1,5 +1,8 @@
 namespace SeguimientoProduccion.Application.Contracts;
 
+public sealed record ProjectUserRow(int Id, string Username, string Role, bool IsAdmin, bool IsActive,
+    bool IsSuperAdmin, int? EmpresaId);
+
 public sealed record ProductionSpreadsheetRow(
     int RowNumber,
     string ReceptionDate,
@@ -97,5 +100,6 @@ public sealed record ServiceResult<T>(T? Value, string? Error = null, int Status
 
 public sealed record Actor(int UserId, string Role, bool IsAdmin, int EmpresaId = 0, bool IsSuperAdmin = false)
 {
-    public bool IsAdministrator => IsAdmin || Role.Equals("admin", StringComparison.OrdinalIgnoreCase);
+    public bool IsAdministrator => IsAdmin || Role.Equals("admin", StringComparison.OrdinalIgnoreCase)
+        || Role.Equals("encargado", StringComparison.OrdinalIgnoreCase) || Role.Equals("manager", StringComparison.OrdinalIgnoreCase);
 }

@@ -15,9 +15,14 @@
     </div>
     <div class="nav-group" *ngIf="isGlobalAdmin()">
       <p class="nav-label">Plataforma</p>
-      <a title="Empresas" aria-label="Empresas" routerLink="/plataforma" routerLinkActive="active" ariaCurrentWhenActive="page" (click)="closeMobileNavigation()">
+      <a title="Empresas" aria-label="Empresas" routerLink="/plataforma" routerLinkActive="active" ariaCurrentWhenActive="page"
+        [routerLinkActiveOptions]="{ exact: true }" (click)="closeMobileNavigation()">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18M5 21V5l7-3 7 3v16M9 8h1m4 0h1m-6 4h1m4 0h1m-6 4h1m4 0h1" /></svg>
         <span *ngIf="!collapsed">Empresas</span>
+      </a>
+      <a title="Usuarios" aria-label="Usuarios" routerLink="/plataforma/usuarios" routerLinkActive="active" ariaCurrentWhenActive="page" (click)="closeMobileNavigation()">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6m2 3a5 5 0 0 1 3 4v2"/></svg>
+        <span *ngIf="!collapsed">Usuarios</span>
       </a>
     </div>
     <div class="nav-group" *ngIf="!isGlobalAdmin() && (canImport() || isAdmin())">

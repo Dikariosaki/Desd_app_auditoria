@@ -29,7 +29,7 @@ BEGIN
         CONSTRAINT PK_empresa_usuario PRIMARY KEY (empresa_id, user_id),
         CONSTRAINT FK_empresa_usuario_empresa FOREIGN KEY (empresa_id) REFERENCES dbo.empresa(id),
         CONSTRAINT FK_empresa_usuario_user FOREIGN KEY (user_id) REFERENCES dbo.[user](id),
-        CONSTRAINT CK_empresa_usuario_role CHECK (role IN ('admin', 'encargado', 'user'))
+        CONSTRAINT CK_empresa_usuario_role CHECK (role IN ('admin', 'user'))
     );
 END;
 

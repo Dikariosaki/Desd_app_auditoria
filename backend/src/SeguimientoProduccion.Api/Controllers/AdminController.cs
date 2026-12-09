@@ -11,6 +11,14 @@ namespace SeguimientoProduccion.Api.Controllers;
 [Authorize(Roles = "admin")]
 public sealed class AdminController(AuthenticationService authentication, ProductionService production) : ApiControllerBase
 {
+    [HttpGet("platform/users")]
+    [Authorize(Policy = CompaniesController.Policy)]
+    public async Task<IActionResult> GetProjectUsers(CancellationToken cancellationToken)
+    {
+        if (User.FindFirstValue("global_admin") != "true") return Forbid();
+        return Ok(await authentication.GetProjectUsersAsync(cancellationToken));
+    }
+
     [HttpGet("users")]
     public async Task<IActionResult> GetUsers([FromQuery] int? empresaId, CancellationToken cancellationToken)
     {
@@ -55,7 +63,7 @@ public sealed class AdminController(AuthenticationService authentication, Produc
     {
         if (string.IsNullOrWhiteSpace(request.Username)) return BadRequest(new { error = "El usuario es obligatorio." });
         var role = NormalizeRole(request.Role);
-        if (role is null) return BadRequest(new { error = "El rol debe ser admin, encargado o user." });
+        if (role is null) return BadRequest(new { error = "El rol debe ser Coordinador de calidad o Usuario de calidad." });
         if (request.Password is { Length: > 0 } password && password.Length < 12)
             return BadRequest(new { error = "La nueva contraseña debe tener al menos 12 caracteres." });
         IReadOnlyList<AppUser> existingUsers;
@@ -135,14 +143,14 @@ public sealed class AdminController(AuthenticationService authentication, Produc
     private static string? NormalizeRole(string value) => value.Trim().ToLowerInvariant() switch
     {
         "admin" => "admin",
-        "encargado" or "manager" => "encargado",
+        "encargado" or "manager" or "coordinador de calidad" or "coordinator" => "admin",
         "user" or "operator" => "user",
         _ => null
     };
 
     private static string? NormalizeCreateRole(string value) => value.Trim().ToLowerInvariant() switch
     {
-        "admin" => "admin",
+        "admin" or "encargado" or "manager" or "coordinador de calidad" or "coordinator" => "admin",
         "user" or "operator" => "user",
         _ => null
     };
