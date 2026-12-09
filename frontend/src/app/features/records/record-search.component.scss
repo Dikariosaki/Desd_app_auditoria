@@ -36,7 +36,7 @@ dd { margin: .2rem 0 0; color: var(--ink-soft); font-size: .9rem; font-weight: 5
 .inventory-tree { display: grid; gap: .65rem; }
 .inventory-box, .inventory-file { border: 1px solid var(--border); border-radius: .75rem; background: var(--surface); }
 .inventory-box > summary, .inventory-file > summary { display: flex; align-items: center; gap: .8rem; padding: .85rem 1rem; cursor: pointer; list-style-position: inside; }
-.inventory-box > summary { background: var(--surface-muted); border-radius: .75rem; }
+.inventory-box > summary { flex-wrap: wrap; background: var(--surface-muted); border-radius: .75rem; }
 .inventory-box > summary > :first-of-type, .inventory-file > summary > :first-of-type { font-weight: 650; }
 .inventory-box > summary > :nth-child(2), .inventory-file > summary > :nth-child(2) { margin-inline-start: auto; color: var(--muted-ink); }
 .inventory-files { display: grid; gap: .5rem; padding: .6rem .8rem .8rem 1.4rem; }

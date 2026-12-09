@@ -114,11 +114,11 @@ export interface ProductionRecord {
   processingMinutes: number | null;
 }
 
-export interface ProductionInventoryBox { processingBox: string; fileCount: number; }
+export interface ProductionInventoryBox { processingBox: string; fileCount: number; unassignedFiles: number; pendingFiles: number; pendingPages: number; unknownPageFiles: number; }
 export interface ProductionInventoryBoxPage { items: ProductionInventoryBox[]; page: number; pageSize: number; total: number; }
-export interface ProductionInventoryFile { id: string; fileName: string | null; totalPages: number | null; auditStatus: string | null; assignedUserId: number | null; status: string; }
+export interface ProductionInventoryFile { id: string; fileName: string | null; totalPages: number | null; auditStatus: string | null; assignedUserId: number | null; status: string; pendingPages: number | null; pendingReview: boolean; }
 export interface ProductionInventoryFilePage { items: ProductionInventoryFile[]; page: number; pageSize: number; total: number; }
-export interface ProductionInventoryPageStatus { page: number; status: 'Pendiente' | 'Procesada sin resultado' | 'Con resultado'; }
+export interface ProductionInventoryPageStatus { page: number; status: 'Pendiente de revisión' | 'Revisada'; }
 export interface ProductionInventoryFileDetail { id: string; fileName: string | null; totalPages: number | null; auditStatus: string | null; pages: ProductionInventoryPageStatus[]; }
 
 export interface ProductionNote {

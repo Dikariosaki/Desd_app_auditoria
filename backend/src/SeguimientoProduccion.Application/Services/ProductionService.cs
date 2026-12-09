@@ -145,8 +145,13 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
     }
 
     public async Task<ServiceResult<ProductionInventoryBoxPage>> GetInventoryBoxesAsync(
-        ProductionSearch search, int page, int pageSize, Actor actor, CancellationToken cancellationToken)
+        ProductionSearch search, int page, int pageSize, Actor actor, CancellationToken cancellationToken,
+        string assignmentState = "all", string reviewState = "all")
     {
+        assignmentState = assignmentState.Trim().ToLowerInvariant();
+        reviewState = reviewState.Trim().ToLowerInvariant();
+        if (assignmentState is not ("all" or "assigned" or "unassigned") || reviewState is not ("all" or "pending" or "reviewed"))
+            return ServiceResult<ProductionInventoryBoxPage>.Fail("El filtro de inventario no es válido.", 400);
         var scope = await GetScopeAsync(actor, cancellationToken);
         if (search.UserId is not null && !actor.IsAdministrator && !scope.Contains(search.UserId.Value))
             return ServiceResult<ProductionInventoryBoxPage>.Fail("No tienes permiso para consultar esa persona.", 403);
@@ -156,15 +161,23 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
         pageSize = Math.Clamp(pageSize, 1, 50);
         page = Math.Max(1, page);
         var (items, total) = await repository.GetInventoryBoxesAsync(search.Query?.Trim(), search.UserId, scope,
-            actor.IsAdministrator, actor.IsAdministrator, fromUtc, toUtc, page, pageSize, cancellationToken);
-        return ServiceResult<ProductionInventoryBoxPage>.Ok(new(items, page, pageSize, total));
+            actor.IsAdministrator, actor.IsAdministrator, fromUtc, toUtc, assignmentState, reviewState,
+            page, pageSize, cancellationToken);
+        return ServiceResult<ProductionInventoryBoxPage>.Ok(new(items.Select(box => new ProductionInventoryBox(
+            box.ProcessingBox, box.FileCount, box.UnassignedFiles, box.PendingFiles, box.PendingPages,
+            box.UnknownPageFiles)).ToArray(), page, pageSize, total));
     }
 
     public async Task<ServiceResult<ProductionInventoryFilePage>> GetInventoryFilesAsync(
-        string processingBox, ProductionSearch search, int page, int pageSize, Actor actor, CancellationToken cancellationToken)
+        string processingBox, ProductionSearch search, int page, int pageSize, Actor actor,
+        CancellationToken cancellationToken, string assignmentState = "all", string reviewState = "all")
     {
         if (processingBox.Length > MaximumTextLength)
             return ServiceResult<ProductionInventoryFilePage>.Fail("La caja no puede superar 4000 caracteres.", 400);
+        assignmentState = assignmentState.Trim().ToLowerInvariant();
+        reviewState = reviewState.Trim().ToLowerInvariant();
+        if (assignmentState is not ("all" or "assigned" or "unassigned") || reviewState is not ("all" or "pending" or "reviewed"))
+            return ServiceResult<ProductionInventoryFilePage>.Fail("El filtro de inventario no es válido.", 400);
         var scope = await GetScopeAsync(actor, cancellationToken);
         if (search.UserId is not null && !actor.IsAdministrator && !scope.Contains(search.UserId.Value))
             return ServiceResult<ProductionInventoryFilePage>.Fail("No tienes permiso para consultar esa persona.", 403);
@@ -173,21 +186,16 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
         var (fromUtc, toUtc) = DateRange(search.From, search.To);
         pageSize = Math.Clamp(pageSize, 1, 100);
         page = Math.Max(1, page);
-        var (rows, total) = await repository.GetInventoryEntriesForBoxAsync(processingBox, search.Query?.Trim(),
-            search.UserId, scope, actor.IsAdministrator, actor.IsAdministrator, fromUtc, toUtc, page, pageSize,
-            cancellationToken);
-        var auditFiles = await GetMatchedAuditFilesAsync(rows, cancellationToken);
-        var files = rows.Select(entry =>
-        {
-            var auditFile = auditFiles.GetValueOrDefault(entry.Id);
-            return new ProductionInventoryFile(entry.Id, auditFile?.FileName, auditFile?.Pages, auditFile?.Status,
-                entry.AssignedUserId, entry.Status);
-        }).ToArray();
+        var (rows, total) = await repository.GetInventoryFilesForBoxAsync(processingBox, search.Query?.Trim(),
+            search.UserId, scope, actor.IsAdministrator, actor.IsAdministrator, fromUtc, toUtc,
+            assignmentState, reviewState, page, pageSize, cancellationToken);
+        var files = rows.Select(row => new ProductionInventoryFile(row.Id, row.FileName, row.TotalPages,
+            row.AuditStatus, row.AssignedUserId, row.Status, row.PendingPages, row.PendingReview)).ToArray();
         return ServiceResult<ProductionInventoryFilePage>.Ok(new(files, page, pageSize, total));
     }
 
     public async Task<ServiceResult<ProductionInventoryFileDetail>> GetInventoryFilePagesAsync(
-        string id, Actor actor, CancellationToken cancellationToken)
+        string id, Actor actor, CancellationToken cancellationToken, bool pendingOnly = false)
     {
         var record = await repository.FindEntryAsync(id, cancellationToken);
         if (record is null) return ServiceResult<ProductionInventoryFileDetail>.Fail("El archivo no existe en el inventario.", 404);
@@ -198,7 +206,7 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
         if (auditFile is null)
             return ServiceResult<ProductionInventoryFileDetail>.Ok(new(record.Id, null, null, null, []));
         var pages = await repository.GetInventoryPageStatusesAsync(auditFile.ResultId, auditFile.FileId,
-            auditFile.Pages, cancellationToken);
+            auditFile.Pages, pendingOnly, cancellationToken);
         return ServiceResult<ProductionInventoryFileDetail>.Ok(new(record.Id, auditFile.FileName, auditFile.Pages,
             auditFile.Status, pages));
     }

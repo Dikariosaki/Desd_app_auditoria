@@ -37,6 +37,8 @@ export class RecordSearchComponent implements OnInit {
   noteText = '';
   noteKind: 'Missing' | 'Observation' = 'Missing';
   inventoryPage = 1;
+  assignmentState: 'all' | 'assigned' | 'unassigned' = 'all';
+  reviewState: 'all' | 'pending' | 'reviewed' = 'all';
 
   ngOnInit(): void {
     this.loadRecords();
@@ -57,7 +59,7 @@ export class RecordSearchComponent implements OnInit {
       userId: this.selectedUserId ? Number(this.selectedUserId) : undefined,
       from: this.from || undefined,
       to: this.to || undefined,
-      page: this.inventoryPage, pageSize: 25,
+      page: this.inventoryPage, pageSize: 25, assignmentState: this.assignmentState, reviewState: this.reviewState,
     }).subscribe({
       next: result => { this.inventory.set(result); this.loading.set(false); },
       error: error => { this.loading.set(false); this.error.set(this.errorText(error, 'No fue posible buscar Produccion.')); },
@@ -70,7 +72,8 @@ export class RecordSearchComponent implements OnInit {
     if (this.boxFiles()[key]) return;
     this.api.productionInventoryFiles(box, { query: this.query.trim() || undefined,
       userId: this.selectedUserId ? Number(this.selectedUserId) : undefined, from: this.from || undefined,
-      to: this.to || undefined, page, pageSize: 100 }).subscribe({
+      to: this.to || undefined, page, pageSize: 100,
+      assignmentState: this.assignmentState, reviewState: this.reviewState }).subscribe({
       next: result => this.boxFiles.update(files => ({ ...files, [key]: result })),
       error: error => this.error.set(this.errorText(error, 'No fue posible cargar los archivos de la caja.')),
     });
@@ -80,7 +83,7 @@ export class RecordSearchComponent implements OnInit {
 
   loadFile(id: string): void {
     if (this.filePages()[id]) return;
-    this.api.productionInventoryPages(id).subscribe({
+    this.api.productionInventoryPages(id, this.reviewState === 'pending').subscribe({
       next: result => this.filePages.update(pages => ({ ...pages, [id]: result })),
       error: error => this.error.set(this.errorText(error, 'No fue posible cargar las páginas del archivo.')),
     });
@@ -92,14 +95,6 @@ export class RecordSearchComponent implements OnInit {
   }
 
   totalPages(total: number, pageSize: number): number { return Math.max(1, Math.ceil(total / pageSize)); }
-
-  auditStatus(status: string | null): string {
-    if (!status) return 'Pendiente de auditoría';
-    const normalized = status.toUpperCase();
-    if (normalized === 'COMPLETED' || normalized === 'COMPLETADO') return 'Completada';
-    if (normalized === 'PROCESSING' || normalized === 'IN_PROGRESS' || normalized === 'EN PROCESO') return 'En proceso';
-    return status;
-  }
 
   findById(): void {
     const id = this.lookupId.trim();

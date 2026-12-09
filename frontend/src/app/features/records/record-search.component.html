@@ -89,6 +89,8 @@
             <div class="filter-grid">
               <div><label for="record-query">Buscar por texto o ID</label><input id="record-query" name="query" [(ngModel)]="query" autocomplete="off"></div>
               <div *ngIf="canFilterPeople()"><label for="record-person">Persona</label><select id="record-person" name="userId" [(ngModel)]="selectedUserId"><option value="">Todas las personas permitidas</option><option *ngFor="let person of people()" [value]="person.id">{{ person.username }}</option></select></div>
+              <div *ngIf="canFilterPeople()"><label for="inventory-assignment">Asignación</label><select id="inventory-assignment" name="assignmentState" [(ngModel)]="assignmentState"><option value="all">Todos los archivos</option><option value="unassigned">Sin asignar</option><option value="assigned">Asignados</option></select></div>
+              <div><label for="inventory-review">Revisión</label><select id="inventory-review" name="reviewState" [(ngModel)]="reviewState"><option value="all">Todos los estados</option><option value="pending">Pendientes de revisión</option><option value="reviewed">Revisados</option></select></div>
               <div><label for="record-from">Desde recepción</label><input id="record-from" name="from" type="date" [(ngModel)]="from"></div>
               <div><label for="record-to">Hasta recepción</label><input id="record-to" name="to" type="date" [(ngModel)]="to"></div>
               <button class="primary" type="submit" [disabled]="loading()">{{ loading() ? 'Buscando…' : 'Aplicar filtros' }}</button>
@@ -100,13 +102,15 @@
     <p class="loading-state" role="status" aria-live="polite" *ngIf="loading()">Actualizando el inventario…</p>
     <div class="inventory-tree" *ngIf="inventory() as pageData">
       <details class="inventory-box" *ngFor="let box of pageData.items" (toggle)="loadBox(box.processingBox)">
-        <summary><span class="box-name">Caja: {{ box.processingBox }}</span><span>{{ box.fileCount }} archivos</span></summary>
+        <summary><span class="box-name">Caja: {{ box.processingBox }}</span><span>{{ box.fileCount }} archivos</span><span class="status-pill" [class.status-warning]="box.unassignedFiles > 0" [class.status-success]="box.unassignedFiles === 0">{{ box.unassignedFiles }} sin asignar</span><span class="status-pill" [class.status-warning]="box.pendingFiles > 0" [class.status-success]="box.pendingFiles === 0">{{ box.pendingFiles }} pendientes</span><span>{{ box.pendingPages }} páginas pendientes</span><span *ngIf="box.unknownPageFiles > 0">{{ box.unknownPageFiles }} archivos sin páginas identificadas</span></summary>
         <div class="inventory-files" *ngIf="boxFiles()[boxPageKey(box.processingBox)] as files; else filesLoading">
           <details class="inventory-file" *ngFor="let file of files.items" (toggle)="loadFile(file.id)">
-            <summary><span class="file-name">{{ file.id }}</span><span>{{ file.totalPages === null ? 'Páginas sin dato' : file.totalPages + ' páginas' }}</span><span>{{ personName(file.assignedUserId) }}</span><span class="status-pill status-info">{{ file.status }}</span><span class="status-pill" [class.status-success]="file.auditStatus === 'COMPLETED'" [class.status-warning]="!file.auditStatus">{{ auditStatus(file.auditStatus) }}</span></summary>
+            <summary><span class="file-name">{{ file.id }}</span><span>{{ file.totalPages === null ? 'Páginas sin dato' : file.totalPages + ' páginas' }}</span><span class="status-pill" [class.status-warning]="file.assignedUserId === null" [class.status-success]="file.assignedUserId !== null">{{ file.assignedUserId === null ? 'Sin asignar' : 'Asignado a ' + personName(file.assignedUserId) }}</span><span class="status-pill" [class.status-warning]="file.pendingReview" [class.status-success]="!file.pendingReview">{{ file.pendingReview ? 'Pendiente de revisión' : 'Revisado' }}</span><span class="status-pill status-info">{{ file.status }}</span><span *ngIf="file.pendingPages !== null">{{ file.pendingPages }} páginas pendientes</span></summary>
             <ng-container *ngIf="filePages()[file.id] as detail; else pagesLoading">
               <p class="muted" *ngIf="detail.totalPages === null">Este archivo aún no aparece en los resultados de auditoría; su cantidad de páginas no está disponible.</p>
-              <ol class="page-list" *ngIf="detail.totalPages !== null"><li *ngFor="let item of detail.pages"><span>Página {{ item.page }}</span><span class="status-pill" [class.status-warning]="item.status === 'Pendiente'" [class.status-info]="item.status === 'Procesada sin resultado'" [class.status-success]="item.status === 'Con resultado'">{{ item.status }}</span></li></ol>
+              <p class="muted" *ngIf="detail.totalPages === 0">El archivo está pendiente de revisión y no reporta páginas.</p>
+              <p class="muted" *ngIf="reviewState === 'pending'">Mostrando únicamente páginas pendientes de revisión.</p>
+              <ol class="page-list" *ngIf="detail.totalPages !== null"><li *ngFor="let item of detail.pages"><span>Página {{ item.page }}</span><span class="status-pill" [class.status-warning]="item.status === 'Pendiente de revisión'" [class.status-success]="item.status === 'Revisada'">{{ item.status }}</span></li></ol>
             </ng-container>
             <ng-template #pagesLoading><p class="loading-state">Cargando páginas…</p></ng-template>
           </details>

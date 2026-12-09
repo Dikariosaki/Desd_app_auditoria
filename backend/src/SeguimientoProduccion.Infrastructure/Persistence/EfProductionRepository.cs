@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Data.SqlClient;
+using System.Data;
 using System.Text.Json;
 using SeguimientoProduccion.Application.Abstractions;
 using SeguimientoProduccion.Application.Contracts;
@@ -8,6 +10,74 @@ namespace SeguimientoProduccion.Infrastructure.Persistence;
 
 public sealed class EfProductionRepository(ProductionDbContext db) : IProductionRepository
 {
+    private const string InventoryFilesCte = """
+        WITH Filtered AS
+        (
+            SELECT p.empresa_id, p.id, p.processing_box, p.assigned_user_id, p.assigned_at,
+                   p.reception_date, e.ResultId AS result_id, e.[Status] AS EvidenceStatus, e.RecordedAt AS recorded_at
+            FROM dbo.production_record p
+            LEFT JOIN dbo.production_load_evidence e ON e.EmpresaId = p.empresa_id AND e.RecordId = p.id
+            WHERE p.empresa_id = @empresaId
+              AND ((@allUsers = 1 AND (@selectedUserId IS NULL OR p.assigned_user_id = @selectedUserId))
+                   OR (@allUsers = 0 AND p.assigned_user_id IS NOT NULL
+                       AND p.assigned_user_id IN (SELECT TRY_CONVERT(int, [value]) FROM OPENJSON(@visibleUserIds)))
+                   OR (@includeUnassigned = 1 AND @selectedUserId IS NULL AND p.assigned_user_id IS NULL))
+              AND (@selectedUserId IS NULL OR p.assigned_user_id = @selectedUserId)
+              AND (@query IS NULL OR CHARINDEX(@query, p.id) > 0 OR CHARINDEX(@query, p.processing_box) > 0
+                   OR CHARINDEX(@query, p.pys_box) > 0 OR CHARINDEX(@query, p.series_or_subseries) > 0
+                   OR CHARINDEX(@query, p.storage_unit) > 0 OR CHARINDEX(@query, p.record_type) > 0
+                   OR CHARINDEX(@query, p.record_number) > 0 OR CHARINDEX(@query, p.observations) > 0
+                   OR CHARINDEX(@query, p.additional) > 0 OR CHARINDEX(@query, p.leader_name) > 0)
+              AND (@fromDate IS NULL OR p.reception_date >= @fromDate)
+              AND (@toDate IS NULL OR p.reception_date < @toDate)
+        ), Matched AS
+        (
+            SELECT entry.*,
+                   COALESCE(NULLIF(TRIM(entry.processing_box), N''), N'Sin caja') AS ProcessingBoxKey,
+                   auditFile.FileId, auditFile.FileName, auditFile.Pages, auditFile.AuditStatus,
+                   COALESCE(predictions.PredictedPages, 0) AS PredictedPages,
+                   CASE WHEN auditFile.FileId IS NULL OR auditFile.Pages <= 0
+                              OR COALESCE(predictions.PredictedPages, 0) < auditFile.Pages THEN CAST(1 AS bit)
+                        ELSE CAST(0 AS bit) END AS PendingReview,
+                   CASE WHEN auditFile.FileId IS NULL THEN CAST(NULL AS int)
+                        WHEN auditFile.Pages - COALESCE(predictions.PredictedPages, 0) > 0
+                            THEN CONVERT(int, auditFile.Pages - COALESCE(predictions.PredictedPages, 0))
+                        ELSE 0 END AS PendingPages
+            FROM Filtered entry
+            OUTER APPLY
+            (
+                SELECT TOP (1) f.id AS FileId, f.filename AS FileName, f.pages AS Pages, latest.[status] AS AuditStatus
+                FROM dbo.result_file f
+                CROSS APPLY (VALUES (TRIM(REPLACE(f.filename, N'\', N'/')))) AS path(Value)
+                CROSS APPLY (VALUES (RIGHT(path.Value, CHARINDEX(N'/', REVERSE(path.Value) + N'/') - 1))) AS leaf(Value)
+                CROSS APPLY (VALUES (CHARINDEX(N'.', REVERSE(leaf.Value)))) AS extension(Position)
+                CROSS APPLY (VALUES (CASE WHEN extension.Position > 1 AND extension.Position < LEN(leaf.Value)
+                    THEN LEFT(leaf.Value, LEN(leaf.Value) - extension.Position) ELSE leaf.Value END)) AS baseName(Value)
+                CROSS APPLY (VALUES (PATINDEX(N'%[_][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][_][0-9][0-9][0-9][0-9][0-9][0-9]%',
+                    COALESCE(baseName.Value, N'') COLLATE Latin1_General_100_BIN2))) AS suffix(Position)
+                CROSS APPLY (VALUES (CASE WHEN suffix.Position > 0 THEN LEFT(baseName.Value, suffix.Position - 1)
+                    ELSE baseName.Value END)) AS fileKey(Value)
+                OUTER APPLY
+                (
+                    SELECT TOP (1) s.[status]
+                    FROM dbo.result_status s
+                    WHERE s.empresa_id = f.empresa_id AND s.result_id = f.result_id
+                    ORDER BY s.last_updated DESC, s.id DESC
+                ) latest
+                WHERE f.empresa_id = entry.empresa_id AND f.result_id = entry.result_id
+                  AND fileKey.Value COLLATE Latin1_General_100_BIN2 = entry.id COLLATE Latin1_General_100_BIN2
+                ORDER BY f.id DESC
+            ) auditFile
+            OUTER APPLY
+            (
+                SELECT CONVERT(int, COUNT(DISTINCT prediction.pagina)) AS PredictedPages
+                FROM dbo.result_prediction prediction
+                WHERE prediction.empresa_id = entry.empresa_id AND prediction.result_file_id = auditFile.FileId
+                  AND prediction.pagina BETWEEN 1 AND auditFile.Pages
+            ) predictions
+        )
+        """;
+
     private static string NormalizeRole(string role) => role.Trim().ToLowerInvariant() switch
     {
         "encargado" or "manager" => "admin",
@@ -289,35 +359,87 @@ public sealed class EfProductionRepository(ProductionDbContext db) : IProduction
             .Include(entry => entry.Evidence).OrderBy(entry => entry.Id).Take(take).ToListAsync(cancellationToken);
     }
 
-    public async Task<(IReadOnlyList<ProductionInventoryBox> Items, int Total)> GetInventoryBoxesAsync(
+    public async Task<(IReadOnlyList<ProductionInventoryBoxAggregate> Items, int Total)> GetInventoryBoxesAsync(
         string? query, int? selectedUserId, IReadOnlyCollection<int> visibleUserIds, bool allUsers,
-        bool includeUnassigned, DateTimeOffset? fromUtc, DateTimeOffset? toUtc, int page, int pageSize,
+        bool includeUnassigned, DateTimeOffset? fromUtc, DateTimeOffset? toUtc, string assignmentState,
+        string reviewState, int page, int pageSize,
         CancellationToken cancellationToken)
     {
-        var grouped = FilterEntries(query, selectedUserId, visibleUserIds, allUsers, includeUnassigned, fromUtc, toUtc)
-            .GroupBy(entry => entry.ProcessingBox.Trim() == "" ? "Sin caja" : entry.ProcessingBox.Trim())
-            .Select(group => new { ProcessingBox = group.Key, FileCount = group.Count() });
-        var total = await grouped.CountAsync(cancellationToken);
-        var rows = await grouped.OrderBy(box => box.ProcessingBox).Skip((page - 1) * pageSize).Take(pageSize)
-            .ToListAsync(cancellationToken);
-        var items = rows.Select(box => new ProductionInventoryBox(box.ProcessingBox, box.FileCount)).ToArray();
-        return (items, total);
+        if (db.CurrentEmpresaId <= 0) return ([], 0);
+        var sql = InventoryFilesCte + """
+            SELECT ProcessingBoxKey AS ProcessingBox, CONVERT(int, COUNT(*)) AS FileCount,
+                   SUM(CASE WHEN assigned_user_id IS NULL THEN 1 ELSE 0 END) AS UnassignedFiles,
+                   SUM(CASE WHEN PendingReview = 1 THEN 1 ELSE 0 END) AS PendingFiles,
+                   SUM(CASE WHEN PendingPages IS NULL THEN 0 ELSE PendingPages END) AS PendingPages,
+                   SUM(CASE WHEN FileId IS NULL THEN 1 ELSE 0 END) AS UnknownPageFiles,
+                   CONVERT(int, COUNT(*) OVER()) AS TotalCount
+            FROM Matched
+            WHERE (@assignmentState = N'all' OR (@assignmentState = N'unassigned' AND assigned_user_id IS NULL)
+                   OR (@assignmentState = N'assigned' AND assigned_user_id IS NOT NULL))
+              AND (@reviewState = N'all' OR (@reviewState = N'pending' AND PendingReview = 1)
+                   OR (@reviewState = N'reviewed' AND PendingReview = 0))
+            GROUP BY ProcessingBoxKey
+            ORDER BY ProcessingBoxKey
+            OFFSET @pageOffset ROWS FETCH NEXT @pageSize ROWS ONLY
+            """;
+        var rows = await db.Database.SqlQueryRaw<ProductionInventoryBoxAggregate>(sql,
+            InventoryParameters(query, selectedUserId, visibleUserIds, allUsers, includeUnassigned, fromUtc, toUtc,
+                assignmentState, reviewState, page, pageSize)).ToListAsync(cancellationToken);
+        return (rows, rows.FirstOrDefault()?.TotalCount ?? 0);
     }
 
-    public async Task<(IReadOnlyList<ProductionEntry> Items, int Total)> GetInventoryEntriesForBoxAsync(
+    public async Task<(IReadOnlyList<ProductionInventoryFileQueryRow> Items, int Total)> GetInventoryFilesForBoxAsync(
         string processingBox, string? query, int? selectedUserId, IReadOnlyCollection<int> visibleUserIds,
         bool allUsers, bool includeUnassigned, DateTimeOffset? fromUtc, DateTimeOffset? toUtc,
+        string assignmentState, string reviewState,
         int page, int pageSize, CancellationToken cancellationToken)
     {
-        var entries = FilterEntries(query, selectedUserId, visibleUserIds, allUsers, includeUnassigned, fromUtc, toUtc);
-        entries = string.Equals(processingBox, "Sin caja", StringComparison.OrdinalIgnoreCase)
-            ? entries.Where(entry => entry.ProcessingBox.Trim() == "")
-            : entries.Where(entry => entry.ProcessingBox.Trim() == processingBox.Trim());
-        var total = await entries.CountAsync(cancellationToken);
-        var items = await entries.Include(entry => entry.Evidence).OrderBy(entry => entry.Id)
-            .Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(cancellationToken);
-        return (items, total);
+        if (db.CurrentEmpresaId <= 0) return ([], 0);
+        var sql = InventoryFilesCte + """
+            SELECT id AS Id, FileName, Pages AS TotalPages, AuditStatus, assigned_user_id AS AssignedUserId,
+                   CASE
+                       WHEN EvidenceStatus = 'COMPLETED' AND assigned_user_id IS NOT NULL AND assigned_at IS NULL THEN N'Cargada · antigüedad sin determinar'
+                       WHEN EvidenceStatus = 'COMPLETED' AND recorded_at < assigned_at THEN N'Ya estaba cargada'
+                       WHEN EvidenceStatus = 'COMPLETED' THEN N'Cargada'
+                       WHEN EvidenceStatus = 'FAILED' THEN N'Intento fallido'
+                       WHEN EvidenceStatus IN ('UPLOADING', 'PENDING', 'RUNNING') THEN N'Carga en curso'
+                       WHEN EvidenceStatus IS NULL THEN N'Pendiente'
+                       ELSE N'Intento sin estado confirmado'
+                   END AS Status,
+                   PendingPages, PendingReview, CONVERT(int, COUNT(*) OVER()) AS TotalCount
+            FROM Matched
+            WHERE ProcessingBoxKey = @processingBox
+              AND (@assignmentState = N'all' OR (@assignmentState = N'unassigned' AND assigned_user_id IS NULL)
+                   OR (@assignmentState = N'assigned' AND assigned_user_id IS NOT NULL))
+              AND (@reviewState = N'all' OR (@reviewState = N'pending' AND PendingReview = 1)
+                   OR (@reviewState = N'reviewed' AND PendingReview = 0))
+            ORDER BY id
+            OFFSET @pageOffset ROWS FETCH NEXT @pageSize ROWS ONLY
+            """;
+        var parameters = InventoryParameters(query, selectedUserId, visibleUserIds, allUsers, includeUnassigned,
+            fromUtc, toUtc, assignmentState, reviewState, page, pageSize).Append(
+            new SqlParameter("@processingBox", SqlDbType.NVarChar, 4000) { Value = processingBox.Trim() }).ToArray();
+        var rows = await db.Database.SqlQueryRaw<ProductionInventoryFileQueryRow>(sql, parameters).ToListAsync(cancellationToken);
+        return (rows, rows.FirstOrDefault()?.TotalCount ?? 0);
     }
+
+    private SqlParameter[] InventoryParameters(string? query, int? selectedUserId, IReadOnlyCollection<int> visibleUserIds,
+        bool allUsers, bool includeUnassigned, DateTimeOffset? fromUtc, DateTimeOffset? toUtc,
+        string assignmentState, string reviewState, int page, int pageSize) =>
+    [
+        new("@empresaId", SqlDbType.Int) { Value = db.CurrentEmpresaId },
+        new("@query", SqlDbType.NVarChar, 4000) { Value = string.IsNullOrWhiteSpace(query) ? DBNull.Value : query.Trim() },
+        new("@selectedUserId", SqlDbType.Int) { Value = selectedUserId is null ? DBNull.Value : selectedUserId.Value },
+        new("@visibleUserIds", SqlDbType.NVarChar, -1) { Value = JsonSerializer.Serialize(visibleUserIds) },
+        new("@allUsers", SqlDbType.Bit) { Value = allUsers },
+        new("@includeUnassigned", SqlDbType.Bit) { Value = includeUnassigned },
+        new("@fromDate", SqlDbType.DateTime2) { Value = fromUtc is null ? DBNull.Value : DateOnly.FromDateTime(fromUtc.Value.UtcDateTime).ToDateTime(TimeOnly.MinValue) },
+        new("@toDate", SqlDbType.DateTime2) { Value = toUtc is null ? DBNull.Value : DateOnly.FromDateTime(toUtc.Value.UtcDateTime).ToDateTime(TimeOnly.MinValue) },
+        new("@assignmentState", SqlDbType.NVarChar, 16) { Value = assignmentState },
+        new("@reviewState", SqlDbType.NVarChar, 16) { Value = reviewState },
+        new("@pageOffset", SqlDbType.Int) { Value = (page - 1) * pageSize },
+        new("@pageSize", SqlDbType.Int) { Value = pageSize }
+    ];
 
     private IQueryable<ProductionEntry> FilterEntries(
         string? query, int? selectedUserId, IReadOnlyCollection<int> visibleUserIds, bool allUsers,
@@ -367,27 +489,17 @@ public sealed class EfProductionRepository(ProductionDbContext db) : IProduction
     }
 
     public async Task<IReadOnlyList<ProductionInventoryPageStatus>> GetInventoryPageStatusesAsync(
-        int resultId, int fileId, int pageCount, CancellationToken cancellationToken)
+        int resultId, int fileId, int pageCount, bool pendingOnly, CancellationToken cancellationToken)
     {
         if (pageCount <= 0 || db.CurrentEmpresaId <= 0) return [];
-        var empresaId = db.CurrentEmpresaId;
         var predictedPages = await db.AuditResultPredictions.AsNoTracking()
             .Where(prediction => prediction.ResultId == resultId && prediction.ResultFileId == fileId)
             .Select(prediction => prediction.Page).Distinct().ToListAsync(cancellationToken);
-        var processedPages = await db.Database.SqlQuery<int>($"""
-            SELECT DISTINCT TRY_CONVERT(int, JSON_VALUE(i.[data], '$.pagina')) AS [Value]
-            FROM dbo.result_item i
-            JOIN dbo.result_file f ON f.empresa_id = i.empresa_id AND f.result_id = {resultId} AND f.id = {fileId}
-            WHERE i.empresa_id = {empresaId}
-              AND (i.result_file_id = f.id OR (i.result_file_id IS NULL AND i.result_id = f.result_id
-                   AND i.task_id = f.task_id
-                   AND COALESCE(JSON_VALUE(i.[data], '$.nombre_archivo'), JSON_VALUE(i.[data], '$.filename')) = f.filename))
-              AND TRY_CONVERT(int, JSON_VALUE(i.[data], '$.pagina')) BETWEEN 1 AND {pageCount}
-            """).ToListAsync(cancellationToken);
         var predicted = predictedPages.ToHashSet();
-        var processed = processedPages.ToHashSet();
-        return Enumerable.Range(1, pageCount).Select(page => new ProductionInventoryPageStatus(page,
-            predicted.Contains(page) ? "Con resultado" : processed.Contains(page) ? "Procesada sin resultado" : "Pendiente")).ToArray();
+        return Enumerable.Range(1, pageCount)
+            .Where(page => !pendingOnly || !predicted.Contains(page))
+            .Select(page => new ProductionInventoryPageStatus(page,
+                predicted.Contains(page) ? "Revisada" : "Pendiente de revisión")).ToArray();
     }
 
     public async Task<IReadOnlyList<ProductionNote>> GetNotesAsync(
