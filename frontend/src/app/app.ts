@@ -19,6 +19,7 @@ export class App {
   readonly empresa = this.auth.empresa;
   readonly isAdmin = this.auth.isAdmin;
   readonly isSuperAdmin = this.auth.isSuperAdmin;
+  readonly isGlobalAdmin = this.auth.isGlobalAdmin;
   readonly canImport = this.auth.canImport;
   readonly sidebarCollapsed = signal(false);
   readonly mobileNavigationOpen = signal(false);

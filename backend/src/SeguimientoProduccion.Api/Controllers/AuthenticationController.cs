@@ -14,10 +14,11 @@ public sealed class AuthenticationController(AuthenticationService authenticatio
     [AllowAnonymous]
     [EnableRateLimiting("login")]
     [HttpPost("login")]
-    public async Task<ActionResult<TenantSelectionResponse>> Login(LoginRequest request, CancellationToken cancellationToken)
+    public async Task<IActionResult> Login(LoginRequest request, CancellationToken cancellationToken)
     {
         var user = await authentication.AuthenticateAsync(request.Username, request.Password, cancellationToken);
         if (user is null) return Unauthorized(new { error = "Usuario o contraseña incorrectos." });
+        if (user.IsSuperAdmin) return Ok(tokens.IssueGlobalAdmin(user));
         var empresas = await authentication.GetEmpresasAsync(user, cancellationToken);
         if (empresas.Count == 0) return StatusCode(403, new { error = "Tu cuenta no tiene empresas activas asignadas." });
         return Ok(tokens.IssueSelection(user, empresas));
@@ -29,6 +30,10 @@ public sealed class AuthenticationController(AuthenticationService authenticatio
     public async Task<ActionResult<LoginResponse>> SelectCompany(TenantSelectionRequest request, CancellationToken cancellationToken)
     {
         var principal = tokens.ValidateSelectionToken(request.SelectionToken);
+        if (principal is null && User.Identity?.IsAuthenticated == true
+            && User.FindFirstValue("global_admin") == "true"
+            && User.FindFirstValue("is_super_admin") == "true")
+            principal = User;
         if (!int.TryParse(principal?.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
             return Unauthorized(new { error = "La selección de empresa venció. Inicia sesión de nuevo." });
         var user = await authentication.GetUserAsync(userId, cancellationToken);
@@ -40,12 +45,13 @@ public sealed class AuthenticationController(AuthenticationService authenticatio
     [AllowAnonymous]
     [EnableRateLimiting("login")]
     [HttpPost("bootstrap")]
-    public async Task<ActionResult<TenantSelectionResponse>> Bootstrap(BootstrapAdminRequest request, CancellationToken cancellationToken)
+    public async Task<IActionResult> Bootstrap(BootstrapAdminRequest request, CancellationToken cancellationToken)
     {
         if (!environment.IsDevelopment()) return NotFound();
         if (await authentication.HasAnyUsersAsync(cancellationToken))
             return Conflict(new { error = "El asistente de configuración solo funciona cuando no hay cuentas." });
         var user = await authentication.CreateOrUpdateBootstrapAdminAsync(request.Username, request.Password, cancellationToken);
+        if (user.IsSuperAdmin) return Ok(tokens.IssueGlobalAdmin(user));
         var empresas = await authentication.GetEmpresasAsync(user, cancellationToken);
         if (empresas.Count == 0) return StatusCode(403, new { error = "Crea y activa una empresa antes de iniciar sesión." });
         return Ok(tokens.IssueSelection(user, empresas));

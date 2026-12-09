@@ -1,7 +1,7 @@
 <ng-template #profileFacts let-account>
   <span class="profile-facts">
     <span *ngIf="empresa() as company">Empresa · {{ company.nombre }}</span>
-    <span *ngIf="account.isSuperAdmin">Superadministrador</span>
+    <span *ngIf="account.isSuperAdmin">Administrador</span>
     <span>Creación · {{ (account.createdAt | date:'dd/MM/yyyy HH:mm':'-0500') || 'Sin fecha' }}</span>
     <span>Actualización · {{ (account.updatedAt | date:'dd/MM/yyyy HH:mm':'-0500') || 'Sin fecha' }}</span>
   </span>
@@ -101,6 +101,7 @@
           <p>ID {{ draft.id }} · {{ roleLabel(draft.role) }}</p></div>
         <button type="button" class="icon-button" aria-label="Cerrar" [disabled]="editBusy()" (click)="requestUserClose(userDialog)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button>
       </header>
+      <p class="feedback error" *ngIf="!draft.isActive" role="status">Cuenta inactiva. Puedes reactivarla desde este formulario.</p>
       <ng-container *ngTemplateOutlet="profileFacts; context: { $implicit: draft }"></ng-container>
       <form class="user-edit-form" (ngSubmit)="saveUser(draft)">
         <fieldset class="user-edit-fields" [disabled]="editBusy()"><legend class="visually-hidden">Modificar datos de la cuenta</legend>
@@ -108,9 +109,9 @@
             <div class="edit-section-heading"><span class="edit-section-icon" aria-hidden="true">↗</span><div><h3 id="edit-access-title">Acceso y permisos</h3><p>Define qué puede hacer esta cuenta.</p></div></div>
             <div class="account-name-field"><label for="edit-username">Nombre de usuario</label><input id="edit-username" name="username" type="text" [(ngModel)]="draft.username" required maxlength="250" autocomplete="username"></div>
             <fieldset class="role-options"><legend>Rol del usuario</legend>
-              <label class="role-option"><input #editRole type="radio" name="role" value="user" [(ngModel)]="draft.role"><span class="role-option-copy"><strong>Usuario</strong><small>Consulta y trabaja en sus tareas asignadas.</small></span><span class="role-radio-mark" aria-hidden="true"></span></label>
+              <label class="role-option"><input #editRole type="radio" name="role" value="user" [(ngModel)]="draft.role"><span class="role-option-copy"><strong>Usuario de calidad</strong><small>Consulta y trabaja en sus tareas asignadas.</small></span><span class="role-radio-mark" aria-hidden="true"></span></label>
               <label class="role-option"><input type="radio" name="role" value="encargado" [(ngModel)]="draft.role"><span class="role-option-copy"><strong>Encargado</strong><small>Coordina el equipo y sus asignaciones.</small></span><span class="role-radio-mark" aria-hidden="true"></span></label>
-              <label class="role-option"><input type="radio" name="role" value="admin" [(ngModel)]="draft.role"><span class="role-option-copy"><strong>Administrador</strong><small>Gestiona usuarios y configuración de la empresa.</small></span><span class="role-radio-mark" aria-hidden="true"></span></label>
+              <label class="role-option"><input type="radio" name="role" value="admin" [(ngModel)]="draft.role"><span class="role-option-copy"><strong>Coordinador de calidad</strong><small>Gestiona usuarios y configuración de la empresa.</small></span><span class="role-radio-mark" aria-hidden="true"></span></label>
             </fieldset>
             <label class="account-status-control"><input name="active" type="checkbox" [(ngModel)]="draft.isActive"><span class="status-toggle-copy"><strong>Cuenta activa</strong><small>{{ draft.isActive ? 'Puede iniciar sesión y usar el sistema.' : 'No podrá iniciar sesión mientras esté desactivada.' }}</small></span><span class="status-toggle" aria-hidden="true"></span></label>
           </section>

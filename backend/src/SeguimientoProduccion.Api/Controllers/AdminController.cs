@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SeguimientoProduccion.Api.Contracts;
@@ -22,13 +23,28 @@ public sealed class AdminController(AuthenticationService authentication, Produc
     public async Task<IActionResult> CreateCompany(EmpresaCreateRequest request, CancellationToken cancellationToken)
     {
         if (!CurrentActor.IsSuperAdmin) return Forbid();
-        var result = await empresas.CreateAsync(request.Codigo, request.Nombre, cancellationToken);
+        var result = await empresas.CreateAsync(request.Nombre, cancellationToken);
         return FromResult(result, company => Created("/api/admin/companies", ToEmpresaResponse(company)));
     }
 
+    [HttpPut("companies/{id:int}")]
+    public async Task<IActionResult> UpdateCompany(int id, EmpresaUpdateRequest request, CancellationToken cancellationToken)
+    {
+        if (!CurrentActor.IsSuperAdmin) return Forbid();
+        return FromResult(await empresas.UpdateAsync(id, request.Nombre, request.IsActive, cancellationToken), company => Ok(ToEmpresaResponse(company)));
+    }
+
     [HttpGet("users")]
-    public async Task<IActionResult> GetUsers(CancellationToken cancellationToken) =>
-        Ok((await authentication.GetUsersAsync(cancellationToken)).Select(ToSafeUser).ToArray());
+    public async Task<IActionResult> GetUsers([FromQuery] int? empresaId, CancellationToken cancellationToken)
+    {
+        if (User.FindFirstValue("global_admin") == "true")
+        {
+            if (empresaId is null or <= 0) return BadRequest(new { error = "Selecciona una empresa para consultar sus usuarios." });
+            return Ok((await authentication.GetUsersForEmpresaAsync(empresaId.Value, cancellationToken)).Select(ToSafeUser).ToArray());
+        }
+        if (empresaId is not null) return Forbid();
+        return Ok((await authentication.GetUsersAsync(cancellationToken)).Select(ToSafeUser).ToArray());
+    }
 
     [HttpPost("users")]
     public async Task<IActionResult> CreateUser(UserCreateRequest request, CancellationToken cancellationToken)
@@ -39,10 +55,21 @@ public sealed class AdminController(AuthenticationService authentication, Produc
         if (role is null) return BadRequest(new { error = "El rol debe ser admin, encargado o user." });
         if (await authentication.FindUserByUsernameAsync(request.Username, cancellationToken) is not null)
             return Conflict(new { error = "Ese nombre de usuario ya existe." });
-        var user = await authentication.SaveUserAsync(new AppUser
+        var draft = new AppUser
         {
             Username = request.Username.Trim(), Role = role, IsAdmin = false, IsActive = true
-        }, request.Password, cancellationToken);
+        };
+        AppUser user;
+        if (User.FindFirstValue("global_admin") == "true")
+        {
+            if (request.EmpresaId is null or <= 0) return BadRequest(new { error = "Selecciona la empresa del usuario." });
+            user = await authentication.SaveUserForEmpresaAsync(draft, request.EmpresaId.Value, request.Password, cancellationToken);
+        }
+        else
+        {
+            if (request.EmpresaId is not null) return Forbid();
+            user = await authentication.SaveUserAsync(draft, request.Password, cancellationToken);
+        }
         return Created($"/api/admin/users/{user.Id}", ToSafeUser(user));
     }
 
@@ -54,7 +81,18 @@ public sealed class AdminController(AuthenticationService authentication, Produc
         if (role is null) return BadRequest(new { error = "El rol debe ser admin, encargado o user." });
         if (request.Password is { Length: > 0 } password && password.Length < 12)
             return BadRequest(new { error = "La nueva contraseña debe tener al menos 12 caracteres." });
-        var existingUsers = await authentication.GetUsersAsync(cancellationToken);
+        IReadOnlyList<AppUser> existingUsers;
+        var globalAdmin = User.FindFirstValue("global_admin") == "true";
+        if (globalAdmin)
+        {
+            if (request.EmpresaId is null or <= 0) return BadRequest(new { error = "Selecciona la empresa del usuario." });
+            existingUsers = await authentication.GetUsersForEmpresaAsync(request.EmpresaId.Value, cancellationToken);
+        }
+        else
+        {
+            if (request.EmpresaId is not null) return Forbid();
+            existingUsers = await authentication.GetUsersAsync(cancellationToken);
+        }
         var user = existingUsers.FirstOrDefault(item => item.Id == id);
         if (user is null) return NotFound();
         var duplicateName = await authentication.FindUserByUsernameAsync(request.Username, cancellationToken);
@@ -66,7 +104,10 @@ public sealed class AdminController(AuthenticationService authentication, Produc
         user.Role = role;
         user.IsAdmin = role == "admin";
         user.IsActive = request.IsActive;
-        await authentication.SaveUserAsync(user, request.Password, cancellationToken);
+        if (globalAdmin)
+            await authentication.SaveUserForEmpresaAsync(user, request.EmpresaId!.Value, request.Password, cancellationToken);
+        else
+            await authentication.SaveUserAsync(user, request.Password, cancellationToken);
         return Ok(ToSafeUser(user));
     }
 

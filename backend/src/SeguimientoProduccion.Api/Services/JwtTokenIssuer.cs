@@ -43,6 +43,23 @@ public sealed class JwtTokenIssuer(byte[] signingKey, string issuer, string audi
             new TenantOption(access.Empresa.Id, access.Empresa.Codigo, access.Empresa.Nombre, role));
     }
 
+    public LoginResponse IssueGlobalAdmin(AppUser user)
+    {
+        var now = clock.GetUtcNow();
+        var expires = now.AddHours(8);
+        var claims = new[]
+        {
+            new Claim(ClaimTypes.NameIdentifier, user.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+            new Claim(ClaimTypes.Name, user.Username),
+            new Claim(ClaimTypes.Role, "admin"),
+            new Claim("is_admin", "true"),
+            new Claim("is_super_admin", "true"),
+            new Claim("global_admin", "true")
+        };
+        return new LoginResponse(WriteToken(claims, now, expires), expires,
+            new SafeUser(user.Id, user.Username, "admin", true, user.IsActive, true), null);
+    }
+
     public ClaimsPrincipal? ValidateSelectionToken(string token)
     {
         try

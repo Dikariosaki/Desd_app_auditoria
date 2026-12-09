@@ -51,9 +51,14 @@ public static class AuthenticationServiceCollectionExtensions
                     if (!int.TryParse(idValue, out var id)) { context.Fail("Token sin identidad válida."); return; }
                     var repository = context.HttpContext.RequestServices.GetRequiredService<IProductionRepository>();
                     var empresaValue = context.Principal?.FindFirstValue("empresa_id");
-                    if (!int.TryParse(empresaValue, out var empresaId)) { context.Fail("El token no tiene una empresa seleccionada."); return; }
                     var user = await repository.FindGlobalUserByIdAsync(id, context.HttpContext.RequestAborted);
                     if (user is null || !user.IsActive) { context.Fail("La cuenta está inactiva."); return; }
+                    if (context.Principal?.FindFirstValue("global_admin") == "true")
+                    {
+                        if (!user.IsSuperAdmin) context.Fail("La cuenta no tiene acceso global.");
+                        return;
+                    }
+                    if (!int.TryParse(empresaValue, out var empresaId)) { context.Fail("El token no tiene una empresa seleccionada."); return; }
                     var access = await repository.GetEmpresaAccessAsync(id, empresaId, user.IsSuperAdmin, context.HttpContext.RequestAborted);
                     if (access is null) { context.Fail("La cuenta no tiene acceso a la empresa seleccionada."); return; }
                     if (context.Principal?.Identity is not ClaimsIdentity identity) { context.Fail("Identidad no válida."); return; }

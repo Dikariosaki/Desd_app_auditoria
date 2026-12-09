@@ -1,7 +1,7 @@
 import { computed, Injectable, OnDestroy, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable, tap } from 'rxjs';
-import { LoginResponse, SafeUser, TenantSelectionResponse } from './models';
+import { AuthenticationResponse, LoginResponse, SafeUser, TenantSelectionResponse } from './models';
 
 const storageKey = 'desd.session.v2';
 
@@ -12,7 +12,9 @@ function validSession(value: LoginResponse | null): value is LoginResponse {
     && !!user && Number.isInteger(user.id) && typeof user.username === 'string'
     && typeof user.role === 'string' && typeof user.isAdmin === 'boolean' && user.isActive === true
     && typeof user.isSuperAdmin === 'boolean'
-    && Number.isInteger(value.empresa?.id) && typeof value.empresa?.nombre === 'string';
+    && (value.empresa === null
+      ? user.isSuperAdmin
+      : Number.isInteger(value.empresa?.id) && typeof value.empresa?.nombre === 'string');
 }
 
 @Injectable({ providedIn: 'root' })
@@ -24,6 +26,7 @@ export class AuthService implements OnDestroy {
   readonly empresa = computed(() => this.session()?.empresa ?? null);
   readonly isAdmin = computed(() => this.user()?.isAdmin === true || this.user()?.role.toLowerCase() === 'admin');
   readonly isSuperAdmin = computed(() => this.user()?.isSuperAdmin === true);
+  readonly isGlobalAdmin = computed(() => this.isSuperAdmin() && this.empresa() === null);
   readonly canImport = computed(() => this.isAdmin() || ['encargado', 'manager'].includes(this.user()?.role.toLowerCase() ?? ''));
   readonly expired = signal(false);
 
@@ -43,18 +46,24 @@ export class AuthService implements OnDestroy {
     }
   }
 
-  login(username: string, password: string): Observable<TenantSelectionResponse> {
-    return this.http.post<TenantSelectionResponse>('/api/auth/login', { username, password });
+  login(username: string, password: string): Observable<AuthenticationResponse> {
+    return this.http.post<AuthenticationResponse>('/api/auth/login', { username, password });
   }
 
-  bootstrapAdmin(username: string, password: string): Observable<TenantSelectionResponse> {
-    return this.http.post<TenantSelectionResponse>('/api/auth/bootstrap', { username, password });
+  bootstrapAdmin(username: string, password: string): Observable<AuthenticationResponse> {
+    return this.http.post<AuthenticationResponse>('/api/auth/bootstrap', { username, password });
   }
 
   selectCompany(selectionToken: string, empresaId: number): Observable<LoginResponse> {
     return this.http.post<LoginResponse>('/api/auth/select-company', { selectionToken, empresaId })
       .pipe(tap(result => this.save(result)));
   }
+
+  enterCompany(empresaId: number): Observable<LoginResponse> {
+    return this.selectCompany('global-admin', empresaId);
+  }
+
+  saveGlobalAdmin(session: LoginResponse): void { this.save(session); }
 
   token(): string | null {
     const session = this.session();

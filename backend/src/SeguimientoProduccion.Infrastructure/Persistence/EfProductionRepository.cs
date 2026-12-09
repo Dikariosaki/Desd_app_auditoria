@@ -52,10 +52,23 @@ public sealed class EfProductionRepository(ProductionDbContext db) : IProduction
 
     public async Task<Empresa> CreateEmpresaAsync(Empresa empresa, CancellationToken cancellationToken)
     {
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         empresa.IsActive = true;
         db.Empresas.Add(empresa);
         await db.SaveChangesAsync(cancellationToken);
+        empresa.Codigo = $"EMP-{empresa.Id:D6}";
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return empresa;
+    }
+
+    public async Task SaveEmpresaAsync(Empresa empresa, CancellationToken cancellationToken)
+    {
+        var existing = await db.Empresas.SingleOrDefaultAsync(item => item.Id == empresa.Id, cancellationToken)
+            ?? throw new InvalidOperationException("La empresa no existe.");
+        existing.Nombre = empresa.Nombre;
+        existing.IsActive = empresa.IsActive;
+        await db.SaveChangesAsync(cancellationToken);
     }
 
     public async Task<IReadOnlyList<AppUser>> GetUsersAsync(CancellationToken cancellationToken)
@@ -71,6 +84,27 @@ public sealed class EfProductionRepository(ProductionDbContext db) : IProduction
                 Role = item.Role, IsAdmin = item.Role == "admin", IsActive = item.User.IsActive && item.IsActive,
                 IsSuperAdmin = item.User.IsSuperAdmin, CreatedAt = item.User.CreatedAt, UpdatedAt = item.User.UpdatedAt };
             return copy;
+        }).ToArray();
+    }
+
+    public async Task<IReadOnlyList<AppUser>> GetUsersForEmpresaAsync(int empresaId, CancellationToken cancellationToken)
+    {
+        var users = await (from membership in db.EmpresaUsuarios.IgnoreQueryFilters().AsNoTracking()
+                           join user in db.Users.IgnoreQueryFilters().AsNoTracking() on membership.UserId equals user.Id
+                           where membership.EmpresaId == empresaId
+                           orderby user.Username
+                           select new { User = user, membership.Role, membership.IsActive }).ToListAsync(cancellationToken);
+        return users.Select(item => new AppUser
+        {
+            Id = item.User.Id,
+            Username = item.User.Username,
+            PasswordHash = item.User.PasswordHash,
+            Role = item.Role,
+            IsAdmin = item.Role == "admin",
+            IsActive = item.User.IsActive && item.IsActive,
+            IsSuperAdmin = item.User.IsSuperAdmin,
+            CreatedAt = item.User.CreatedAt,
+            UpdatedAt = item.User.UpdatedAt
         }).ToArray();
     }
 
@@ -111,6 +145,46 @@ public sealed class EfProductionRepository(ProductionDbContext db) : IProduction
             membership.IsActive = user.IsActive;
             user.UpdatedAt = existing.UpdatedAt = DateTime.UtcNow;
         }
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task SaveUserForEmpresaAsync(AppUser user, int empresaId, CancellationToken cancellationToken)
+    {
+        var companyIsActive = await db.Empresas.IgnoreQueryFilters()
+            .Where(company => company.Id == empresaId)
+            .Select(company => (bool?)company.IsActive)
+            .SingleOrDefaultAsync(cancellationToken);
+        if (companyIsActive is null || user.Id == 0 && !companyIsActive.Value)
+            throw new InvalidOperationException("La empresa no existe o está inactiva.");
+
+        var membership = await db.EmpresaUsuarios.IgnoreQueryFilters()
+            .SingleOrDefaultAsync(item => item.EmpresaId == empresaId && item.UserId == user.Id, cancellationToken);
+        if (user.Id == 0)
+        {
+            user.IsActive = true;
+            user.IsSuperAdmin = false;
+            user.CreatedAt = DateTime.UtcNow;
+            user.UpdatedAt = user.CreatedAt;
+            db.Users.Add(user);
+            await db.SaveChangesAsync(cancellationToken);
+            membership = new EmpresaUsuario { EmpresaId = empresaId, UserId = user.Id };
+            db.EmpresaUsuarios.Add(membership);
+        }
+        else
+        {
+            var existing = await db.Users.IgnoreQueryFilters().SingleOrDefaultAsync(item => item.Id == user.Id, cancellationToken)
+                ?? throw new InvalidOperationException("La cuenta no existe.");
+            if (existing.IsSuperAdmin) throw new InvalidOperationException("No se puede administrar al administrador global como usuario de un tenant.");
+            if (membership is null) throw new InvalidOperationException("El usuario no pertenece a la empresa seleccionada.");
+            existing.Username = user.Username;
+            existing.PasswordHash = user.PasswordHash;
+            existing.UpdatedAt = DateTime.UtcNow;
+            membership.Role = user.Role;
+            membership.IsActive = user.IsActive;
+            user.UpdatedAt = existing.UpdatedAt;
+        }
+        membership.Role = user.Role;
+        membership.IsActive = user.IsActive;
         await db.SaveChangesAsync(cancellationToken);
     }
 

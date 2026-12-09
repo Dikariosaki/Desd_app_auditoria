@@ -59,8 +59,20 @@ export class ApiService {
 
   users(): Observable<UserAccount[]> { return this.http.get<UserAccount[]>('/api/admin/users'); }
   companies(): Observable<Company[]> { return this.http.get<Company[]>('/api/admin/companies'); }
-  createCompany(input: { codigo: string; nombre: string }): Observable<Company> {
+  createCompany(input: { nombre: string }): Observable<Company> {
     return this.http.post<Company>('/api/admin/companies', input);
+  }
+  updateCompany(id: number, input: { nombre: string; isActive: boolean }): Observable<Company> {
+    return this.http.put<Company>(`/api/admin/companies/${id}`, input);
+  }
+  tenantUsers(empresaId: number): Observable<UserAccount[]> {
+    return this.http.get<UserAccount[]>('/api/admin/users', { params: { empresaId } });
+  }
+  createTenantUser(input: { username: string; password: string; role: string; empresaId: number }): Observable<UserAccount> {
+    return this.http.post<UserAccount>('/api/admin/users', input);
+  }
+  updateTenantUser(id: number, input: { username: string; role: string; isActive: boolean; password?: string; empresaId: number }): Observable<UserAccount> {
+    return this.http.put<UserAccount>(`/api/admin/users/${id}`, input);
   }
   createUser(input: { username: string; password: string; role: string }): Observable<UserAccount> {
     return this.http.post<UserAccount>('/api/admin/users', input);

@@ -30,6 +30,9 @@ public sealed class AuthenticationService(IProductionRepository repository, IPas
     public async Task<IReadOnlyList<AppUser>> GetUsersAsync(CancellationToken cancellationToken) =>
         await repository.GetUsersAsync(cancellationToken);
 
+    public Task<IReadOnlyList<AppUser>> GetUsersForEmpresaAsync(int empresaId, CancellationToken cancellationToken) =>
+        repository.GetUsersForEmpresaAsync(empresaId, cancellationToken);
+
     public Task<bool> HasAnyUsersAsync(CancellationToken cancellationToken) => repository.HasAnyUsersAsync(cancellationToken);
 
     public async Task<AppUser?> GetUserAsync(int id, CancellationToken cancellationToken) =>
@@ -48,6 +51,13 @@ public sealed class AuthenticationService(IProductionRepository repository, IPas
     {
         if (!string.IsNullOrWhiteSpace(password)) user.PasswordHash = passwordHasher.Hash(password);
         await repository.SaveUserAsync(user, cancellationToken);
+        return user;
+    }
+
+    public async Task<AppUser> SaveUserForEmpresaAsync(AppUser user, int empresaId, string? password, CancellationToken cancellationToken)
+    {
+        if (!string.IsNullOrWhiteSpace(password)) user.PasswordHash = passwordHasher.Hash(password);
+        await repository.SaveUserForEmpresaAsync(user, empresaId, cancellationToken);
         return user;
     }
 }

@@ -141,9 +141,9 @@ export class AdminPanelComponent {
 
   roleLabel(role: string): string {
     const normalized = role.toLowerCase();
-    if (normalized === 'admin') return 'Administrador';
+    if (normalized === 'admin') return 'Coordinador de calidad';
     if (normalized === 'encargado' || normalized === 'manager') return 'Encargado';
-    return 'Usuario';
+    return 'Usuario de calidad';
   }
 
   dismissUserDialog(event: MouseEvent): void {

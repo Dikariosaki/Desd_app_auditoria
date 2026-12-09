@@ -11,8 +11,10 @@ export interface LoginResponse {
   accessToken: string;
   expiresAt: string;
   user: SafeUser;
-  empresa: TenantOption;
+  empresa: TenantOption | null;
 }
+
+export type AuthenticationResponse = LoginResponse | TenantSelectionResponse;
 
 export interface TenantOption {
   id: number;

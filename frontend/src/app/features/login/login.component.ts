@@ -5,7 +5,7 @@ import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { AuthService } from '../../core/auth.service';
-import { LoginResponse, TenantSelectionResponse } from '../../core/models';
+import { AuthenticationResponse, LoginResponse, TenantSelectionResponse } from '../../core/models';
 
 @Component({
   selector: 'app-login',
@@ -32,7 +32,7 @@ export class LoginComponent {
     this.submitting.set(true);
     this.error.set('');
     const selection = this.tenantSelection();
-    const request: Observable<TenantSelectionResponse | LoginResponse> = selection
+    const request: Observable<AuthenticationResponse | LoginResponse> = selection
       ? this.auth.selectCompany(selection.selectionToken, Number(this.selectedEmpresaId))
       : this.bootstrapMode()
         ? this.auth.bootstrapAdmin(this.username, this.password)
@@ -42,9 +42,11 @@ export class LoginComponent {
       next: result => {
         this.submitting.set(false);
         if ('accessToken' in result) {
+          this.auth.saveGlobalAdmin(result);
           const requested = this.route.snapshot.queryParamMap.get('volver') ?? '';
-          const target = /^\/(produccion|inventario|importaciones|administracion)(?:[?#]|$)/.test(requested)
-            ? requested : '/produccion';
+          const target = result.user.isSuperAdmin
+            ? '/plataforma'
+            : /^\/(produccion|inventario|importaciones|administracion)(?:[?#]|$)/.test(requested) ? requested : '/produccion';
           void this.router.navigateByUrl(target, { replaceUrl: true });
           return;
         }
