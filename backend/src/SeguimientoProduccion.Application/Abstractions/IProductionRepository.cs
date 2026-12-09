@@ -24,8 +24,8 @@ public interface IProductionRepository
     Task SaveUserForEmpresaAsync(AppUser user, int empresaId, CancellationToken cancellationToken);
     Task SaveBootstrapAdminAsync(AppUser user, CancellationToken cancellationToken);
     Task<IReadOnlySet<string>> FindExistingEntryIdsAsync(IEnumerable<string> ids, CancellationToken cancellationToken);
-    Task<IReadOnlyList<ProductionEntry>> FindEntriesAsync(IEnumerable<string> ids, CancellationToken cancellationToken);
-    Task<ProductionEntry?> FindEntryAsync(string id, CancellationToken cancellationToken);
+    Task<IReadOnlyList<ProductionEntry>> FindEntriesAsync(IEnumerable<string> ids, CancellationToken cancellationToken, bool includeEvidence = false);
+    Task<ProductionEntry?> FindEntryAsync(string id, CancellationToken cancellationToken, bool includeEvidence = true);
     Task<IReadOnlyList<ProductionEntry>> SearchEntriesAsync(
         string? query, int? selectedUserId, IReadOnlyCollection<int> visibleUserIds, bool allUsers,
         bool includeUnassigned, DateTimeOffset? fromUtc, DateTimeOffset? toUtc, int take,
@@ -33,6 +33,9 @@ public interface IProductionRepository
     Task<(IReadOnlyList<ProductionInventoryBox> Items, int Total)> GetInventoryBoxesAsync(
         string? query, int? selectedUserId, IReadOnlyCollection<int> visibleUserIds, bool allUsers,
         bool includeUnassigned, DateTimeOffset? fromUtc, DateTimeOffset? toUtc, int page, int pageSize,
+        CancellationToken cancellationToken);
+    Task<(IReadOnlyList<ProductionEntry> Items, int Total)> GetInventoryRecordsAsync(
+        ProductionInventoryFilters filters, IReadOnlyCollection<int> visibleUserIds, bool allUsers, int page, int pageSize,
         CancellationToken cancellationToken);
     Task<(IReadOnlyList<ProductionEntry> Items, int Total)> GetInventoryEntriesForBoxAsync(
         string processingBox, string? query, int? selectedUserId, IReadOnlyCollection<int> visibleUserIds,

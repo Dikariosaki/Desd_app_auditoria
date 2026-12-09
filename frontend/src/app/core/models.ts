@@ -115,8 +115,29 @@ export interface ProductionRecord {
 }
 
 export interface ProductionInventoryBox { processingBox: string; fileCount: number; }
+export interface InventoryRecordPage { items: ProductionRecord[]; page: number; pageSize: number; total: number; }
+export interface InventoryRecordFilters {
+  reception?: string;
+  type?: string;
+  leader?: string;
+  responsibleId?: number;
+  unassigned?: boolean;
+}
+export interface InventoryRecordDraft {
+  id: string;
+  receptionDate: string;
+  pysBox: string;
+  processingBox: string;
+  seriesOrSubseries: string;
+  storageUnit: string;
+  type: string;
+  number: string;
+  observations: string;
+  additional: string;
+  leader: string;
+}
 export interface ProductionInventoryBoxPage { items: ProductionInventoryBox[]; page: number; pageSize: number; total: number; }
-export interface ProductionInventoryFile { id: string; fileName: string | null; totalPages: number | null; auditStatus: string | null; assignedUserId: number | null; status: string; }
+export interface ProductionInventoryFile { id: string; fileName: string | null; totalPages: number | null; auditStatus: string | null; assignedUserId: number | null; status: string; evidence?: LoadEvidence | null; }
 export interface ProductionInventoryFilePage { items: ProductionInventoryFile[]; page: number; pageSize: number; total: number; }
 export interface ProductionInventoryPageStatus { page: number; status: 'Pendiente' | 'Procesada sin resultado' | 'Con resultado'; }
 export interface ProductionInventoryFileDetail { id: string; fileName: string | null; totalPages: number | null; auditStatus: string | null; pages: ProductionInventoryPageStatus[]; }
@@ -134,6 +155,7 @@ export interface RecordLookup {
   exists: boolean;
   record: ProductionRecord | null;
   notes: ProductionNote[];
+  audit: ProductionInventoryFileDetail | null;
 }
 
 export interface ImportRowError {

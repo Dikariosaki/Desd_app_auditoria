@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Data.SqlClient;
 using System.Text.Json;
 using SeguimientoProduccion.Application.Abstractions;
 using SeguimientoProduccion.Application.Contracts;
@@ -268,17 +269,24 @@ public sealed class EfProductionRepository(ProductionDbContext db) : IProduction
         return result;
     }
 
-    public async Task<IReadOnlyList<ProductionEntry>> FindEntriesAsync(IEnumerable<string> ids, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<ProductionEntry>> FindEntriesAsync(IEnumerable<string> ids, CancellationToken cancellationToken,
+        bool includeEvidence = false)
     {
         var candidates = ids.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var result = new List<ProductionEntry>();
+        var entries = db.Entries.AsNoTracking();
+        if (includeEvidence) entries = entries.Include(entry => entry.Evidence);
         foreach (var chunk in candidates.Chunk(1_500))
-            result.AddRange(await db.Entries.AsNoTracking().Where(entry => chunk.Contains(entry.Id)).ToListAsync(cancellationToken));
+            result.AddRange(await entries.Where(entry => chunk.Contains(entry.Id)).ToListAsync(cancellationToken));
         return result;
     }
 
-    public Task<ProductionEntry?> FindEntryAsync(string id, CancellationToken cancellationToken) =>
-        db.Entries.AsNoTracking().Include(entry => entry.Evidence).SingleOrDefaultAsync(entry => entry.Id == id, cancellationToken);
+    public Task<ProductionEntry?> FindEntryAsync(string id, CancellationToken cancellationToken, bool includeEvidence = true)
+    {
+        var entries = db.Entries.AsNoTracking();
+        if (includeEvidence) entries = entries.Include(entry => entry.Evidence);
+        return entries.SingleOrDefaultAsync(entry => entry.Id == id, cancellationToken);
+    }
 
     public async Task<IReadOnlyList<ProductionEntry>> SearchEntriesAsync(
         string? query, int? selectedUserId, IReadOnlyCollection<int> visibleUserIds, bool allUsers,
@@ -287,6 +295,33 @@ public sealed class EfProductionRepository(ProductionDbContext db) : IProduction
     {
         return await FilterEntries(query, selectedUserId, visibleUserIds, allUsers, includeUnassigned, fromUtc, toUtc)
             .Include(entry => entry.Evidence).OrderBy(entry => entry.Id).Take(take).ToListAsync(cancellationToken);
+    }
+
+    public async Task<(IReadOnlyList<ProductionEntry> Items, int Total)> GetInventoryRecordsAsync(
+        ProductionInventoryFilters filters, IReadOnlyCollection<int> visibleUserIds, bool allUsers, int page, int pageSize,
+        CancellationToken cancellationToken)
+    {
+        var entries = FilterEntries(null, filters.ResponsibleId, visibleUserIds, allUsers, false, null, null);
+        if (filters.Unassigned) entries = entries.Where(entry => entry.AssignedUserId == null);
+        if (!string.IsNullOrWhiteSpace(filters.Reception))
+        {
+            var reception = filters.Reception.Trim().ToUpperInvariant();
+            entries = entries.Where(entry => entry.ReceptionDateRaw.ToUpper().Contains(reception));
+        }
+        if (!string.IsNullOrWhiteSpace(filters.Type))
+        {
+            var type = filters.Type.Trim().ToUpperInvariant();
+            entries = entries.Where(entry => entry.Type.ToUpper().Contains(type));
+        }
+        if (!string.IsNullOrWhiteSpace(filters.Leader))
+        {
+            var leader = filters.Leader.Trim().ToUpperInvariant();
+            entries = entries.Where(entry => entry.LeaderName.ToUpper().Contains(leader));
+        }
+        var total = await entries.CountAsync(cancellationToken);
+        var items = await entries.OrderBy(entry => entry.Id).Skip((page - 1) * pageSize)
+            .Take(pageSize).ToListAsync(cancellationToken);
+        return (items, total);
     }
 
     public async Task<(IReadOnlyList<ProductionInventoryBox> Items, int Total)> GetInventoryBoxesAsync(
@@ -410,7 +445,11 @@ public sealed class EfProductionRepository(ProductionDbContext db) : IProduction
         await db.SaveChangesAsync(cancellationToken);
         foreach (var entry in entries) entry.ImportBatchId = batch.Id;
         db.Entries.AddRange(entries);
-        await db.SaveChangesAsync(cancellationToken);
+        try { await db.SaveChangesAsync(cancellationToken); }
+        catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 })
+        {
+            throw new DuplicateInventoryIdException(ex);
+        }
         if (transaction is not null) await transaction.CommitAsync(cancellationToken);
     }
 

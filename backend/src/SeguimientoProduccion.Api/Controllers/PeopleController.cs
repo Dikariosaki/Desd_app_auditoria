@@ -10,9 +10,9 @@ namespace SeguimientoProduccion.Api.Controllers;
 public sealed class PeopleController(ProductionService production) : ApiControllerBase
 {
     [HttpGet]
-    public async Task<IActionResult> Get(CancellationToken cancellationToken)
+    public async Task<IActionResult> Get(CancellationToken cancellationToken, [FromQuery] bool includeInactive = false)
     {
-        var result = await production.GetVisiblePeopleAsync(CurrentActor, cancellationToken);
+        var result = await production.GetVisiblePeopleAsync(CurrentActor, cancellationToken, includeInactive);
         return FromResult(result, users => Ok(users.Select(user => new PersonResponse(user.Id, user.Username,
             user.HasAdministratorAccess ? "admin" : user.Role)).ToArray()));
     }

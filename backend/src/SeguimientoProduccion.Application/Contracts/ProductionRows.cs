@@ -39,8 +39,10 @@ public sealed record ProductionSearch(
 public sealed record ProductionInventoryBox(string ProcessingBox, int FileCount);
 public sealed record ProductionInventoryBoxPage(IReadOnlyList<ProductionInventoryBox> Items, int Page, int PageSize, int Total);
 public sealed record ProductionInventoryFile(string Id, string? FileName, int? TotalPages, string? AuditStatus,
-    int? AssignedUserId, string Status);
+    int? AssignedUserId, string Status, Domain.LoadEvidence? Evidence = null);
 public sealed record ProductionInventoryFilePage(IReadOnlyList<ProductionInventoryFile> Items, int Page, int PageSize, int Total);
+public sealed record ProductionInventoryRecordPage(IReadOnlyList<Domain.ProductionEntry> Items, int Page, int PageSize, int Total);
+public sealed record ProductionInventoryFilters(string? Reception, string? Type, string? Leader, int? ResponsibleId, bool Unassigned);
 public sealed record ProductionInventoryPageStatus(int Page, string Status);
 public sealed record ProductionInventoryFileDetail(string Id, string? FileName, int? TotalPages, string? AuditStatus,
     IReadOnlyList<ProductionInventoryPageStatus> Pages);
@@ -100,7 +102,8 @@ public sealed record AuditResultPageRow(int Page, bool Rotation, decimal? Rotati
 public sealed record DailyProduction(DateOnly Date, int Completed);
 public sealed record PersonProduction(int? UserId, string Person, int Total, int Completed, int NewOwnRecords, int Loads);
 
-public sealed record RecordLookup(bool Exists, Domain.ProductionEntry? Record, IReadOnlyList<Domain.ProductionNote> Notes);
+public sealed record RecordLookup(bool Exists, Domain.ProductionEntry? Record, IReadOnlyList<Domain.ProductionNote> Notes,
+    ProductionInventoryFileDetail? Audit = null);
 public sealed record ServiceResult<T>(T? Value, string? Error = null, int StatusCode = 200)
 {
     public bool IsSuccess => Error is null;

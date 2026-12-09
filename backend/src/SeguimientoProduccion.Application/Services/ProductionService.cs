@@ -60,8 +60,26 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
             AssignedAt = byLeader.ContainsKey(NormalizeLeader(row.Leader)) ? now : null,
             ImportedAt = now, ImportedByUserId = actor.UserId, ImportBatchId = batch.Id
         }).ToArray();
-        await repository.SaveInventoryImportAsync(batch, entries, cancellationToken);
+        try { await repository.SaveInventoryImportAsync(batch, entries, cancellationToken); }
+        catch (DuplicateInventoryIdException ex)
+        {
+            return FailedImport("Inventario", rows.Count, [new ImportRowError(0, null, ex.Message)]);
+        }
         return new(true, "Inventario", rows.Count, rows.Count, 0, []);
+    }
+
+    public async Task<ServiceResult<string>> CreateInventoryRecordAsync(ProductionSpreadsheetRow row, Actor actor,
+        CancellationToken cancellationToken)
+    {
+        if (!actor.IsAdministrator || actor.IsSuperAdmin || actor.EmpresaId <= 0)
+            return ServiceResult<string>.Fail("No tienes permiso para crear registros en este proyecto.", 403);
+        var id = row.Id.Trim();
+        if (id.Length is 0 or > 250 || Fields(row).Any(value => value.Length > MaximumTextLength))
+            return ServiceResult<string>.Fail("Revisa el ID y la longitud de los campos.", 400);
+
+        var result = await ImportInventoryAsync("Registro manual", [row], actor, cancellationToken);
+        return result.Succeeded ? ServiceResult<string>.Ok(id) :
+            ServiceResult<string>.Fail(result.Errors[0].Message, 409);
     }
 
     public async Task<ImportSummary> ImportObservationsAsync(
@@ -119,16 +137,18 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
             accepted.Select(row => row.Id.Trim()).Where(id => !existing.Contains(id)).ToArray());
     }
 
-    public async Task<ServiceResult<RecordLookup>> FindByIdAsync(string id, Actor actor, CancellationToken cancellationToken)
+    public async Task<ServiceResult<RecordLookup>> FindByIdAsync(string id, Actor actor, CancellationToken cancellationToken,
+        bool includeAudit = true)
     {
         id = id.Trim();
-        var record = await repository.FindEntryAsync(id, cancellationToken);
+        var record = await repository.FindEntryAsync(id, cancellationToken, includeEvidence: includeAudit);
         var scope = await GetScopeAsync(actor, cancellationToken);
         if (record is not null && !CanSee(record, actor, scope)) return ServiceResult<RecordLookup>.Fail("No tienes acceso a este registro.", 403);
         var notes = await repository.GetNotesAsync(id, scope, actor.IsAdministrator, cancellationToken);
         if (record is null && notes.Count == 0 && !actor.IsAdministrator)
             return ServiceResult<RecordLookup>.Ok(new(false, null, []));
-        return ServiceResult<RecordLookup>.Ok(new(record is not null, record, notes));
+        var audit = includeAudit && record is not null ? await GetInventoryFileDetailAsync(record, cancellationToken) : null;
+        return ServiceResult<RecordLookup>.Ok(new(record is not null, record, notes, audit));
     }
 
     public async Task<ServiceResult<IReadOnlyList<ProductionEntry>>> SearchAsync(ProductionSearch search, Actor actor, CancellationToken cancellationToken)
@@ -160,11 +180,37 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
         return ServiceResult<ProductionInventoryBoxPage>.Ok(new(items, page, pageSize, total));
     }
 
+    public async Task<ProductionInventoryRecordPage> GetInventoryRecordsAsync(ProductionInventoryFilters filters, int page, Actor actor,
+        CancellationToken cancellationToken)
+    {
+        const int pageSize = 10;
+        page = Math.Clamp(page, 1, int.MaxValue / pageSize);
+        var scope = await GetScopeAsync(actor, cancellationToken);
+        var (items, total) = await repository.GetInventoryRecordsAsync(filters, scope, actor.IsAdministrator, page, pageSize,
+            cancellationToken);
+        return new(items, page, pageSize, total);
+    }
+
+    public async Task<ServiceResult<IReadOnlyList<ProductionInventoryFile>>> GetInventoryStatusesAsync(
+        IReadOnlyCollection<string> ids, Actor actor, CancellationToken cancellationToken)
+    {
+        if (ids.Count is 0 or > 25 || ids.Any(id => string.IsNullOrWhiteSpace(id) || id.Trim().Length > 250))
+            return ServiceResult<IReadOnlyList<ProductionInventoryFile>>.Fail("Indica entre 1 y 25 IDs válidos.", 400);
+        var scope = await GetScopeAsync(actor, cancellationToken);
+        var entries = await repository.FindEntriesAsync(ids.Select(id => id.Trim()), cancellationToken, includeEvidence: true);
+        var visible = entries.Where(entry => CanSee(entry, actor, scope)).ToArray();
+        var files = await GetInventoryFileSummariesAsync(visible, cancellationToken);
+        return ServiceResult<IReadOnlyList<ProductionInventoryFile>>.Ok(files);
+    }
+
     public async Task<ServiceResult<ProductionInventoryFilePage>> GetInventoryFilesAsync(
-        string processingBox, ProductionSearch search, int page, int pageSize, Actor actor, CancellationToken cancellationToken)
+        string processingBox, ProductionSearch search, int page, int pageSize, Actor actor, CancellationToken cancellationToken,
+        string? focusId = null)
     {
         if (processingBox.Length > MaximumTextLength)
             return ServiceResult<ProductionInventoryFilePage>.Fail("La caja no puede superar 4000 caracteres.", 400);
+        if (focusId?.Length > 250)
+            return ServiceResult<ProductionInventoryFilePage>.Fail("El ID no puede superar 250 caracteres.", 400);
         var scope = await GetScopeAsync(actor, cancellationToken);
         if (search.UserId is not null && !actor.IsAdministrator && !scope.Contains(search.UserId.Value))
             return ServiceResult<ProductionInventoryFilePage>.Fail("No tienes permiso para consultar esa persona.", 403);
@@ -176,14 +222,20 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
         var (rows, total) = await repository.GetInventoryEntriesForBoxAsync(processingBox, search.Query?.Trim(),
             search.UserId, scope, actor.IsAdministrator, actor.IsAdministrator, fromUtc, toUtc, page, pageSize,
             cancellationToken);
+        var files = await GetInventoryFileSummariesAsync(rows, cancellationToken, focusId);
+        return ServiceResult<ProductionInventoryFilePage>.Ok(new(files, page, pageSize, total));
+    }
+
+    private async Task<ProductionInventoryFile[]> GetInventoryFileSummariesAsync(IReadOnlyCollection<ProductionEntry> rows,
+        CancellationToken cancellationToken, string? focusId = null)
+    {
         var auditFiles = await GetMatchedAuditFilesAsync(rows, cancellationToken);
-        var files = rows.Select(entry =>
+        return rows.Select(entry =>
         {
             var auditFile = auditFiles.GetValueOrDefault(entry.Id);
             return new ProductionInventoryFile(entry.Id, auditFile?.FileName, auditFile?.Pages, auditFile?.Status,
-                entry.AssignedUserId, entry.Status);
+                entry.AssignedUserId, entry.Status, entry.Id == focusId ? entry.Evidence : null);
         }).ToArray();
-        return ServiceResult<ProductionInventoryFilePage>.Ok(new(files, page, pageSize, total));
     }
 
     public async Task<ServiceResult<ProductionInventoryFileDetail>> GetInventoryFilePagesAsync(
@@ -193,14 +245,18 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
         if (record is null) return ServiceResult<ProductionInventoryFileDetail>.Fail("El archivo no existe en el inventario.", 404);
         var scope = await GetScopeAsync(actor, cancellationToken);
         if (!CanSee(record, actor, scope)) return ServiceResult<ProductionInventoryFileDetail>.Fail("No tienes acceso a este archivo.", 403);
+        return ServiceResult<ProductionInventoryFileDetail>.Ok(await GetInventoryFileDetailAsync(record, cancellationToken));
+    }
+
+    private async Task<ProductionInventoryFileDetail> GetInventoryFileDetailAsync(ProductionEntry record, CancellationToken cancellationToken)
+    {
         var auditFiles = await GetMatchedAuditFilesAsync([record], cancellationToken);
         var auditFile = auditFiles.GetValueOrDefault(record.Id);
         if (auditFile is null)
-            return ServiceResult<ProductionInventoryFileDetail>.Ok(new(record.Id, null, null, null, []));
+            return new(record.Id, null, null, null, []);
         var pages = await repository.GetInventoryPageStatusesAsync(auditFile.ResultId, auditFile.FileId,
             auditFile.Pages, cancellationToken);
-        return ServiceResult<ProductionInventoryFileDetail>.Ok(new(record.Id, auditFile.FileName, auditFile.Pages,
-            auditFile.Status, pages));
+        return new(record.Id, auditFile.FileName, auditFile.Pages, auditFile.Status, pages);
     }
 
     private async Task<Dictionary<string, ProductionInventoryAuditFile>> GetMatchedAuditFilesAsync(
@@ -336,12 +392,14 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
             assigned.Count(record => record.ReceptionDate is null), loads.Length, timeline, people, resultPage));
     }
 
-    public async Task<ServiceResult<IReadOnlyList<AppUser>>> GetVisiblePeopleAsync(Actor actor, CancellationToken cancellationToken)
+    public async Task<ServiceResult<IReadOnlyList<AppUser>>> GetVisiblePeopleAsync(Actor actor, CancellationToken cancellationToken,
+        bool includeInactive = false)
     {
         var users = await repository.GetUsersAsync(cancellationToken);
-        if (actor.IsAdministrator) return ServiceResult<IReadOnlyList<AppUser>>.Ok(users.Where(user => user.IsActive).ToArray());
+        var eligible = includeInactive ? users : users.Where(user => user.IsActive).ToArray();
+        if (actor.IsAdministrator) return ServiceResult<IReadOnlyList<AppUser>>.Ok(eligible);
         var scope = await GetScopeAsync(actor, cancellationToken);
-        return ServiceResult<IReadOnlyList<AppUser>>.Ok(users.Where(user => user.IsActive && scope.Contains(user.Id)).ToArray());
+        return ServiceResult<IReadOnlyList<AppUser>>.Ok(eligible.Where(user => scope.Contains(user.Id)).ToArray());
     }
 
     public async Task<ServiceResult<IReadOnlyList<LeaderUserMapping>>> GetLeaderMappingsAsync(Actor actor, CancellationToken cancellationToken) =>

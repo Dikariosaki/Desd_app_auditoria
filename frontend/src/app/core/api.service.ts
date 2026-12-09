@@ -2,6 +2,7 @@ import { Injectable } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import {
+  InventoryRecordDraft, InventoryRecordFilters, InventoryRecordPage, ProductionInventoryFile,
   AssignmentBatchResult, AssignmentPage, AuditResultFile, AuditResultPage, AuditResultsDashboard, Company, DashboardMetrics, DashboardStatus, ImportSummary, LeaderMapping, LeaderMappingImpact, LoginResponse, Person, ProductionNote,
   CompanySettings, ProductionInventoryBoxPage, ProductionInventoryFileDetail, ProductionInventoryFilePage, ProductionRecord, ProjectUser, RecordLookup, UserAccount,
 } from './models';
@@ -10,7 +11,27 @@ import {
 export class ApiService {
   constructor(private readonly http: HttpClient) {}
 
-  visiblePeople(): Observable<Person[]> { return this.http.get<Person[]>('/api/people'); }
+  inventoryRecords(page: number, filters: InventoryRecordFilters = {}): Observable<InventoryRecordPage> {
+    let params = new HttpParams().set('page', page);
+    for (const [key, value] of Object.entries(filters)) params = params.set(key, value);
+    return this.http.get<InventoryRecordPage>('/api/production/inventory/records', { params });
+  }
+
+  inventoryStatuses(ids: string[]): Observable<ProductionInventoryFile[]> {
+    return this.http.post<ProductionInventoryFile[]>('/api/production/inventory/records/statuses', { ids });
+  }
+
+  inventoryRecordById(id: string): Observable<RecordLookup> {
+    return this.http.get<RecordLookup>('/api/production/inventory/records/by-id', { params: { id } });
+  }
+
+  createInventoryRecord(input: InventoryRecordDraft): Observable<{ id: string }> {
+    return this.http.post<{ id: string }>('/api/production/inventory/records', input);
+  }
+
+  visiblePeople(includeInactive = false): Observable<Person[]> {
+    return this.http.get<Person[]>('/api/people', includeInactive ? { params: { includeInactive: true } } : {});
+  }
 
   dashboard(filters: { userId?: number; from?: string; to?: string; status?: DashboardStatus; page?: number }): Observable<DashboardMetrics> {
     let params = new HttpParams();
@@ -47,7 +68,7 @@ export class ApiService {
     for (const [key, value] of Object.entries(filters)) if (value !== undefined && value !== '') params = params.set(key, value);
     return this.http.get<ProductionInventoryBoxPage>('/api/production/inventory', { params });
   }
-  productionInventoryFiles(box: string, filters: { query?: string; userId?: number; from?: string; to?: string; page?: number; pageSize?: number }): Observable<ProductionInventoryFilePage> {
+  productionInventoryFiles(box: string, filters: { query?: string; userId?: number; from?: string; to?: string; page?: number; pageSize?: number; focusId?: string }): Observable<ProductionInventoryFilePage> {
     let params = new HttpParams().set('box', box);
     for (const [key, value] of Object.entries(filters)) if (value !== undefined && value !== '') params = params.set(key, value);
     return this.http.get<ProductionInventoryFilePage>('/api/production/inventory/boxes/files', { params });
@@ -56,7 +77,9 @@ export class ApiService {
     return this.http.get<ProductionInventoryFileDetail>(`/api/production/inventory/files/${encodeURIComponent(id)}/pages`);
   }
 
-  record(id: string): Observable<RecordLookup> { return this.http.get<RecordLookup>(`/api/production/${encodeURIComponent(id)}`); }
+  record(id: string, includeAudit = true): Observable<RecordLookup> {
+    return this.http.get<RecordLookup>(`/api/production/${encodeURIComponent(id)}`, { params: { includeAudit } });
+  }
   addNote(id: string, kind: 'Missing' | 'Observation', text: string): Observable<ProductionNote> {
     return this.http.post<ProductionNote>(`/api/production/${encodeURIComponent(id)}/notes`, { kind, text });
   }

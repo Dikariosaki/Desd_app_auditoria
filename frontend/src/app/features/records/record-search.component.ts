@@ -1,10 +1,18 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
+import { Subscription } from 'rxjs';
 import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
-import { Person, ProductionRecord, RecordLookup, ProductionInventoryBoxPage, ProductionInventoryFilePage, ProductionInventoryFileDetail } from '../../core/models';
+import {
+  InventoryRecordDraft, InventoryRecordFilters, InventoryRecordPage, Person, ProductionInventoryFile, ProductionInventoryFileDetail, RecordLookup,
+} from '../../core/models';
+
+function emptyFilterDraft() {
+  return { reception: '', type: '', leader: '', responsible: '' as number | string };
+}
 
 @Component({
   selector: 'app-record-search',
@@ -16,82 +24,213 @@ import { Person, ProductionRecord, RecordLookup, ProductionInventoryBoxPage, Pro
 export class RecordSearchComponent implements OnInit {
   private readonly api = inject(ApiService);
   private readonly auth = inject(AuthService);
-  readonly records = signal<ProductionRecord[]>([]);
-  readonly inventory = signal<ProductionInventoryBoxPage | null>(null);
-  readonly boxFiles = signal<Record<string, ProductionInventoryFilePage>>({});
-  readonly boxPages = signal<Record<string, number>>({});
-  readonly filePages = signal<Record<string, ProductionInventoryFileDetail>>({});
-  readonly people = signal<Person[]>([]);
+  private readonly destroyRef = inject(DestroyRef);
+  private recordsRequest?: Subscription;
+  private statusRequest?: Subscription;
+  private pageDetailsRequest?: Subscription;
+  readonly inventory = signal<InventoryRecordPage | null>(null);
   readonly lookup = signal<RecordLookup | null>(null);
+  readonly consultedId = signal('');
+  readonly rows = computed(() => {
+    const record = this.lookup()?.record;
+    return this.consultedId() ? (record ? [record] : []) : this.inventory()?.items ?? [];
+  });
+  readonly statuses = signal(new Map<string, ProductionInventoryFile>());
+  readonly people = signal<Person[]>([]);
+  readonly pageDetail = signal<ProductionInventoryFileDetail | null>(null);
+  readonly expandedId = signal('');
+  readonly pageDetailError = signal('');
   readonly loading = signal(false);
-  readonly lookupLoading = signal(false);
+  readonly loadingStatuses = signal(false);
+  readonly statusError = signal('');
+  readonly cellDetail = signal<{ id: string; label: string; value: string } | null>(null);
   readonly savingNote = signal(false);
+  readonly savingRecord = signal(false);
   readonly message = signal('');
   readonly error = signal('');
-  readonly user = this.auth.user;
-  query = '';
-  selectedUserId = '';
-  from = '';
-  to = '';
+  readonly canCreate = this.auth.canImport;
+  readonly canSeeUnassigned = this.auth.isAdmin;
+  readonly createFields: readonly (readonly [Exclude<keyof InventoryRecordDraft, 'id'>, string])[] = [
+    ['receptionDate', 'Recepción PYS'], ['pysBox', 'Caja PYS'], ['processingBox', 'Caja PROC'],
+    ['seriesOrSubseries', 'Serie o subserie'], ['storageUnit', 'Identificación de la unidad de almacenamiento'],
+    ['type', 'Tipo'], ['number', 'Número'], ['observations', 'Observaciones'], ['additional', 'Adicionales'], ['leader', 'Líder'],
+  ];
   lookupId = '';
+  filterDraft = emptyFilterDraft();
+  private appliedFilters: InventoryRecordFilters = {};
   noteText = '';
   noteKind: 'Missing' | 'Observation' = 'Missing';
-  inventoryPage = 1;
+  draft: InventoryRecordDraft | null = null;
 
   ngOnInit(): void {
-    this.loadRecords();
-    if (this.canFilterPeople()) this.api.visiblePeople().subscribe({ next: rows => this.people.set(rows) });
+    this.loadPage(1);
+    const role = this.auth.user()?.role.toLowerCase();
+    if (this.auth.isAdmin() || role === 'encargado' || role === 'manager') {
+      this.api.visiblePeople(true).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: rows => this.people.set(rows),
+        error: error => this.error.set(this.errorText(error, 'No fue posible cargar la lista de responsables.')),
+      });
+    } else {
+      const user = this.auth.user();
+      if (user) this.people.set([user]);
+    }
   }
 
-  canFilterPeople(): boolean {
-    const user = this.auth.user();
-    return user?.isAdmin === true || user?.role.toLowerCase() === 'admin' || ['encargado', 'manager'].includes(user?.role.toLowerCase() ?? '');
+  applyFilters(): void {
+    const { reception, type, leader, responsible } = this.filterDraft;
+    this.appliedFilters = {};
+    if (reception.trim()) this.appliedFilters.reception = reception.trim();
+    if (type.trim()) this.appliedFilters.type = type.trim();
+    if (leader.trim()) this.appliedFilters.leader = leader.trim();
+    if (typeof responsible === 'number') this.appliedFilters.responsibleId = responsible;
+    if (responsible === 'unassigned') this.appliedFilters.unassigned = true;
+    this.loadPage(1);
   }
 
-  loadRecords(): void {
+  clearFilters(): void {
+    this.filterDraft = emptyFilterDraft();
+    this.applyFilters();
+  }
+
+  hasFilters(): boolean { return Object.keys(this.appliedFilters).length > 0; }
+
+  loadPage(page: number): void {
+    this.resetResults();
+    this.consultedId.set('');
+    this.lookup.set(null);
+    this.inventory.set(null);
     this.loading.set(true);
+    this.recordsRequest = this.api.inventoryRecords(page, this.appliedFilters).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: result => {
+        this.inventory.set(result);
+        this.loading.set(false);
+        this.loadStatuses();
+      },
+      error: error => this.showLookupError(error, 'No fue posible cargar el inventario.'),
+    });
+  }
+
+  findById(): void {
+    const id = this.lookupId.trim();
+    if (!id || this.savingRecord() || this.savingNote()) return;
+    this.message.set('');
+    this.noteText = '';
+    this.loadLookup(id);
+  }
+
+  clearSearch(): void {
+    if (this.savingRecord() || this.savingNote()) return;
+    this.lookupId = '';
+    this.message.set('');
+    this.loadPage(1);
+  }
+
+  private loadLookup(id: string): void {
+    this.resetResults();
+    this.consultedId.set(id);
+    this.lookup.set(null);
+    this.loading.set(true);
+    this.recordsRequest = this.api.inventoryRecordById(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: result => {
+        this.lookup.set(result);
+        this.noteKind = result.exists ? 'Observation' : 'Missing';
+        this.loading.set(false);
+        this.loadStatuses();
+      },
+      error: error => this.showLookupError(error, 'No fue posible consultar el ID.'),
+    });
+  }
+
+  loadStatuses(): void {
+    const ids = this.rows().map(row => row.id);
+    if (ids.length === 0 || this.loadingStatuses()) return;
+    this.statusError.set('');
+    this.loadingStatuses.set(true);
+    this.statusRequest = this.api.inventoryStatuses(ids).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: statuses => {
+        this.statuses.set(new Map(statuses.map(status => [status.id, status])));
+        this.loadingStatuses.set(false);
+      },
+      error: error => {
+        this.loadingStatuses.set(false);
+        this.statusError.set(this.errorText(error, 'No fue posible consultar los estados de los registros.'));
+      },
+    });
+  }
+
+  startCreate(): void {
+    if (!this.canCreate() || this.lookup()?.exists !== false) return;
     this.error.set('');
-    this.boxFiles.set({}); this.boxPages.set({}); this.filePages.set({});
-    this.api.productionInventory({
-      query: this.query.trim() || undefined,
-      userId: this.selectedUserId ? Number(this.selectedUserId) : undefined,
-      from: this.from || undefined,
-      to: this.to || undefined,
-      page: this.inventoryPage, pageSize: 25,
-    }).subscribe({
-      next: result => { this.inventory.set(result); this.loading.set(false); },
-      error: error => { this.loading.set(false); this.error.set(this.errorText(error, 'No fue posible buscar Produccion.')); },
+    this.draft = {
+      id: this.consultedId(), receptionDate: '', pysBox: '', processingBox: '', seriesOrSubseries: '', storageUnit: '',
+      type: '', number: '', observations: '', additional: '', leader: '',
+    };
+  }
+
+  createRecord(): void {
+    if (!this.draft || !this.canCreate() || this.savingRecord()) return;
+    this.savingRecord.set(true);
+    this.error.set('');
+    this.api.createInventoryRecord(this.draft).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: ({ id }) => {
+        this.savingRecord.set(false);
+        this.lookupId = id;
+        this.message.set('El registro quedó guardado en el inventario.');
+        this.loadLookup(id);
+      },
+      error: error => {
+        this.savingRecord.set(false);
+        this.error.set(this.errorText(error, 'No fue posible crear el registro.'));
+      },
     });
   }
 
-  loadBox(box: string, page = this.boxPages()[box] ?? 1): void {
-    this.boxPages.update(pages => ({ ...pages, [box]: page }));
-    const key = `${box}::${page}`;
-    if (this.boxFiles()[key]) return;
-    this.api.productionInventoryFiles(box, { query: this.query.trim() || undefined,
-      userId: this.selectedUserId ? Number(this.selectedUserId) : undefined, from: this.from || undefined,
-      to: this.to || undefined, page, pageSize: 100 }).subscribe({
-      next: result => this.boxFiles.update(files => ({ ...files, [key]: result })),
-      error: error => this.error.set(this.errorText(error, 'No fue posible cargar los archivos de la caja.')),
+  showPages(id: string): void {
+    this.pageDetailsRequest?.unsubscribe();
+    if (this.expandedId() === id) {
+      this.expandedId.set('');
+      return;
+    }
+    this.expandedId.set(id);
+    this.pageDetail.set(null);
+    this.pageDetailError.set('');
+    this.pageDetailsRequest = this.api.productionInventoryPages(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: result => this.pageDetail.set(result),
+      error: error => this.pageDetailError.set(this.errorText(error, 'No fue posible cargar el detalle de las páginas.')),
     });
   }
 
-  boxPageKey(box: string): string { return `${box}::${this.boxPages()[box] ?? 1}`; }
-
-  loadFile(id: string): void {
-    if (this.filePages()[id]) return;
-    this.api.productionInventoryPages(id).subscribe({
-      next: result => this.filePages.update(pages => ({ ...pages, [id]: result })),
-      error: error => this.error.set(this.errorText(error, 'No fue posible cargar las páginas del archivo.')),
+  saveNote(): void {
+    const result = this.lookup();
+    const text = this.noteText.trim();
+    if (!result || this.savingNote() || (!text && this.noteKind === 'Observation')) return;
+    const id = this.consultedId();
+    this.savingNote.set(true);
+    this.error.set('');
+    this.api.addNote(id, this.noteKind, text).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => {
+        this.savingNote.set(false);
+        this.noteText = '';
+        this.message.set('La novedad quedó registrada.');
+        this.loadLookup(id);
+      },
+      error: error => {
+        this.savingNote.set(false);
+        this.error.set(this.errorText(error, 'No fue posible guardar la novedad.'));
+      },
     });
   }
 
-  changeInventoryPage(page: number): void {
-    this.inventoryPage = page;
-    this.loadRecords();
+  pageCount(page: InventoryRecordPage): number { return Math.max(1, Math.ceil(page.total / page.pageSize)); }
+
+  scrollInventory(viewport: HTMLElement, direction: -1 | 1): void {
+    viewport.scrollLeft += direction * Math.max(120, viewport.clientWidth * 0.65);
   }
 
-  totalPages(total: number, pageSize: number): number { return Math.max(1, Math.ceil(total / pageSize)); }
+  showCell(dialog: HTMLDialogElement, id: string, label: string, value: string): void {
+    this.cellDetail.set({ id, label, value });
+    dialog.showModal();
+  }
 
   auditStatus(status: string | null): string {
     if (!status) return 'Pendiente de auditoría';
@@ -101,50 +240,27 @@ export class RecordSearchComponent implements OnInit {
     return status;
   }
 
-  findById(): void {
-    const id = this.lookupId.trim();
-    if (!id) return;
-    this.error.set(''); this.message.set(''); this.lookup.set(null);
-    this.lookupLoading.set(true);
-    this.api.record(id).subscribe({
-      next: result => { this.lookup.set(result); this.noteKind = result.exists ? 'Observation' : 'Missing'; this.lookupLoading.set(false); },
-      error: error => { this.error.set(this.errorText(error, 'No fue posible consultar el ID.')); this.lookupLoading.set(false); },
-    });
-  }
-
-  saveNote(): void {
-    const result = this.lookup();
-    if (!result || !this.lookupId.trim()) return;
-    const kind = result.exists ? 'Observation' : this.noteKind;
-    this.savingNote.set(true);
-    this.api.addNote(this.lookupId.trim(), kind, this.noteText.trim()).subscribe({
-      next: () => {
-        this.savingNote.set(false);
-        this.noteText = '';
-        this.message.set(kind === 'Missing' ? 'El faltante quedó registrado.' : 'La observación quedó registrada.');
-        this.findById();
-        this.loadRecords();
-      },
-      error: error => { this.savingNote.set(false); this.error.set(this.errorText(error, 'No fue posible guardar el registro.')); },
-    });
-  }
-
-  formatTimestamp(value: string | null): string {
-    return value ? new Intl.DateTimeFormat('es-CO', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Bogota' }).format(new Date(value)) : '—';
-  }
-
-  formatDuration(minutes: number | null): string {
-    if (minutes === null) return '—';
-    if (minutes < 60) return `${new Intl.NumberFormat('es-CO', { maximumFractionDigits: 1 }).format(minutes)} min`;
-    const hours = Math.floor(minutes / 60);
-    const rest = Math.round(minutes % 60);
-    return `${hours} h ${rest} min`;
-  }
-
   personName(id: number | null): string {
     if (id === null) return 'Sin asignar';
-    if (id === this.user()?.id) return this.user()?.username ?? `Cuenta ${id}`;
-    return this.people().find(person => person.id === id)?.username ?? `Cuenta ${id}`;
+    const user = this.auth.user();
+    return id === user?.id ? user.username : this.people().find(person => person.id === id)?.username ?? 'Cuenta ' + id;
+  }
+
+  private resetResults(): void {
+    this.recordsRequest?.unsubscribe();
+    this.statusRequest?.unsubscribe();
+    this.pageDetailsRequest?.unsubscribe();
+    this.loadingStatuses.set(false);
+    this.statusError.set('');
+    this.statuses.set(new Map());
+    this.expandedId.set('');
+    this.draft = null;
+    this.error.set('');
+  }
+
+  private showLookupError(error: HttpErrorResponse, fallback: string): void {
+    this.loading.set(false);
+    this.error.set(this.errorText(error, fallback));
   }
 
   private errorText(error: HttpErrorResponse, fallback: string): string {

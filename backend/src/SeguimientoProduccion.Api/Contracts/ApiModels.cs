@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using SeguimientoProduccion.Application.Contracts;
 using SeguimientoProduccion.Domain;
 
 namespace SeguimientoProduccion.Api.Contracts;
@@ -26,6 +27,10 @@ public sealed record UserCreateRequest(
     int? EmpresaId = null);
 public sealed record UserUpdateRequest([Required, StringLength(250)] string Username, [Required] string Role, bool IsActive, string? Password, int? EmpresaId = null);
 public sealed record AddNoteRequest([Required] string Kind, string? Text);
+public sealed record InventoryRecordCreateRequest([Required, StringLength(250)] string Id,
+    string? ReceptionDate, string? PysBox, string? ProcessingBox, string? SeriesOrSubseries, string? StorageUnit,
+    string? Type, string? Number, string? Observations, string? Additional, string? Leader);
+public sealed record InventoryStatusesRequest([Required, MinLength(1), MaxLength(25)] string[] Ids);
 public sealed record LeaderMappingRequest([Required, StringLength(250)] string Leader, [Range(1, int.MaxValue)] int UserId);
 public sealed record AssignRecordRequest([Range(1, int.MaxValue)] int UserId);
 public sealed record AssignRecordsRequest([Required, MinLength(1), MaxLength(100)] IReadOnlyList<string> RecordIds, [Range(1, int.MaxValue)] int UserId);
@@ -49,5 +54,6 @@ public sealed record NoteResponse(long Id, string IdReference, string Kind, stri
     public static NoteResponse From(ProductionNote note) => new(note.Id, note.ReferenceId, note.Kind, note.Text, note.CreatedAt, note.CreatedByUserId);
 }
 
-public sealed record RecordLookupResponse(bool Exists, ProductionRecordResponse? Record, IReadOnlyList<NoteResponse> Notes);
+public sealed record RecordLookupResponse(bool Exists, ProductionRecordResponse? Record, IReadOnlyList<NoteResponse> Notes,
+    ProductionInventoryFileDetail? Audit);
 public sealed record PersonResponse(int Id, string Username, string Role);
