@@ -28,10 +28,10 @@ export class LoginComponent {
   password = '';
 
   submit(): void {
-    if (this.submitting()) return;
+    const selection = this.tenantSelection();
+    if (this.submitting() || (selection && !this.selectedEmpresaId)) return;
     this.submitting.set(true);
     this.error.set('');
-    const selection = this.tenantSelection();
     const request: Observable<TenantSelectionResponse | LoginResponse> = selection
       ? this.auth.selectCompany(selection.selectionToken, Number(this.selectedEmpresaId))
       : this.bootstrapMode()
@@ -43,7 +43,8 @@ export class LoginComponent {
         this.submitting.set(false);
         if ('accessToken' in result) {
           const requested = this.route.snapshot.queryParamMap.get('volver') ?? '';
-          const target = /^\/(produccion|inventario|importaciones|administracion)(?:[?#]|$)/.test(requested)
+          const target = result.empresa.id === 0 ? '/empresas'
+            : /^\/(produccion|inventario|importaciones|administracion|asignaciones|empresas)(?:[?#]|$)/.test(requested)
             ? requested : '/produccion';
           void this.router.navigateByUrl(target, { replaceUrl: true });
           return;

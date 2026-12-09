@@ -6,13 +6,18 @@
 .companies-layout { display: grid; grid-template-columns: minmax(18rem, .75fr) minmax(0, 1.25fr); align-items: start; gap: 1rem; }
 .company-form-card h3, .companies-list-card h3 { margin: 0; font-size: 1rem; }
 .company-form-card form { display: grid; gap: .5rem; margin-block-start: 1rem; }
+.company-form-card fieldset { display: grid; gap: .5rem; min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+.form-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-block-start: .45rem; }
 label { margin-block-start: .35rem; color: var(--ink-soft); font-size: .88rem; font-weight: 600; }
-input { min-block-size: 3rem; inline-size: 100%; padding: .7rem .8rem; border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--surface); color: var(--ink); font: inherit; }
-input:focus-visible, button:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+input:not([type="checkbox"]), textarea { min-block-size: 3rem; inline-size: 100%; padding: .7rem .8rem; border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--surface); color: var(--ink); font: inherit; }
+textarea { resize: vertical; }
+.checkbox { display: flex; align-items: center; gap: .5rem; min-block-size: 2.75rem; }
+.checkbox input { inline-size: 1.125rem; block-size: 1.125rem; accent-color: var(--primary); }
+input:focus-visible, textarea:focus-visible, button:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 .hint, .muted { color: var(--muted-ink); }
 .hint { margin: 0; font-size: .82rem; }
 .primary, .secondary { min-block-size: 2.75rem; padding-inline: .9rem; border: 1px solid transparent; border-radius: var(--radius-control); font: inherit; font-weight: 600; cursor: pointer; }
-.primary { margin-block-start: .45rem; background: var(--primary); color: #fff; }
+.primary { background: var(--primary); color: #fff; }
 .secondary { background: var(--surface); border-color: var(--border); color: var(--ink); }
 .primary:disabled, .secondary:disabled { cursor: wait; opacity: .65; }
 .list-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }

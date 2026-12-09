@@ -1,6 +1,6 @@
 <ng-template #navigationItems let-collapsed="collapsed">
   <nav class="primary-nav" aria-label="Secciones principales">
-    <div class="nav-group">
+    <div class="nav-group" *ngIf="!companyAdministration()">
       <p class="nav-label">Trabajo</p>
       <a title="Producción" aria-label="Producción"
         routerLink="/produccion" routerLinkActive="active" ariaCurrentWhenActive="page" (click)="closeMobileNavigation()">
@@ -15,17 +15,17 @@
     </div>
     <div class="nav-group" *ngIf="canImport() || isAdmin()">
       <p class="nav-label">Gestión</p>
-      <a *ngIf="canImport()" title="Importaciones" aria-label="Importaciones"
+      <a *ngIf="!companyAdministration() && canImport()" title="Importaciones" aria-label="Importaciones"
         routerLink="/importaciones" routerLinkActive="active" ariaCurrentWhenActive="page" (click)="closeMobileNavigation()">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m0 0L8 7m4-4 4 4M5 13v7h14v-7" /></svg>
         <span *ngIf="!collapsed">Importaciones</span>
       </a>
-      <a *ngIf="isAdmin()" title="Administración" aria-label="Administración"
+      <a *ngIf="!companyAdministration() && isAdmin()" title="Administración" aria-label="Administración"
         routerLink="/administracion" routerLinkActive="active" ariaCurrentWhenActive="page" (click)="closeMobileNavigation()">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m7-9a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm7-7.5a4 4 0 0 1 0 7.75M22 21v-2a4 4 0 0 0-3-3.87" /></svg>
         <span *ngIf="!collapsed">Administración</span>
       </a>
-      <a *ngIf="isAdmin()" title="Asignaciones" aria-label="Asignaciones"
+      <a *ngIf="!companyAdministration() && isAdmin()" title="Asignaciones" aria-label="Asignaciones"
         routerLink="/asignaciones" routerLinkActive="active" ariaCurrentWhenActive="page" (click)="closeMobileNavigation()">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h9M4 18h6m7-3 2 2 4-5" /></svg>
         <span *ngIf="!collapsed">Asignaciones</span>

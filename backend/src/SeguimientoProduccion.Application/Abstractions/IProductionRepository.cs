@@ -12,8 +12,8 @@ public interface IProductionRepository
     Task<IReadOnlyList<EmpresaAccess>> GetEmpresasForUserAsync(int userId, bool isSuperAdmin, CancellationToken cancellationToken);
     Task<EmpresaAccess?> GetEmpresaAccessAsync(int userId, int empresaId, bool isSuperAdmin, CancellationToken cancellationToken);
     Task<IReadOnlyList<Empresa>> GetEmpresasAsync(CancellationToken cancellationToken);
-    Task<bool> EmpresaCodeExistsAsync(string code, CancellationToken cancellationToken);
     Task<Empresa> CreateEmpresaAsync(Empresa empresa, CancellationToken cancellationToken);
+    Task<Empresa?> UpdateEmpresaAsync(int id, Empresa empresa, CancellationToken cancellationToken);
     Task<IReadOnlyList<AppUser>> GetUsersAsync(CancellationToken cancellationToken);
     Task<IReadOnlySet<int>> GetManagedUserIdsAsync(int managerId, CancellationToken cancellationToken);
     Task SaveManagerUserLinkAsync(int managerId, int userId, bool add, CancellationToken cancellationToken);

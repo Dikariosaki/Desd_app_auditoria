@@ -3,7 +3,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import {
   AssignmentBatchResult, AssignmentPage, AuditResultFile, AuditResultPage, AuditResultsDashboard, Company, DashboardMetrics, DashboardStatus, ImportSummary, LeaderMapping, LeaderMappingImpact, LoginResponse, Person, ProductionNote,
-  ProductionRecord, RecordLookup, UserAccount,
+  CompanySettings, ProductionRecord, RecordLookup, UserAccount,
 } from './models';
 
 @Injectable({ providedIn: 'root' })
@@ -59,8 +59,11 @@ export class ApiService {
 
   users(): Observable<UserAccount[]> { return this.http.get<UserAccount[]>('/api/admin/users'); }
   companies(): Observable<Company[]> { return this.http.get<Company[]>('/api/admin/companies'); }
-  createCompany(input: { codigo: string; nombre: string }): Observable<Company> {
+  createCompany(input: CompanySettings): Observable<Company> {
     return this.http.post<Company>('/api/admin/companies', input);
+  }
+  updateCompany(id: number, input: CompanySettings): Observable<Company> {
+    return this.http.put<Company>(`/api/admin/companies/${id}`, input);
   }
   createUser(input: { username: string; password: string; role: string }): Observable<UserAccount> {
     return this.http.post<UserAccount>('/api/admin/users', input);

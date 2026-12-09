@@ -3,43 +3,59 @@
     <div>
       <p class="eyebrow">Plataforma</p>
       <h2 id="companies-title">Empresas y proyectos</h2>
-      <p class="muted">Crea tenants disponibles para la selección al iniciar sesión.</p>
     </div>
   </header>
 
   <div class="companies-layout">
     <section class="company-form-card bento-card" aria-labelledby="company-form-title">
-      <h3 id="company-form-title">Crear empresa</h3>
-      <form (ngSubmit)="create()" aria-labelledby="company-form-title">
-        <label for="company-code">Código</label>
-        <input id="company-code" name="code" [(ngModel)]="code" required maxlength="80"
-          pattern="[A-Za-z0-9][A-Za-z0-9_-]*" autocapitalize="characters" spellcheck="false">
-        <p class="hint">Solo letras, números, guion y guion bajo.</p>
+      <h3 id="company-form-title">{{ editing ? 'Editar empresa ' + editing.codigo : 'Crear empresa' }}</h3>
+      <form #companyForm="ngForm" (ngSubmit)="save()" aria-labelledby="company-form-title">
+        <fieldset [disabled]="saving()">
+          <label for="company-name">Cliente</label>
+          <input #companyName id="company-name" name="name" [(ngModel)]="name" required maxlength="250" autocomplete="organization">
 
-        <label for="company-name">Nombre visible</label>
-        <input id="company-name" name="name" [(ngModel)]="name" required maxlength="250" autocomplete="organization">
+          <label for="company-product">Nombre del producto</label>
+          <input id="company-product" name="productName" [(ngModel)]="productName" maxlength="250">
+
+          <label for="company-description">Descripción</label>
+          <textarea id="company-description" name="description" [(ngModel)]="description" rows="3" maxlength="1000"></textarea>
+
+          <label for="company-confidence">Nivel de confianza (%)</label>
+          <input id="company-confidence" name="confidence" type="number" [(ngModel)]="confidence"
+            required min="0" max="100" step="1" aria-describedby="company-confidence-hint">
+          <p id="company-confidence-hint" class="hint">Ingresa un número entero entre 0 y 100.</p>
+
+          <label class="checkbox"><input name="active" type="checkbox" [(ngModel)]="active"> Empresa activa</label>
+        </fieldset>
 
         <p class="feedback error" role="alert" *ngIf="error()">{{ error() }}</p>
         <p class="feedback success" role="status" *ngIf="message()">{{ message() }}</p>
-        <button class="primary" type="submit" [disabled]="saving()">
-          {{ saving() ? 'Creando…' : 'Crear empresa' }}
-        </button>
+        <div class="form-actions">
+          <button class="primary" type="submit" [disabled]="saving() || loading() || companyForm.invalid || !name.trim()
+            || (confidence !== null && confidence % 1 !== 0)">
+            {{ saving() ? 'Guardando…' : editing ? 'Guardar cambios' : 'Crear empresa' }}
+          </button>
+          <button *ngIf="editing" class="secondary" type="button" (click)="reset()" [disabled]="saving()">Cancelar</button>
+        </div>
       </form>
     </section>
 
     <section class="companies-list-card bento-card" aria-labelledby="company-list-title">
       <div class="list-heading"><div><h3 id="company-list-title">Empresas registradas</h3><p class="muted">{{ companies().length }} en total</p></div>
-        <button class="secondary" type="button" (click)="load()" [disabled]="loading()">Actualizar</button>
+        <button class="secondary" type="button" (click)="load()" [disabled]="loading() || saving()">Actualizar</button>
       </div>
       <p class="loading-state" role="status" *ngIf="loading()">Cargando empresas…</p>
       <div class="table-wrapper" *ngIf="!loading() && companies().length">
         <table>
-          <caption>Tenants registrados</caption>
-          <thead><tr><th scope="col">Empresa</th><th scope="col">Código</th><th scope="col">Estado</th></tr></thead>
+          <thead><tr><th scope="col">Cliente</th><th scope="col">Código</th><th scope="col">Producto</th>
+            <th scope="col">Confianza</th><th scope="col">Estado</th><th scope="col">Acciones</th></tr></thead>
           <tbody>
             <tr *ngFor="let company of companies()">
               <th scope="row">{{ company.nombre }}</th><td>{{ company.codigo }}</td>
+              <td>{{ company.nombreProducto || '—' }}</td><td>{{ company.nivelConfianza }}%</td>
               <td><span class="status-chip" [class.status-chip--inactive]="!company.isActive">{{ company.isActive ? 'Activa' : 'Inactiva' }}</span></td>
+              <td><button class="secondary" type="button" (click)="edit(company); companyName.focus()" [disabled]="saving()"
+                [attr.aria-label]="'Editar ' + company.nombre">Editar</button></td>
             </tr>
           </tbody>
         </table>

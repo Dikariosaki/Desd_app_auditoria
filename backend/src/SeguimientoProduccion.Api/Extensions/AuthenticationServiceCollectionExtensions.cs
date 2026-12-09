@@ -2,7 +2,9 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.IdentityModel.Tokens;
+using SeguimientoProduccion.Api.Controllers;
 using SeguimientoProduccion.Api.Services;
 using SeguimientoProduccion.Application.Abstractions;
 
@@ -54,19 +56,25 @@ public static class AuthenticationServiceCollectionExtensions
                     if (!int.TryParse(empresaValue, out var empresaId)) { context.Fail("El token no tiene una empresa seleccionada."); return; }
                     var user = await repository.FindGlobalUserByIdAsync(id, context.HttpContext.RequestAborted);
                     if (user is null || !user.IsActive) { context.Fail("La cuenta está inactiva."); return; }
-                    var access = await repository.GetEmpresaAccessAsync(id, empresaId, user.IsSuperAdmin, context.HttpContext.RequestAborted);
-                    if (access is null) { context.Fail("La cuenta no tiene acceso a la empresa seleccionada."); return; }
+                    var companyAdministration = user.IsSuperAdmin && context.HttpContext.GetEndpoint()?.Metadata
+                        .GetOrderedMetadata<IAuthorizeData>().Any(item => item.Policy == CompaniesController.Policy) == true;
+                    var role = companyAdministration ? "admin" : empresaId > 0
+                        ? (await repository.GetEmpresaAccessAsync(id, empresaId, user.IsSuperAdmin, context.HttpContext.RequestAborted))?.Role
+                        : null;
+                    if (role is null) { context.Fail("La cuenta no tiene acceso a la empresa seleccionada."); return; }
                     if (context.Principal?.Identity is not ClaimsIdentity identity) { context.Fail("Identidad no válida."); return; }
                     foreach (var claim in identity.FindAll(ClaimTypes.Role).ToArray()) identity.RemoveClaim(claim);
                     foreach (var claim in identity.FindAll("is_admin").ToArray()) identity.RemoveClaim(claim);
-                    identity.AddClaim(new Claim(ClaimTypes.Role, access.Role));
-                    identity.AddClaim(new Claim("is_admin", access.Role == "admin" ? "true" : "false"));
+                    foreach (var claim in identity.FindAll("is_super_admin").ToArray()) identity.RemoveClaim(claim);
+                    identity.AddClaim(new Claim(ClaimTypes.Role, role));
+                    identity.AddClaim(new Claim("is_admin", role == "admin" ? "true" : "false"));
                     identity.AddClaim(new Claim("is_super_admin", user.IsSuperAdmin ? "true" : "false"));
                     identity.AddClaim(new Claim(ClaimTypes.Name, user.Username));
                 }
             };
         });
-        services.AddAuthorization();
+        services.AddAuthorization(options => options.AddPolicy(CompaniesController.Policy,
+            policy => policy.RequireAuthenticatedUser().RequireClaim("is_super_admin", "true")));
         return services;
     }
 }

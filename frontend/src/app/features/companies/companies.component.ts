@@ -19,12 +19,17 @@ export class CompaniesComponent {
   readonly saving = signal(false);
   readonly error = signal('');
   readonly message = signal('');
-  code = '';
+  editing: Company | null = null;
   name = '';
+  productName = '';
+  description = '';
+  confidence: number | null = 60;
+  active = true;
 
   constructor() { this.load(); }
 
   load(): void {
+    if (this.saving()) return;
     this.loading.set(true);
     this.error.set('');
     this.api.companies().subscribe({
@@ -33,17 +38,51 @@ export class CompaniesComponent {
     });
   }
 
-  create(): void {
-    if (this.saving()) return;
+  edit(company: Company): void {
+    this.editing = company;
+    this.name = company.nombre;
+    this.productName = company.nombreProducto ?? '';
+    this.description = company.descripcion ?? '';
+    this.confidence = company.nivelConfianza;
+    this.active = company.isActive;
+    this.error.set('');
+    this.message.set('');
+  }
+
+  reset(): void {
+    this.editing = null;
+    this.name = '';
+    this.productName = '';
+    this.description = '';
+    this.confidence = 60;
+    this.active = true;
+    this.error.set('');
+  }
+
+  save(): void {
+    const nombre = this.name.trim();
+    const nivelConfianza = this.confidence;
+    if (this.saving() || this.loading() || !nombre || nivelConfianza === null
+      || !Number.isInteger(nivelConfianza) || nivelConfianza < 0 || nivelConfianza > 100) return;
+
+    const editing = this.editing;
+    const input = {
+      nombre,
+      nombreProducto: this.productName.trim() || null,
+      descripcion: this.description.trim() || null,
+      nivelConfianza,
+      isActive: this.active,
+    };
     this.saving.set(true);
     this.error.set('');
     this.message.set('');
-    this.api.createCompany({ codigo: this.code.trim(), nombre: this.name.trim() }).subscribe({
+    const request = editing ? this.api.updateCompany(editing.id, input) : this.api.createCompany(input);
+    request.subscribe({
       next: company => {
-        this.companies.update(rows => [...rows, company].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')));
-        this.code = '';
-        this.name = '';
-        this.message.set(`Empresa ${company.nombre} creada. Ya aparecerá en la selección de tenant del superadmin.`);
+        this.companies.update(rows => [...rows.filter(row => row.id !== company.id), company]
+          .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')));
+        this.reset();
+        this.message.set(editing ? `Cambios guardados para ${company.nombre}.` : `Empresa ${company.nombre} creada.`);
         this.saving.set(false);
       },
       error: error => { this.saving.set(false); this.fail(error); },

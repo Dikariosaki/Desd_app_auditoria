@@ -28,11 +28,17 @@ export interface TenantSelectionResponse {
   empresas: TenantOption[];
 }
 
-export interface Company {
+export interface CompanySettings {
+  nombre: string;
+  nombreProducto: string | null;
+  descripcion: string | null;
+  nivelConfianza: number;
+  isActive: boolean;
+}
+
+export interface Company extends CompanySettings {
   id: number;
   codigo: string;
-  nombre: string;
-  isActive: boolean;
 }
 
 export interface AuditResultsDashboard {

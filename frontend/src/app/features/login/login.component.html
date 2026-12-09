@@ -16,7 +16,7 @@
       <div class="login-card-heading">
         <h2 id="login-form-title">{{ tenantSelection() ? 'Elige una empresa' : 'Inicia sesión' }}</h2>
         <p class="muted" *ngIf="!tenantSelection()">Ingresa con tu cuenta del sistema.</p>
-        <p class="muted" *ngIf="tenantSelection()">Selecciona el proyecto al que quieres ingresar.</p>
+        <p class="muted" *ngIf="tenantSelection()">Selecciona una opción para continuar.</p>
       </div>
       <p *ngIf="expired()" class="hint" role="status">Tu sesión venció. Ingresa de nuevo para continuar.</p>
 
@@ -43,8 +43,8 @@
         </ng-template>
 
         <p class="error" role="alert" aria-live="assertive" *ngIf="error()">{{ error() }}</p>
-        <button class="primary" type="submit" [disabled]="submitting()">
-          {{ submitting() ? 'Procesando…' : (tenantSelection() ? 'Ingresar a la empresa' : (bootstrapMode() ? 'Crear administrador inicial' : 'Continuar')) }}
+        <button class="primary" type="submit" [disabled]="submitting() || (tenantSelection() !== null && !selectedEmpresaId)">
+          {{ submitting() ? 'Procesando…' : (tenantSelection() ? 'Ingresar' : (bootstrapMode() ? 'Crear administrador inicial' : 'Continuar')) }}
         </button>
       </form>
 

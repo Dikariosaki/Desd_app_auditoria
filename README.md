@@ -46,6 +46,8 @@ La interfaz queda en `http://localhost:4200`, Swagger en `http://localhost:4200/
 
 En una base multitenant existente, aplica `backend/database/tenant/07_seguimiento_cargas.sql` antes de actualizar la API. Agrega la fecha de asignación y la vista de evidencia. Las asignaciones previas conservan fecha desconocida. La consulta reconoce el ID o la Caja PROC en la colección, el nombre del archivo o los campos de ítem `filename`, `nombre_archivo` y `production_record_id`.
 
+Aplica `backend/database/tenant/08_configuracion_empresas.sql` en la base multitenant antes de desplegar la configuración de empresas. Conserva los códigos históricos y deriva los nuevos del identificador `IDENTITY`. El superadministrador puede seleccionar **Administrar empresas** al iniciar sesión, incluso si todas las empresas están inactivas.
+
 Asignaciones y Resumen operativo se actualizan cada 60 segundos. Cada ID atendido conserva su responsable. La producción se acredita al usuario de la primera carga completada vigente, usando la fecha UTC del estado externo. Una carga de caja que cubre varios IDs cuenta una vez para el autor. La columna de avance propio incluye únicamente los IDs cargados por su responsable desde la asignación.
 
 

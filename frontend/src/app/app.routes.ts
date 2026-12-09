@@ -13,6 +13,7 @@ const requireAccess: CanActivateFn = (route, state) => {
   const auth = inject(AuthService);
   const router = inject(Router);
   if (!auth.token()) return router.createUrlTree(['/acceso'], { queryParams: { volver: state.url } });
+  if (auth.companyAdministration() && !route.data['superAdmin']) return router.parseUrl('/empresas');
   if (route.data['admin'] && !auth.isAdmin()) return router.parseUrl('/produccion');
   if (route.data['superAdmin'] && !auth.isSuperAdmin()) return router.parseUrl('/produccion');
   if (route.data['imports'] && !auth.canImport()) return router.parseUrl('/produccion');
@@ -22,7 +23,10 @@ const requireAccess: CanActivateFn = (route, state) => {
 export const routes: Routes = [
   {
     path: 'acceso', component: LoginComponent, title: 'Iniciar sesión',
-    canActivate: [() => inject(AuthService).token() ? inject(Router).parseUrl('/produccion') : true],
+    canActivate: [() => {
+      const auth = inject(AuthService);
+      return auth.token() ? inject(Router).parseUrl(auth.companyAdministration() ? '/empresas' : '/produccion') : true;
+    }],
   },
   { path: '', pathMatch: 'full', redirectTo: 'produccion' },
   { path: 'produccion', canActivate: [requireAccess], component: DashboardComponent, title: 'Producción' },

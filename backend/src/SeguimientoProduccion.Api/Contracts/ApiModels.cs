@@ -4,14 +4,20 @@ using SeguimientoProduccion.Domain;
 namespace SeguimientoProduccion.Api.Contracts;
 
 public sealed record LoginRequest([Required, StringLength(250)] string Username, [Required] string Password);
-public sealed record TenantSelectionRequest([Required] string SelectionToken, [Range(1, int.MaxValue)] int EmpresaId);
+public sealed record TenantSelectionRequest([Required] string SelectionToken, [Required, Range(0, int.MaxValue)] int? EmpresaId);
 public sealed record TenantSelectionResponse(string SelectionToken, DateTimeOffset ExpiresAt, SafeUser User, IReadOnlyList<TenantOption> Empresas);
 public sealed record TenantOption(int Id, string Codigo, string Nombre, string Role);
 public sealed record LoginResponse(string AccessToken, DateTimeOffset ExpiresAt, SafeUser User, TenantOption Empresa);
 public sealed record SafeUser(int Id, string Username, string Role, bool IsAdmin, bool IsActive, bool IsSuperAdmin = false);
 public sealed record AdminUserResponse(int Id, string Username, string Role, bool IsAdmin, bool IsActive, bool IsSuperAdmin, DateTime CreatedAt, DateTime UpdatedAt);
-public sealed record EmpresaCreateRequest([Required, StringLength(80)] string Codigo, [Required, StringLength(250)] string Nombre);
-public sealed record EmpresaResponse(int Id, string Codigo, string Nombre, bool IsActive);
+public sealed record EmpresaSaveRequest(
+    [Required, StringLength(250)] string Nombre,
+    [StringLength(250)] string? NombreProducto,
+    [StringLength(1000)] string? Descripcion,
+    [Range(0, 100)] int NivelConfianza = Empresa.DefaultConfidence,
+    bool IsActive = true);
+public sealed record EmpresaResponse(int Id, string Codigo, string Nombre, string? NombreProducto,
+    string? Descripcion, int NivelConfianza, bool IsActive);
 public sealed record BootstrapAdminRequest([Required, StringLength(250)] string Username, [Required, MinLength(12)] string Password);
 public sealed record UserCreateRequest([Required, StringLength(250)] string Username, [Required, MinLength(12)] string Password, [Required] string Role);
 public sealed record UserUpdateRequest([Required, StringLength(250)] string Username, [Required] string Role, bool IsActive, string? Password);

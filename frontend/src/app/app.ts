@@ -17,6 +17,7 @@ export class App {
   @ViewChild('mobileNavigation') private mobileNavigation?: ElementRef<HTMLDialogElement>;
   readonly user = this.auth.user;
   readonly empresa = this.auth.empresa;
+  readonly companyAdministration = this.auth.companyAdministration;
   readonly isAdmin = this.auth.isAdmin;
   readonly isSuperAdmin = this.auth.isSuperAdmin;
   readonly canImport = this.auth.canImport;

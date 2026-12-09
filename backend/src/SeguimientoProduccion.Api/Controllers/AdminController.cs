@@ -8,24 +8,8 @@ namespace SeguimientoProduccion.Api.Controllers;
 
 [Route("api/admin")]
 [Authorize(Roles = "admin")]
-public sealed class AdminController(AuthenticationService authentication, ProductionService production, EmpresaService empresas) : ApiControllerBase
+public sealed class AdminController(AuthenticationService authentication, ProductionService production) : ApiControllerBase
 {
-    [HttpGet("companies")]
-    public async Task<IActionResult> GetCompanies(CancellationToken cancellationToken)
-    {
-        if (!CurrentActor.IsSuperAdmin) return Forbid();
-        var rows = await empresas.GetAllAsync(cancellationToken);
-        return Ok(rows.Select(ToEmpresaResponse).ToArray());
-    }
-
-    [HttpPost("companies")]
-    public async Task<IActionResult> CreateCompany(EmpresaCreateRequest request, CancellationToken cancellationToken)
-    {
-        if (!CurrentActor.IsSuperAdmin) return Forbid();
-        var result = await empresas.CreateAsync(request.Codigo, request.Nombre, cancellationToken);
-        return FromResult(result, company => Created("/api/admin/companies", ToEmpresaResponse(company)));
-    }
-
     [HttpGet("users")]
     public async Task<IActionResult> GetUsers(CancellationToken cancellationToken) =>
         Ok((await authentication.GetUsersAsync(cancellationToken)).Select(ToSafeUser).ToArray());
@@ -113,9 +97,6 @@ public sealed class AdminController(AuthenticationService authentication, Produc
     private static AdminUserResponse ToSafeUser(AppUser user) => new(user.Id, user.Username,
         user.Role, user.Role.Equals("admin", StringComparison.OrdinalIgnoreCase), user.IsActive, user.IsSuperAdmin,
         DateTime.SpecifyKind(user.CreatedAt, DateTimeKind.Utc), DateTime.SpecifyKind(user.UpdatedAt, DateTimeKind.Utc));
-
-    private static EmpresaResponse ToEmpresaResponse(Empresa company) =>
-        new(company.Id, company.Codigo, company.Nombre, company.IsActive);
 
     private static string? NormalizeRole(string value) => value.Trim().ToLowerInvariant() switch
     {

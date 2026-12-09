@@ -22,6 +22,7 @@ export class AuthService implements OnDestroy {
   readonly session = this.sessionState.asReadonly();
   readonly user = computed(() => this.session()?.user ?? null);
   readonly empresa = computed(() => this.session()?.empresa ?? null);
+  readonly companyAdministration = computed(() => this.empresa()?.id === 0);
   readonly isAdmin = computed(() => this.user()?.isAdmin === true || this.user()?.role.toLowerCase() === 'admin');
   readonly isSuperAdmin = computed(() => this.user()?.isSuperAdmin === true);
   readonly canImport = computed(() => this.isAdmin() || ['encargado', 'manager'].includes(this.user()?.role.toLowerCase() ?? ''));
