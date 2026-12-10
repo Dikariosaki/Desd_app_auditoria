@@ -12,7 +12,7 @@
 - **THEN** Cada caja SHALL incluir `boxCode`, `recordCount`, `fileCount`, `totalPages`, `assignedAt` (asignación más reciente visible), estado `PENDIENTE`, `ABIERTA`, `EN_PROCESO` o `FINALIZADA`, `tracking` con `firstOpenedAt`, `lastOpenedAt`, `processingStartedAt`, `completedAt` y `validationSummary` con `hasBlockingTiff` (incluye no PDF), `lowDpiCount`, `approvedDpiOverridesCount` y `canClose`.
 - **AND** `GET /api/production/quality/boxes/{boxCode}` SHALL devolver cabecera, trazabilidad con fechas y nombres de usuarios, datos del inventario Excel, notas, archivos y metadatos de auditoría (formato, DPI, páginas, OCR y tamaño), predicciones por página para rotación, inclinación, corte, legibilidad y blanco, y validaciones por archivo.
 - **AND** La resolución de vínculos SHALL priorizar el archivo manual frente a la evidencia automática.
-- **AND** La interfaz SHALL mostrar conteos de anexos y archivos, fecha y hora exactas de asignación, estado y alertas rojas para formato, ámbar para DPI bajo y verdes para excepción aprobada.
+- **AND** La interfaz SHALL mostrar conteos de expedientes y archivos, fecha y hora exactas de asignación, estado y alertas rojas para formato, ámbar para DPI bajo y verdes para excepción aprobada.
 - **AND** SHALL abrir `/calidad/cajas/:boxCode` en una nueva pestaña y conservar la sesión y empresa activa mediante el mecanismo de persistencia de la aplicación.
 - **AND** El detalle SHALL mostrar línea de tiempo, tabla de expedientes y archivos, banners con los archivos afectados y botones de inicio y cierre deshabilitados según las reglas.
 
