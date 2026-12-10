@@ -18,6 +18,7 @@
 */
 USE [master];
 SET NOCOUNT ON;
+SET QUOTED_IDENTIFIER ON;
 
 DECLARE @Modo nvarchar(16) = N'COPIAR';
 DECLARE @InstanciaEsperada sysname = NULL; -- NULL usa la conexión activa de SSMS.
@@ -181,8 +182,8 @@ SELECT @InstanciaActual AS instancia, name AS base_restaurada, state_desc AS est
 FROM sys.databases WHERE name = @Destino;
 
 /*
-    Antes de probar migraciones, cambia USE [Desd_app] por USE [Desd_app_Pruebas]
-    en copias de los scripts de tenant. Verifica el servidor y la base con
+    Los scripts de pruebas apuntan a Desd_app_Pruebas. Si configuraste otro nombre,
+    adapta los USE y los guardas de base en copias de esos scripts. Verifica con
     SELECT SERVERPROPERTY('ServerName') AS instancia, DB_NAME() AS base_actual.
 
     Configura la instancia, el catálogo y las credenciales de pruebas en la app.

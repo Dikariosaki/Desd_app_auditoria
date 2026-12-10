@@ -4,13 +4,12 @@ SET NOCOUNT ON;
 SET XACT_ABORT ON;
 
 DECLARE @BaseEsperada sysname = N'Desd_app_Pruebas';
-DECLARE @EmpresaId int = 2;
+DECLARE @EmpresaId int = 1;
 DECLARE @ResultId int = NULL; -- ID numérico de dbo.result, no el nombre de colección.
--- Rango de ejemplo que cubre los resultados compartidos del 2 al 7 de diciembre.
--- Para consultar solo @ResultId sin filtro de fecha, pon ambas fechas en NULL.
-DECLARE @DesdeUtc datetime2(6) = '2026-12-02T00:00:00';
-DECLARE @HastaUtc datetime2(6) = '2026-12-08T00:00:00'; -- Límite exclusivo.
-DECLARE @CampoIdItem nvarchar(4000) = NULL; -- Solo si se conoce el campo JSON exacto.
+-- Cambia el intervalo UTC o indica @ResultId y deja ambas fechas en NULL.
+DECLARE @HastaUtc datetime2(6) = SYSUTCDATETIME(); -- Límite exclusivo.
+DECLARE @DesdeUtc datetime2(6) = DATEADD(DAY, -7, @HastaUtc);
+DECLARE @CampoIdItem nvarchar(4000) = N'production_record_id';
 DECLARE @Aplicar bit = 0;
 
 IF DB_NAME() <> @BaseEsperada
@@ -80,7 +79,13 @@ Fuentes AS
 Referencias AS
 (
     SELECT s.empresa_id, s.result_id, s.origen, s.origen_id, s.valor,
-           NULLIF(TRIM(prefijo.nombre), N'') AS referencia
+           CASE WHEN tipo.es_caja = 1 THEN N'Caja PROC' ELSE N'ID' END AS tipo_vinculo,
+           NULLIF(TRIM(CASE
+               WHEN tipo.es_caja = 1 AND SUBSTRING(prefijo.nombre, 5, 1) IN (N'_', N'-', N' ')
+                   THEN SUBSTRING(prefijo.nombre, 6, 4000)
+               WHEN tipo.es_caja = 1 THEN SUBSTRING(prefijo.nombre, 5, 4000)
+               ELSE prefijo.nombre
+           END), N'') AS referencia
     FROM Fuentes AS s
     CROSS APPLY (VALUES (TRIM(REPLACE(s.valor, N'\', N'/')))) AS ruta(valor)
     CROSS APPLY (VALUES (CASE WHEN s.es_archivo = 1
@@ -95,16 +100,32 @@ Referencias AS
         COALESCE(base.nombre, N'') COLLATE Latin1_General_100_BIN2))) AS fecha(posicion)
     CROSS APPLY (VALUES (CASE WHEN s.es_id_explicito = 0 AND fecha.posicion > 0
         THEN LEFT(base.nombre, fecha.posicion - 1) ELSE base.nombre END)) AS prefijo(nombre)
-    WHERE s.es_id_explicito = 1 OR UPPER(LEFT(prefijo.nombre, 4)) <> N'CAJA'
+    CROSS APPLY (VALUES (CASE WHEN s.es_id_explicito = 0 AND UPPER(LEFT(prefijo.nombre, 4)) = N'CAJA'
+        THEN 1 ELSE 0 END)) AS tipo(es_caja)
+),
+Coincidencias AS
+(
+    SELECT ref.*, p.id AS production_record_id, p.processing_box AS caja_proc
+    FROM Referencias AS ref
+    INNER JOIN dbo.production_record AS p
+        ON p.empresa_id = ref.empresa_id
+       AND p.id COLLATE Latin1_General_100_BIN2 = ref.referencia
+    WHERE ref.tipo_vinculo = N'ID'
+    UNION ALL
+    SELECT ref.*, p.id, p.processing_box
+    FROM Referencias AS ref
+    INNER JOIN dbo.production_record AS p
+        ON p.empresa_id = ref.empresa_id
+       AND TRIM(p.processing_box) COLLATE Latin1_General_100_BIN2 = ref.referencia
+    WHERE ref.tipo_vinculo = N'Caja PROC'
 )
-SELECT ref.empresa_id, p.id AS production_record_id, ref.result_id,
-       ref.origen, ref.origen_id, ref.valor AS evidencia
+SELECT empresa_id, production_record_id, result_id, origen, origen_id, valor AS evidencia
 INTO #EnlacesProduccionCandidatos
-FROM Referencias AS ref
-INNER JOIN dbo.production_record AS p
-    ON p.empresa_id = ref.empresa_id
-   AND p.id COLLATE Latin1_General_100_BIN2 = ref.referencia
+FROM Coincidencias
 OPTION (RECOMPILE);
+
+SELECT COUNT(*) AS vinculos_detectados
+FROM (SELECT DISTINCT production_record_id, result_id FROM #EnlacesProduccionCandidatos) pares;
 
 IF ISNULL(@Aplicar, 0) = 0
 BEGIN
