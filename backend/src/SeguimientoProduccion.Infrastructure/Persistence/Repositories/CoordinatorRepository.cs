@@ -13,12 +13,12 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
 {
     private readonly CoordinatorData coordinatorData = new(db);
 
-    public async Task<CoordinatorDashboardMetrics> GetCoordinatorDashboardAsync(int? leaderUserId, int? assignedUserId,
+    public async Task<CoordinatorDashboardMetrics> GetCoordinatorDashboardAsync(int? coordinatorUserId, int? assignedUserId,
         DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken)
     {
         if (!db.Database.IsRelational())
         {
-            var records = await coordinatorData.GetKpiRecordsAsync(leaderUserId, assignedUserId, fromUtc, toUtc, false, cancellationToken);
+            var records = await coordinatorData.GetKpiRecordsAsync(coordinatorUserId, assignedUserId, fromUtc, toUtc, false, cancellationToken);
             var files = await coordinatorData.GetRecordFileLinksAsync(records.Select(item => (item.Record.RecordId, item.ResultId)).ToArray(),
                 cancellationToken);
             return ProductionKpis.BuildCoordinatorMetrics(records.Select(item => item.Record).ToArray(), files);
@@ -47,10 +47,7 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
               AND (@assignedUserId IS NULL OR p.assigned_user_id = @assignedUserId)
               AND (@fromUtc IS NULL OR p.assigned_at >= @fromUtc)
               AND (@toUtc IS NULL OR p.assigned_at < @toUtc)
-              AND (@leaderUserId IS NULL OR EXISTS
-                (SELECT 1 FROM dbo.production_leader_user leader
-                 WHERE leader.empresa_id = p.empresa_id AND leader.user_id = @leaderUserId
-                   AND UPPER(TRIM(leader.leader_key)) = UPPER(TRIM(p.leader_name))));
+              AND (@coordinatorUserId IS NULL OR p.coordinator_user_id = @coordinatorUserId);
             CREATE INDEX IX_CoordinatorRecords_Id ON #CoordinatorRecords(empresa_id, id);
             SELECT record.id AS RecordId, record.BoxCode, record.work_completed_at,
                    record.ExternalStatus, coordinatorFile.FileId, coordinatorFile.Pages
@@ -89,7 +86,7 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
             """;
         var rows = await db.Database.SqlQueryRaw<CoordinatorDashboardMetrics>(sql,
             new SqlParameter("@empresaId", SqlDbType.Int) { Value = db.CurrentEmpresaId },
-            new SqlParameter("@leaderUserId", SqlDbType.Int) { Value = leaderUserId is int leader ? leader : DBNull.Value },
+            new SqlParameter("@coordinatorUserId", SqlDbType.Int) { Value = coordinatorUserId is int coordinator ? coordinator : DBNull.Value },
             new SqlParameter("@assignedUserId", SqlDbType.Int) { Value = assignedUserId is int assigned ? assigned : DBNull.Value },
             new SqlParameter("@fromUtc", SqlDbType.DateTimeOffset) { Value = fromUtc is DateTimeOffset from ? from : DBNull.Value },
             new SqlParameter("@toUtc", SqlDbType.DateTimeOffset) { Value = toUtc is DateTimeOffset to ? to : DBNull.Value })
@@ -97,10 +94,10 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
         return rows.Single();
     }
 
-    public async Task<IReadOnlyList<CoordinatorAnalystLoad>> GetCoordinatorAnalystsAsync(int? leaderUserId,
+    public async Task<IReadOnlyList<CoordinatorAnalystLoad>> GetCoordinatorAnalystsAsync(int? coordinatorUserId,
         DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken)
     {
-        var records = await coordinatorData.GetKpiRecordsAsync(leaderUserId, null, fromUtc, toUtc, true, cancellationToken);
+        var records = await coordinatorData.GetKpiRecordsAsync(coordinatorUserId, null, fromUtc, toUtc, true, cancellationToken);
         if (records.Count == 0) return [];
         var files = await coordinatorData.GetRecordFileLinksAsync(records.Select(item => (item.Record.RecordId, item.ResultId)).ToArray(),
             cancellationToken);
@@ -110,17 +107,12 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
         return ProductionKpis.BuildAnalystLoads(records.Select(item => item.Record).ToArray(), files, usernames);
     }
 
-    public async Task<IReadOnlyList<CoordinatorBoxSummary>> GetCoordinatorBoxesAsync(IReadOnlyCollection<string>? leaderKeys,
+    public async Task<IReadOnlyList<CoordinatorBoxSummary>> GetCoordinatorBoxesAsync(int? coordinatorUserId,
         int? assignedUserId, string assignmentState, string? query, DateTimeOffset? fromUtc, DateTimeOffset? toUtc,
         CancellationToken cancellationToken, bool pendingOnly = false)
     {
         var records = db.Entries.AsNoTracking();
-        if (leaderKeys is not null)
-        {
-            if (leaderKeys.Count == 0) return [];
-            var normalizedKeys = leaderKeys.Select(key => key.Trim().ToUpperInvariant()).Distinct().ToArray();
-            records = records.Where(entry => normalizedKeys.Contains(entry.LeaderName.Trim().ToUpper()));
-        }
+        if (coordinatorUserId is int coordinator) records = records.Where(entry => entry.CoordinatorUserId == coordinator);
         if (assignedUserId is int userId) records = records.Where(entry => entry.AssignedUserId == userId);
         if (pendingOnly) records = records.Where(entry => entry.WorkCompletedAt == null);
         if (assignmentState == "assigned") records = records.Where(entry => entry.AssignedUserId != null);

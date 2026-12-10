@@ -405,7 +405,7 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
             return ServiceResult<ProductionAssignmentPage>.Fail("El responsable no está disponible en esta empresa.", 400);
         return ServiceResult<ProductionAssignmentPage>.Ok(await assignmentRepository.GetAssignmentsAsync(
             new ProductionAssignmentQuery(query?.Trim(), assignmentState, assignedUserId, page, pageSize,
-                idFrom, idTo, eligibleFor), cancellationToken));
+                idFrom, idTo, eligibleFor, actor.UserId), cancellationToken));
     }
 
     public async Task<ServiceResult<AssignmentBatchResult>> AssignEntriesAsync(
@@ -423,7 +423,7 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         if (user is not { IsActive: true, IsSuperAdmin: false })
             return ServiceResult<AssignmentBatchResult>.Fail("Selecciona un usuario de calidad activo de este proyecto.", 404);
         return ServiceResult<AssignmentBatchResult>.Ok(await assignmentRepository.AssignEntriesAsync(
-            normalized, userId, actor.UserId, clock.GetUtcNow(), cancellationToken));
+            normalized, userId, actor.UserId, clock.GetUtcNow(), cancellationToken, actor.UserId));
     }
 
     public async Task<ServiceResult<AssignmentImportSummary>> ImportAssignmentsAsync(string fileName,
@@ -436,7 +436,7 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         if (rows.Select(row => row.RowNumber).Distinct().Count() != rows.Count)
             return ServiceResult<AssignmentImportSummary>.Fail("El archivo contiene números de fila repetidos.", 400);
         var result = await assignmentRepository.ImportAssignmentsAsync(fileName, rows, actor.UserId,
-            clock.GetUtcNow(), cancellationToken);
+            clock.GetUtcNow(), cancellationToken, actor.UserId);
         return ServiceResult<AssignmentImportSummary>.Ok(result);
     }
 
@@ -448,6 +448,7 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         {
             "assigned" or "unchanged" => ServiceResult<bool>.Ok(true),
             "unavailable" => ServiceResult<bool>.Fail("No se encontró el registro.", 404),
+            "forbidden" => ServiceResult<bool>.Fail("La caja no está asignada a tu coordinación.", 403),
             "locked" => ServiceResult<bool>.Fail("El registro ya tiene una revisión iniciada.", 409),
             _ => ServiceResult<bool>.Fail("El registro cambió. Actualiza los datos e inténtalo de nuevo.", 409)
         };
@@ -506,36 +507,36 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
     }
 
     public async Task<ServiceResult<CoordinatorDashboardMetrics>> GetCoordinatorDashboardAsync(
-        int? leaderUserId, int? assignedUserId, DateOnly? from, DateOnly? to, Actor actor,
+        int? coordinatorUserId, int? assignedUserId, DateOnly? from, DateOnly? to, Actor actor,
         CancellationToken cancellationToken)
     {
         if (!actor.CanViewCoordinatorDashboard)
             return ServiceResult<CoordinatorDashboardMetrics>.Fail("Solo un administrador con empresa activa o un coordinador de calidad puede consultar estos indicadores.", 403);
         if (from > to || to == DateOnly.MaxValue)
             return ServiceResult<CoordinatorDashboardMetrics>.Fail("El rango de fechas no es válido.", 400);
-        foreach (var userId in new[] { leaderUserId, assignedUserId }.Where(id => id.HasValue).Select(id => id!.Value))
+        if (actor.IsQualityCoordinator) coordinatorUserId = actor.UserId;
+        foreach (var userId in new[] { coordinatorUserId, assignedUserId }.Where(id => id.HasValue).Select(id => id!.Value))
         {
             var access = await empresaRepository.GetEmpresaAccessAsync(userId, actor.EmpresaId, false, cancellationToken);
             if (access is null) return ServiceResult<CoordinatorDashboardMetrics>.Fail("El usuario no pertenece a la empresa activa.", 400);
         }
         var (fromUtc, toUtc) = DateRange(from, to);
         return ServiceResult<CoordinatorDashboardMetrics>.Ok(await coordinatorRepository.GetCoordinatorDashboardAsync(
-            leaderUserId, assignedUserId, fromUtc, toUtc, cancellationToken));
+            coordinatorUserId, assignedUserId, fromUtc, toUtc, cancellationToken));
     }
 
     public async Task<ServiceResult<IReadOnlyList<CoordinatorAnalystLoad>>> GetCoordinatorAnalystsAsync(
-        int? leaderUserId, DateOnly? from, DateOnly? to, Actor actor, CancellationToken cancellationToken)
+        int? coordinatorUserId, DateOnly? from, DateOnly? to, Actor actor, CancellationToken cancellationToken)
     {
         if (!actor.IsQualityCoordinator)
             return ServiceResult<IReadOnlyList<CoordinatorAnalystLoad>>.Fail("Solo el coordinador de calidad puede consultar la carga por analista.", 403);
         if (from > to || to == DateOnly.MaxValue)
             return ServiceResult<IReadOnlyList<CoordinatorAnalystLoad>>.Fail("El rango de fechas no es válido.", 400);
-        if (leaderUserId is int leader
-            && await empresaRepository.GetEmpresaAccessAsync(leader, actor.EmpresaId, false, cancellationToken) is null)
+        coordinatorUserId = actor.UserId;
             return ServiceResult<IReadOnlyList<CoordinatorAnalystLoad>>.Fail("El usuario no pertenece a la empresa activa.", 400);
         var (fromUtc, toUtc) = DateRange(from, to);
         return ServiceResult<IReadOnlyList<CoordinatorAnalystLoad>>.Ok(
-            await coordinatorRepository.GetCoordinatorAnalystsAsync(leaderUserId, fromUtc, toUtc, cancellationToken));
+            await coordinatorRepository.GetCoordinatorAnalystsAsync(coordinatorUserId, fromUtc, toUtc, cancellationToken));
     }
 
     public async Task<ServiceResult<IReadOnlyList<CoordinatorBoxSummary>>> GetCoordinatorBoxesAsync(
@@ -546,24 +547,20 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
             return ServiceResult<IReadOnlyList<CoordinatorBoxSummary>>.Fail("Solo el coordinador de calidad puede consultar las bandejas.", 403);
         queue = queue.Trim().ToLowerInvariant();
         assignmentState = assignmentState.Trim().ToLowerInvariant();
-        if (queue is not ("leader" or "mine" or "by-user") || assignmentState is not ("all" or "assigned" or "unassigned")
+        if (queue is not ("assigned" or "leader" or "mine" or "by-user") || assignmentState is not ("all" or "assigned" or "unassigned")
             || from > to || to == DateOnly.MaxValue || (query?.Length ?? 0) > 250)
             return ServiceResult<IReadOnlyList<CoordinatorBoxSummary>>.Fail("Revisa los filtros de la bandeja.", 400);
+        // "leader" es el nombre anterior de la cola "assigned" (cajas que el administrador asignó al coordinador).
+        if (queue == "leader") queue = "assigned";
         if (queue == "mine") { assignedUserId = actor.UserId; assignmentState = "assigned"; }
-        if (queue == "leader")
-            assignedUserId = null;
+        if (queue == "assigned") assignedUserId = null;
         if (queue == "by-user" && assignedUserId is int selected
             && await empresaRepository.GetEmpresaAccessAsync(selected, actor.EmpresaId, false, cancellationToken) is null)
             return ServiceResult<IReadOnlyList<CoordinatorBoxSummary>>.Fail("El usuario no pertenece a la empresa activa.", 400);
-        IReadOnlyCollection<string>? keys = queue == "leader"
-            ? (await assignmentRepository.GetLeaderMappingsAsync(cancellationToken)).Where(mapping => mapping.UserId == actor.UserId)
-                .Select(mapping => mapping.LeaderKey).ToArray()
-            : null;
-        if (queue == "leader" && keys is { Count: 0 })
-            return ServiceResult<IReadOnlyList<CoordinatorBoxSummary>>.Ok([]);
+        int? coordinatorUserId = queue == "mine" ? null : actor.UserId;
         var (fromUtc, toUtc) = DateRange(from, to);
         return ServiceResult<IReadOnlyList<CoordinatorBoxSummary>>.Ok(await coordinatorRepository.GetCoordinatorBoxesAsync(
-            keys, assignedUserId, assignmentState, query?.Trim(), fromUtc, toUtc, cancellationToken, queue == "mine"));
+            coordinatorUserId, assignedUserId, assignmentState, query?.Trim(), fromUtc, toUtc, cancellationToken, queue == "mine"));
     }
 
     public async Task<ServiceResult<QualityRecordValidation>> GetQualityValidationAsync(string recordId, Actor actor,
@@ -646,6 +643,51 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
             "low-dpi" => ServiceResult<bool>.Fail("Hay archivos por debajo del DPI mínimo de la empresa sin una excepción aprobada.", 422),
             _ => ServiceResult<bool>.Fail("El registro cambió. Actualiza los datos e inténtalo de nuevo.", 409)
         };
+    }
+
+    public async Task<ServiceResult<IReadOnlyList<CoordinatorOption>>> GetCoordinatorOptionsAsync(Actor actor,
+        CancellationToken cancellationToken) =>
+        actor.CanImportInventory
+            ? ServiceResult<IReadOnlyList<CoordinatorOption>>.Ok(await assignmentRepository.GetCoordinatorOptionsAsync(cancellationToken))
+            : ServiceResult<IReadOnlyList<CoordinatorOption>>.Fail("Solo el administrador puede asignar cajas a coordinadores.", 403);
+
+    public async Task<ServiceResult<IReadOnlyList<CoordinatorBoxAssignment>>> GetCoordinatorBoxAssignmentsAsync(
+        string? query, string state, int? coordinatorUserId, string? leader, Actor actor, CancellationToken cancellationToken)
+    {
+        if (!actor.CanImportInventory)
+            return ServiceResult<IReadOnlyList<CoordinatorBoxAssignment>>.Fail("Solo el administrador puede asignar cajas a coordinadores.", 403);
+        state = state.Trim().ToLowerInvariant();
+        if (state is not ("all" or "assigned" or "unassigned") || (query?.Length ?? 0) > 250 || (leader?.Length ?? 0) > 250)
+            return ServiceResult<IReadOnlyList<CoordinatorBoxAssignment>>.Fail("Revisa los filtros de la bandeja.", 400);
+        return ServiceResult<IReadOnlyList<CoordinatorBoxAssignment>>.Ok(await assignmentRepository.GetCoordinatorBoxAssignmentsAsync(
+            new CoordinatorBoxAssignmentQuery(query?.Trim(), state, coordinatorUserId, leader?.Trim()), cancellationToken));
+    }
+
+    public async Task<ServiceResult<BoxAssignmentBatchResult>> AssignBoxesToCoordinatorAsync(
+        IReadOnlyList<string> boxCodes, int? coordinatorUserId, Actor actor, CancellationToken cancellationToken)
+    {
+        if (!actor.CanImportInventory)
+            return ServiceResult<BoxAssignmentBatchResult>.Fail("Solo el administrador puede asignar cajas a coordinadores.", 403);
+        if (boxCodes.Count is < 1 or > 200 || boxCodes.Any(code => string.IsNullOrWhiteSpace(code) || code.Trim().Length > MaximumTextLength))
+            return ServiceResult<BoxAssignmentBatchResult>.Fail("Selecciona entre 1 y 200 cajas válidas.", 400);
+        if (coordinatorUserId is int id
+            && !(await assignmentRepository.GetCoordinatorOptionsAsync(cancellationToken)).Any(option => option.UserId == id))
+            return ServiceResult<BoxAssignmentBatchResult>.Fail("Selecciona un coordinador activo de este proyecto.", 404);
+        return ServiceResult<BoxAssignmentBatchResult>.Ok(await assignmentRepository.AssignBoxesToCoordinatorAsync(
+            boxCodes, coordinatorUserId, actor.UserId, clock.GetUtcNow(), cancellationToken));
+    }
+
+    public async Task<ServiceResult<AssignmentImportSummary>> ImportCoordinatorAssignmentsAsync(string fileName,
+        IReadOnlyList<AssignmentSpreadsheetRow> rows, Actor actor, CancellationToken cancellationToken)
+    {
+        if (!actor.CanImportInventory)
+            return ServiceResult<AssignmentImportSummary>.Fail("Solo el administrador puede asignar cajas a coordinadores.", 403);
+        if (rows.Count is < 1 or > 10_000 || fileName.Length > 260)
+            return ServiceResult<AssignmentImportSummary>.Fail("El archivo debe incluir entre 1 y 10 000 filas y un nombre válido.", 400);
+        if (rows.Select(row => row.RowNumber).Distinct().Count() != rows.Count)
+            return ServiceResult<AssignmentImportSummary>.Fail("El archivo contiene números de fila repetidos.", 400);
+        return ServiceResult<AssignmentImportSummary>.Ok(await assignmentRepository.ImportCoordinatorAssignmentsAsync(
+            fileName, rows, actor.UserId, clock.GetUtcNow(), cancellationToken));
     }
 
     public async Task<ServiceResult<IReadOnlySet<int>>> GetManagerUsersAsync(int managerId, Actor actor, CancellationToken cancellationToken)

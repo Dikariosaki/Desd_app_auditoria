@@ -62,7 +62,7 @@ public sealed record ProductionInventoryAuditFile(int ResultId, int FileId, stri
 
 public sealed record ProductionAssignmentQuery(
     string? Query, string AssignmentState, int? AssignedUserId, int Page, int PageSize,
-    long? IdFrom = null, long? IdTo = null, int? EligibleFor = null);
+    long? IdFrom = null, long? IdTo = null, int? EligibleFor = null, int? CoordinatorUserId = null);
 
 public sealed record ProductionAssignmentRow(
     string Id, string LeaderName, int? AssignedUserId, string? AssignedUsername,
@@ -74,6 +74,19 @@ public sealed record ProductionAssignmentPage(
 public sealed record AssignmentOutcome(string Id, string Status);
 
 public sealed record AssignmentBatchResult(IReadOnlyList<AssignmentOutcome> Results);
+
+public sealed record CoordinatorBoxAssignmentQuery(string? Query, string State, int? CoordinatorUserId, string? Leader);
+
+/// <summary>A box with the coordinator currently responsible for it (null when none or when records disagree).</summary>
+public sealed record CoordinatorBoxAssignment(string BoxCode, int RecordCount, IReadOnlyList<string> Leaders,
+    int? CoordinatorUserId, string? CoordinatorUsername, DateTimeOffset? CoordinatorAssignedAt,
+    int QualityAssignedRecords, int StartedRecords, bool MixedCoordinators);
+
+public sealed record CoordinatorOption(int UserId, string Username);
+
+public sealed record BoxAssignmentOutcome(string BoxCode, string Status);
+
+public sealed record BoxAssignmentBatchResult(IReadOnlyList<BoxAssignmentOutcome> Results);
 
 public sealed record LeaderMappingImpact(int EligibleRecords, int ProtectedRecords);
 

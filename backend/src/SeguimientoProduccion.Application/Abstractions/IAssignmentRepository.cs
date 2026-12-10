@@ -9,7 +9,15 @@ public interface IAssignmentRepository
     Task SaveLeaderMappingAsync(LeaderUserMapping mapping, CancellationToken cancellationToken);
     Task<ProductionAssignmentPage> GetAssignmentsAsync(ProductionAssignmentQuery query, CancellationToken cancellationToken);
     Task<AssignmentBatchResult> AssignEntriesAsync(IReadOnlyList<string> ids, int userId, int changedByUserId,
-        DateTimeOffset now, CancellationToken cancellationToken);
+        DateTimeOffset now, CancellationToken cancellationToken, int? coordinatorScope = null);
     Task<AssignmentImportSummary> ImportAssignmentsAsync(string fileName, IReadOnlyList<AssignmentSpreadsheetRow> rows,
+        int changedByUserId, DateTimeOffset now, CancellationToken cancellationToken, int? coordinatorScope = null);
+    Task<IReadOnlyList<CoordinatorBoxAssignment>> GetCoordinatorBoxAssignmentsAsync(
+        CoordinatorBoxAssignmentQuery query, CancellationToken cancellationToken);
+    Task<IReadOnlyList<CoordinatorOption>> GetCoordinatorOptionsAsync(CancellationToken cancellationToken);
+    Task<BoxAssignmentBatchResult> AssignBoxesToCoordinatorAsync(IReadOnlyList<string> boxCodes, int? coordinatorUserId,
         int changedByUserId, DateTimeOffset now, CancellationToken cancellationToken);
+    Task<AssignmentImportSummary> ImportCoordinatorAssignmentsAsync(string fileName,
+        IReadOnlyList<AssignmentSpreadsheetRow> rows, int changedByUserId, DateTimeOffset now,
+        CancellationToken cancellationToken);
 }

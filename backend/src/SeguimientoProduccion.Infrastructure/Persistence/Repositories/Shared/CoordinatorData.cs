@@ -12,23 +12,15 @@ namespace SeguimientoProduccion.Infrastructure.Persistence;
 internal sealed class CoordinatorData(ProductionDbContext db)
 {
     /// <summary>
-    /// Records of the active empresa used for KPIs, optionally scoped to the boxes of a leader (same rule as the
-    /// coordinator dashboard: production_leader_user.leader_key = production_record.leader_name), an assignee
-    /// and an assignment date range.
+    /// Records of the active empresa used for KPIs, optionally scoped to the boxes assigned to a coordinator
+    /// (production_record.coordinator_user_id), an assignee and an assignment date range.
     /// </summary>
-    internal async Task<IReadOnlyList<(KpiRecordRow Record, int? ResultId)>> GetKpiRecordsAsync(int? leaderUserId,
+    internal async Task<IReadOnlyList<(KpiRecordRow Record, int? ResultId)>> GetKpiRecordsAsync(int? coordinatorUserId,
         int? assignedUserId, DateTimeOffset? fromUtc, DateTimeOffset? toUtc, bool assignedOnly,
         CancellationToken cancellationToken)
     {
         var entries = db.Entries.AsNoTracking();
-        if (leaderUserId is int leader)
-        {
-            var keys = (await db.LeaderMappings.AsNoTracking().Where(mapping => mapping.UserId == leader)
-                    .Select(mapping => mapping.LeaderKey).ToListAsync(cancellationToken))
-                .Select(key => key.Trim().ToUpperInvariant()).Distinct().ToArray();
-            if (keys.Length == 0) return [];
-            entries = entries.Where(entry => keys.Contains(entry.LeaderName.Trim().ToUpper()));
-        }
+        if (coordinatorUserId is int coordinator) entries = entries.Where(entry => entry.CoordinatorUserId == coordinator);
         if (assignedOnly) entries = entries.Where(entry => entry.AssignedUserId != null);
         if (assignedUserId is int assigned) entries = entries.Where(entry => entry.AssignedUserId == assigned);
         if (fromUtc is not null) entries = entries.Where(entry => entry.AssignedAt >= fromUtc);

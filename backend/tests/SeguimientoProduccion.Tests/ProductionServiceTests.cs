@@ -209,6 +209,7 @@ public sealed class ProductionServiceTests
             new EmpresaUsuario { EmpresaId = 1, UserId = 30, Role = "user", IsActive = true });
         var record = Entry("traced", null);
         record.EmpresaId = 1;
+        record.CoordinatorUserId = 10;
         db.Entries.Add(record);
         await db.SaveChangesAsync();
         var service = CreateService(db);

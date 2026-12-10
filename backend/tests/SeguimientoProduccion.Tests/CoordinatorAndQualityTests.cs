@@ -13,10 +13,14 @@ public sealed class CoordinatorAndQualityTests
     private const int CoordinatorId = 10;
     private const int QualityOneId = 20;
     private const int QualityTwoId = 30;
+    private const int AdminId = 1;
+    private const int OtherCoordinatorId = 12;
     private const int ResultId = 100;
     private static readonly DateTimeOffset T0 = new(2026, 12, 2, 15, 0, 0, TimeSpan.Zero);
 
     private static readonly Actor Coordinator = new(CoordinatorId, "admin", true, EmpresaId);
+    private static readonly Actor Administrator = new(AdminId, "admin", true, EmpresaId, true);
+    private static readonly Actor OtherCoordinator = new(OtherCoordinatorId, "admin", true, EmpresaId);
     private static readonly Actor QualityOne = new(QualityOneId, "user", false, EmpresaId);
     private static readonly Actor QualityTwo = new(QualityTwoId, "user", false, EmpresaId);
 
@@ -126,14 +130,14 @@ public sealed class CoordinatorAndQualityTests
             InProgressBoxes: 1, PendingBoxes: 0, AssignedRecords: 1, CompletedRecords: 0, Files: 1, ProcessedFiles: 0,
             TotalPages: 7, ProcessedPages: 0), loads[0]);
 
-        var leaderScoped = (await service.GetCoordinatorAnalystsAsync(CoordinatorId, null, null, Coordinator, default)).Value!;
-        Assert.Equal(QualityOneId, Assert.Single(leaderScoped).UserId);
+        var ownBoxes = (await service.GetCoordinatorAnalystsAsync(CoordinatorId, null, null, Coordinator, default)).Value!;
+        Assert.Equal(loads.Select(load => load.UserId), ownBoxes.Select(load => load.UserId));
         var outOfRange = (await service.GetCoordinatorAnalystsAsync(null, new DateOnly(2027, 1, 1), null, Coordinator, default)).Value!;
         Assert.Empty(outOfRange);
 
         Assert.Equal(403, (await service.GetCoordinatorAnalystsAsync(null, null, null, QualityOne, default)).StatusCode);
         Assert.Equal(403, (await service.GetCoordinatorAnalystsAsync(null, null, null, new Actor(1, "admin", true, EmpresaId, true), default)).StatusCode);
-        Assert.Equal(400, (await service.GetCoordinatorAnalystsAsync(999, null, null, Coordinator, default)).StatusCode);
+        Assert.True((await service.GetCoordinatorAnalystsAsync(999, null, null, Coordinator, default)).IsSuccess); // el coordinador siempre ve solo sus cajas
         Assert.Equal(400, (await service.GetCoordinatorAnalystsAsync(null, new DateOnly(2026, 12, 5), new DateOnly(2026, 12, 1), Coordinator, default)).StatusCode);
     }
 
@@ -193,6 +197,126 @@ public sealed class CoordinatorAndQualityTests
 
         Assert.Equal(403, (await service.ImportAssignmentsAsync("a.xlsx", rows, QualityOne, default)).StatusCode);
         Assert.Equal(400, (await service.ImportAssignmentsAsync("a.xlsx", [rows[0], rows[0]], Coordinator, default)).StatusCode);
+    }
+
+    // ---------- Administrator -> Coordinator -> Quality cascade ----------
+
+    private static async Task ClearCoordinatorsAsync(ProductionDbContext db)
+    {
+        foreach (var entry in await db.Entries.ToListAsync())
+        {
+            entry.CoordinatorUserId = null;
+            entry.CoordinatorAssignedAt = null;
+            entry.CoordinatorAssignedByUserId = null;
+        }
+        await db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task AdministratorAssignsBoxesToCoordinatorAndOnlyThatCoordinatorSeesThem()
+    {
+        await using var db = await SeedProductionAsync();
+        await ClearCoordinatorsAsync(db);
+        var service = CreateService(db);
+
+        var assigned = (await service.AssignBoxesToCoordinatorAsync(["BOX-A", "BOX-B", "BOX-Z"], CoordinatorId, Administrator, default)).Value!;
+        Assert.Equal(new[] { ("BOX-A", "assigned"), ("BOX-B", "assigned"), ("BOX-Z", "unavailable") },
+            assigned.Results.Select(result => (result.BoxCode, result.Status)).ToArray());
+        var again = (await service.AssignBoxesToCoordinatorAsync(["BOX-A"], CoordinatorId, Administrator, default)).Value!;
+        Assert.Equal("unchanged", Assert.Single(again.Results).Status);
+        var a1 = await db.Entries.AsNoTracking().SingleAsync(entry => entry.Id == "A1");
+        Assert.Equal((CoordinatorId, T0, AdminId), (a1.CoordinatorUserId!.Value, a1.CoordinatorAssignedAt!.Value, a1.CoordinatorAssignedByUserId!.Value));
+
+        var mine = (await service.GetCoordinatorBoxesAsync("assigned", null, "all", null, null, null, Coordinator, default)).Value!;
+        Assert.Equal(new[] { "BOX-A", "BOX-B" }, mine.Select(box => box.BoxCode).ToArray());
+        Assert.Empty((await service.GetCoordinatorBoxesAsync("assigned", null, "all", null, null, null, OtherCoordinator, default)).Value!);
+        Assert.Equal(2, (await service.GetCoordinatorDashboardAsync(null, null, null, null, Coordinator, default)).Value!.TotalBoxes);
+        Assert.Equal(0, (await service.GetCoordinatorDashboardAsync(null, null, null, null, OtherCoordinator, default)).Value!.TotalBoxes);
+
+        var listing = (await service.GetCoordinatorBoxAssignmentsAsync(null, "all", null, null, Administrator, default)).Value!;
+        Assert.Equal(CoordinatorId, listing.Single(box => box.BoxCode == "BOX-A").CoordinatorUserId);
+        Assert.Null(listing.Single(box => box.BoxCode == "BOX-C").CoordinatorUserId);
+        Assert.Equal(new[] { "BOX-C" }, (await service.GetCoordinatorBoxAssignmentsAsync(null, "unassigned", null, null, Administrator, default))
+            .Value!.Select(box => box.BoxCode).ToArray());
+    }
+
+    [Fact]
+    public async Task CoordinatorAssignsToQualityOnlyTheBoxesAssignedToThem()
+    {
+        await using var db = await SeedProductionAsync();
+        await ClearCoordinatorsAsync(db);
+        var service = CreateService(db);
+        await service.AssignBoxesToCoordinatorAsync(["BOX-C"], CoordinatorId, Administrator, default);
+        await service.AssignBoxesToCoordinatorAsync(["BOX-B"], OtherCoordinatorId, Administrator, default);
+
+        Assert.True((await service.AssignEntryAsync("C1", QualityOneId, Coordinator, default)).IsSuccess);
+        Assert.Equal(QualityOneId, (await db.Entries.AsNoTracking().SingleAsync(entry => entry.Id == "C1")).AssignedUserId);
+        Assert.Equal(403, (await service.AssignEntryAsync("B1", QualityOneId, Coordinator, default)).StatusCode);
+        Assert.Equal(403, (await service.AssignEntryAsync("A1", QualityOneId, Coordinator, default)).StatusCode);
+        var page = (await service.GetAssignmentsAsync(null, "all", null, 1, 50, Coordinator, default)).Value!;
+        Assert.Equal(new[] { "C1" }, page.Items.Select(item => item.Id).ToArray());
+
+        // Reasignar la caja a otro coordinador conserva el trabajo de calidad y le quita el control al anterior.
+        await service.AssignBoxesToCoordinatorAsync(["BOX-C"], OtherCoordinatorId, Administrator, default);
+        Assert.Equal(403, (await service.AssignEntryAsync("C1", QualityTwoId, Coordinator, default)).StatusCode);
+        Assert.Equal(QualityOneId, (await db.Entries.AsNoTracking().SingleAsync(entry => entry.Id == "C1")).AssignedUserId);
+        Assert.True((await service.AssignEntryAsync("C1", QualityTwoId, OtherCoordinator, default)).IsSuccess);
+    }
+
+    [Fact]
+    public async Task OnlyTheAdministratorAssignsBoxesAndCoordinatorsMustBeValid()
+    {
+        await using var db = await SeedProductionAsync();
+        var service = CreateService(db);
+
+        Assert.Equal(403, (await service.AssignBoxesToCoordinatorAsync(["BOX-A"], CoordinatorId, Coordinator, default)).StatusCode);
+        Assert.Equal(403, (await service.AssignBoxesToCoordinatorAsync(["BOX-A"], CoordinatorId, QualityOne, default)).StatusCode);
+        Assert.Equal(403, (await service.GetCoordinatorBoxAssignmentsAsync(null, "all", null, null, Coordinator, default)).StatusCode);
+        Assert.Equal(403, (await service.GetCoordinatorOptionsAsync(QualityOne, default)).StatusCode);
+        Assert.Equal(404, (await service.AssignBoxesToCoordinatorAsync(["BOX-A"], QualityOneId, Administrator, default)).StatusCode);
+        Assert.Equal(404, (await service.AssignBoxesToCoordinatorAsync(["BOX-A"], 999, Administrator, default)).StatusCode);
+        Assert.Equal(400, (await service.AssignBoxesToCoordinatorAsync([], CoordinatorId, Administrator, default)).StatusCode);
+        Assert.Equal(new[] { CoordinatorId, OtherCoordinatorId },
+            (await service.GetCoordinatorOptionsAsync(Administrator, default)).Value!.Select(option => option.UserId).Order().ToArray());
+
+        var cleared = (await service.AssignBoxesToCoordinatorAsync(["BOX-A"], null, Administrator, default)).Value!;
+        Assert.Equal("assigned", Assert.Single(cleared.Results).Status);
+        Assert.All(await db.Entries.AsNoTracking().Where(entry => entry.ProcessingBox == "BOX-A").ToListAsync(),
+            entry => Assert.Null(entry.CoordinatorUserId));
+    }
+
+    [Fact]
+    public async Task CoordinatorExcelImportRejectsPerRowAndAppliesTheRest()
+    {
+        await using var db = await SeedProductionAsync();
+        await ClearCoordinatorsAsync(db);
+        var service = CreateService(db);
+        AssignmentSpreadsheetRow[] rows =
+        [
+            new(2, "BOX-A", null, "coordinator", null),
+            new(3, "BOX-B", null, "nadie", null),
+            new(4, "BOX-Z", null, "coordinator", null),
+            new(5, "BOX-C", null, "quality1", null),
+            new(6, "BOX-C", null, "coordinator", null, HasFormula: true),
+            new(7, "BOX-D", null, "coordinator", null),
+            new(8, "BOX-D", null, "coordinator2", null)
+        ];
+
+        var result = (await service.ImportCoordinatorAssignmentsAsync("coordinadores.xlsx", rows, Administrator, default)).Value!;
+
+        Assert.Equal((1, 6), (result.AcceptedRows, result.RejectedRows));
+        Assert.Equal(new[] { 3, 4, 5, 6, 7, 8 }, result.Errors.Select(error => error.RowNumber).Order().ToArray());
+        Assert.Contains("no está activo", result.Errors.Single(error => error.RowNumber == 3).Message);
+        Assert.Contains("no existe", result.Errors.Single(error => error.RowNumber == 4).Message);
+        Assert.Contains("fórmulas", result.Errors.Single(error => error.RowNumber == 6).Message);
+        Assert.Contains("más de una vez", result.Errors.Single(error => error.RowNumber == 7).Message);
+        Assert.All(await db.Entries.AsNoTracking().Where(entry => entry.ProcessingBox == "BOX-A").ToListAsync(),
+            entry => Assert.Equal(CoordinatorId, entry.CoordinatorUserId));
+        Assert.All(await db.Entries.AsNoTracking().Where(entry => entry.ProcessingBox != "BOX-A").ToListAsync(),
+            entry => Assert.Null(entry.CoordinatorUserId));
+        var batch = await db.Imports.AsNoTracking().SingleAsync(import => import.Kind == "coordinator");
+        Assert.Equal(("coordinadores.xlsx", 1, 6, AdminId), (batch.FileName, batch.AcceptedRows, batch.RejectedRows, batch.ImportedByUserId));
+        Assert.Equal(403, (await service.ImportCoordinatorAssignmentsAsync("a.xlsx", rows, Coordinator, default)).StatusCode);
     }
 
     // ---------- Box open / start / complete ----------
@@ -360,8 +484,9 @@ public sealed class CoordinatorAndQualityTests
     {
         db.Empresas.Add(new Empresa { Id = EmpresaId, Codigo = "EMP-000001", Nombre = "Proyecto", MinDpi = minDpi, IsActive = true });
         db.Users.AddRange(User(CoordinatorId, "coordinator", "admin"), User(QualityOneId, "quality1"), User(QualityTwoId, "quality2"),
-            User(11, "manager", "encargado"));
+            User(11, "manager", "encargado"), User(OtherCoordinatorId, "coordinator2", "admin"));
         db.EmpresaUsuarios.AddRange(
+            new EmpresaUsuario { EmpresaId = EmpresaId, UserId = OtherCoordinatorId, Role = "admin", IsActive = true },
             new EmpresaUsuario { EmpresaId = EmpresaId, UserId = CoordinatorId, Role = "admin", IsActive = true },
             new EmpresaUsuario { EmpresaId = EmpresaId, UserId = QualityOneId, Role = "user", IsActive = true },
             new EmpresaUsuario { EmpresaId = EmpresaId, UserId = QualityTwoId, Role = "user", IsActive = true },
@@ -370,7 +495,7 @@ public sealed class CoordinatorAndQualityTests
     }
 
     /// <summary>
-    /// BOX-A: A1, A2 assigned to quality1 and completed (leader "Lider A", mapped to the coordinator).
+    /// BOX-A: A1, A2 assigned to quality1 and completed (leader "Lider A"); every record belongs to the coordinator's boxes.
     /// BOX-B: B1 assigned to quality2, started. BOX-C: C1 unassigned, no files.
     /// Files: A1 (10 pages), A2 (5 pages, timestamp suffix), B1 (7 pages). Only A1 is externally completed.
     /// </summary>
@@ -394,7 +519,6 @@ public sealed class CoordinatorAndQualityTests
         db.Set<LoadEvidence>().AddRange(Evidence("A1", "COMPLETED"), Evidence("A2"), Evidence("B1"));
         db.AuditResultFiles.AddRange(File(1, "lote/A1.pdf", 10), File(2, @"lote\A2_20261201_101010.pdf", 5),
             File(3, "B1.pdf", 7), File(4, "otro.pdf", 99));
-        db.LeaderMappings.Add(new LeaderUserMapping { EmpresaId = EmpresaId, LeaderKey = "LIDER A", LeaderName = "Lider A", UserId = CoordinatorId });
         await db.SaveChangesAsync();
         return db;
     }
@@ -409,7 +533,8 @@ public sealed class CoordinatorAndQualityTests
         EmpresaId = EmpresaId, Id = id, AssignedUserId = assignedUserId, AssignedAt = T0.AddDays(-1),
         ImportedAt = T0.AddDays(-2), ImportedByUserId = CoordinatorId, ImportBatchId = 1,
         ReceptionDateRaw = "", PysBox = "", ProcessingBox = box, SeriesOrSubseries = "", StorageUnit = "",
-        Type = "", Number = "", Observations = "", Additional = "", LeaderName = leader, ConcurrencyToken = [1]
+        Type = "", Number = "", Observations = "", Additional = "", LeaderName = leader, ConcurrencyToken = [1],
+        CoordinatorUserId = CoordinatorId, CoordinatorAssignedAt = T0.AddDays(-3), CoordinatorAssignedByUserId = AdminId
     };
 
     private static LoadEvidence Evidence(string recordId, string status = "RUNNING") => new()

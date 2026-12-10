@@ -42,6 +42,7 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
         if (query.AssignmentState == "assigned") entries = entries.Where(entry => entry.AssignedUserId != null);
         else if (query.AssignmentState == "unassigned") entries = entries.Where(entry => entry.AssignedUserId == null);
         if (query.AssignedUserId is int assignedUserId) entries = entries.Where(entry => entry.AssignedUserId == assignedUserId);
+        if (query.CoordinatorUserId is int coordinatorFilter) entries = entries.Where(entry => entry.CoordinatorUserId == coordinatorFilter);
         if (query.EligibleFor is int eligibleFor)
             entries = entries.Where(entry => entry.WorkStartedAt == null && entry.WorkCompletedAt == null
                 && (entry.AssignedUserId == null || entry.AssignedUserId != eligibleFor));
@@ -62,13 +63,14 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
     }
 
     public async Task<AssignmentBatchResult> AssignEntriesAsync(IReadOnlyList<string> ids, int userId,
-        int changedByUserId, DateTimeOffset now, CancellationToken cancellationToken)
+        int changedByUserId, DateTimeOffset now, CancellationToken cancellationToken, int? coordinatorScope = null)
     {
         var result = new List<AssignmentOutcome>(ids.Count);
         foreach (var id in ids)
         {
             var entry = await db.Entries.SingleOrDefaultAsync(row => row.Id == id, cancellationToken);
             if (entry is null) { result.Add(new(id, "unavailable")); continue; }
+            if (coordinatorScope is int scope && entry.CoordinatorUserId != scope) { result.Add(new(id, "forbidden")); continue; }
             if (entry.WorkStartedAt is not null || entry.WorkCompletedAt is not null) { result.Add(new(id, "locked")); continue; }
             if (entry.AssignedUserId == userId) { result.Add(new(id, "unchanged")); continue; }
 
@@ -101,7 +103,7 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
 
     public async Task<AssignmentImportSummary> ImportAssignmentsAsync(string fileName,
         IReadOnlyList<AssignmentSpreadsheetRow> rows, int changedByUserId, DateTimeOffset now,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, int? coordinatorScope = null)
     {
         var errors = new List<ImportRowError>();
         var boxNames = rows.Select(row => row.Box.Trim()).Where(box => box.Length > 0)
@@ -136,6 +138,8 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
             var targets = string.IsNullOrWhiteSpace(row.Id) ? inBox
                 : inBox.Where(entry => entry.Id.Equals(row.Id.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
             if (error is null && targets.Count == 0) error = "El ID no pertenece a la Caja PROC indicada en esta empresa.";
+            if (error is null && coordinatorScope is int scope && targets.Any(entry => entry.CoordinatorUserId != scope))
+                error = "La caja no está asignada a tu coordinación.";
             if (error is null && targets.Any(entry => entry.WorkStartedAt is not null || entry.WorkCompletedAt is not null))
                 error = "La fila incluye expedientes con revisión iniciada o finalizada.";
             if (error is not null)
@@ -212,6 +216,165 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
             await db.SaveChangesAsync(cancellationToken);
             return new(0, rows.Count, errors);
         }
+    }
+
+    public async Task<IReadOnlyList<CoordinatorOption>> GetCoordinatorOptionsAsync(CancellationToken cancellationToken)
+    {
+        var members = await (from membership in db.EmpresaUsuarios.AsNoTracking()
+            join user in db.Users.AsNoTracking() on membership.UserId equals user.Id
+            where membership.EmpresaId == db.CurrentEmpresaId && membership.IsActive && user.IsActive && !user.IsSuperAdmin
+            select new { user.Id, user.Username, membership.Role }).ToListAsync(cancellationToken);
+        return members.Where(member => member.Role.Trim().Equals("admin", StringComparison.OrdinalIgnoreCase))
+            .OrderBy(member => member.Username, StringComparer.OrdinalIgnoreCase)
+            .Select(member => new CoordinatorOption(member.Id, member.Username)).ToArray();
+    }
+
+    public async Task<IReadOnlyList<CoordinatorBoxAssignment>> GetCoordinatorBoxAssignmentsAsync(
+        CoordinatorBoxAssignmentQuery query, CancellationToken cancellationToken)
+    {
+        var records = db.Entries.AsNoTracking().Where(entry => entry.ProcessingBox.Trim() != "");
+        if (!string.IsNullOrWhiteSpace(query.Query))
+        {
+            var term = query.Query.Trim();
+            records = records.Where(entry => entry.ProcessingBox.Contains(term));
+        }
+        if (!string.IsNullOrWhiteSpace(query.Leader))
+        {
+            var leader = query.Leader.Trim().ToUpper();
+            records = records.Where(entry => entry.LeaderName.Trim().ToUpper() == leader);
+        }
+        var rows = await records.Select(entry => new
+        {
+            entry.ProcessingBox, entry.LeaderName, entry.CoordinatorUserId, entry.CoordinatorAssignedAt,
+            entry.AssignedUserId, entry.WorkStartedAt, entry.WorkCompletedAt
+        }).ToListAsync(cancellationToken);
+        var coordinatorIds = rows.Where(row => row.CoordinatorUserId != null).Select(row => row.CoordinatorUserId!.Value)
+            .Distinct().ToArray();
+        var names = coordinatorIds.Length == 0 ? new Dictionary<int, string>()
+            : await db.Users.IgnoreQueryFilters().AsNoTracking().Where(user => coordinatorIds.Contains(user.Id))
+                .ToDictionaryAsync(user => user.Id, user => user.Username, cancellationToken);
+        var boxes = rows.GroupBy(row => row.ProcessingBox.Trim(), StringComparer.OrdinalIgnoreCase).Select(group =>
+        {
+            var items = group.ToArray();
+            var distinct = items.Where(item => item.CoordinatorUserId != null).Select(item => item.CoordinatorUserId!.Value)
+                .Distinct().ToArray();
+            var mixed = distinct.Length > 1 || (distinct.Length == 1 && items.Any(item => item.CoordinatorUserId == null));
+            int? coordinator = distinct.Length == 1 && !mixed ? distinct[0] : null;
+            return new CoordinatorBoxAssignment(group.Key, items.Length,
+                items.Select(item => item.LeaderName.Trim()).Where(name => name.Length > 0)
+                    .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray(),
+                coordinator, coordinator is int id ? names.GetValueOrDefault(id) : null,
+                items.Max(item => item.CoordinatorAssignedAt), items.Count(item => item.AssignedUserId != null),
+                items.Count(item => item.WorkStartedAt != null || item.WorkCompletedAt != null), mixed);
+        });
+        if (query.State == "unassigned") boxes = boxes.Where(box => box.CoordinatorUserId is null && !box.MixedCoordinators);
+        else if (query.State == "assigned") boxes = boxes.Where(box => box.CoordinatorUserId is not null || box.MixedCoordinators);
+        if (query.CoordinatorUserId is int filter)
+            boxes = boxes.Where(box => box.CoordinatorUserId == filter);
+        return boxes.OrderBy(box => box.BoxCode, StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+
+    public async Task<BoxAssignmentBatchResult> AssignBoxesToCoordinatorAsync(IReadOnlyList<string> boxCodes,
+        int? coordinatorUserId, int changedByUserId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var results = new List<BoxAssignmentOutcome>(boxCodes.Count);
+        foreach (var boxCode in boxCodes.Select(code => code.Trim()).Distinct(StringComparer.OrdinalIgnoreCase))
+            results.Add(new(boxCode, await AssignBoxAsync(boxCode, coordinatorUserId, changedByUserId, now, cancellationToken)));
+        return new BoxAssignmentBatchResult(results);
+    }
+
+    private async Task<string> AssignBoxAsync(string boxCode, int? coordinatorUserId, int changedByUserId,
+        DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var entries = await db.Entries.Where(entry => entry.ProcessingBox.Trim() == boxCode).ToListAsync(cancellationToken);
+        if (entries.Count == 0) return "unavailable";
+        if (entries.All(entry => entry.CoordinatorUserId == coordinatorUserId)) return "unchanged";
+        await using var transaction = db.Database.IsRelational()
+            ? await db.Database.BeginTransactionAsync(cancellationToken)
+            : null;
+        foreach (var entry in entries.Where(entry => entry.CoordinatorUserId != coordinatorUserId))
+        {
+            entry.CoordinatorUserId = coordinatorUserId;
+            entry.CoordinatorAssignedAt = coordinatorUserId is null ? null : now;
+            entry.CoordinatorAssignedByUserId = coordinatorUserId is null ? null : changedByUserId;
+        }
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            if (db.Database.IsRelational())
+            {
+                var actorName = await db.Users.IgnoreQueryFilters().Where(user => user.Id == changedByUserId)
+                    .Select(user => user.Username).SingleAsync(cancellationToken);
+                var action = coordinatorUserId is null ? "COORDINATOR_UNASSIGNED" : "COORDINATOR_ASSIGNED";
+                var target = coordinatorUserId?.ToString() ?? boxCode;
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT dbo.activity_event(occurred_at, actor_id, actor_name, action, target_id, http_status,
+                        event_source, empresa_id, box_code)
+                    VALUES ({now.UtcDateTime}, {changedByUserId}, {actorName}, {action}, {target}, 200,
+                        'HTTP', {db.CurrentEmpresaId}, {boxCode})
+                    """, cancellationToken);
+            }
+            if (transaction is not null) await transaction.CommitAsync(cancellationToken);
+            return "assigned";
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            if (transaction is not null) await transaction.RollbackAsync(cancellationToken);
+            db.ChangeTracker.Clear();
+            return "conflict";
+        }
+        finally
+        {
+            foreach (var entry in entries) if (db.Entry(entry).State != EntityState.Detached) db.Entry(entry).State = EntityState.Detached;
+        }
+    }
+
+    public async Task<AssignmentImportSummary> ImportCoordinatorAssignmentsAsync(string fileName,
+        IReadOnlyList<AssignmentSpreadsheetRow> rows, int changedByUserId, DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var errors = new List<ImportRowError>();
+        var boxNames = (await db.Entries.AsNoTracking().Where(entry => entry.ProcessingBox.Trim() != "")
+            .Select(entry => entry.ProcessingBox.Trim()).Distinct().ToListAsync(cancellationToken))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var coordinators = await GetCoordinatorOptionsAsync(cancellationToken);
+        var repeated = rows.GroupBy(row => row.Box.Trim(), StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var accepted = new List<(string Box, int CoordinatorId)>();
+        foreach (var row in rows)
+        {
+            var box = row.Box.Trim();
+            var userText = row.User.Trim();
+            string? error = null;
+            if (row.HasFormula) error = "No se admiten fórmulas; pega los valores antes de cargar el archivo.";
+            else if (box.Length is 0 or > 4000 || userText.Length is 0 or > 250) error = "Indica una Caja PROC y un coordinador válidos.";
+            else if (repeated.Contains(box)) error = "La caja aparece más de una vez en el archivo; ninguna de sus filas se aplicó.";
+            else if (!boxNames.Contains(box)) error = "La caja no existe en esta empresa.";
+            var destination = error is null
+                ? coordinators.FirstOrDefault(user => int.TryParse(userText, out var id) ? user.UserId == id
+                    : user.Username.Equals(userText, StringComparison.OrdinalIgnoreCase))
+                : null;
+            if (error is null && destination is null) error = "El coordinador no está activo con rol de Coordinador en esta empresa.";
+            if (error is not null) { errors.Add(new(row.RowNumber, null, error)); continue; }
+            accepted.Add((box, destination!.UserId));
+        }
+
+        var applied = 0;
+        foreach (var (box, coordinatorId) in accepted)
+        {
+            var status = await AssignBoxAsync(box, coordinatorId, changedByUserId, now, cancellationToken);
+            if (status == "conflict")
+                errors.Add(new(rows.First(row => row.Box.Trim().Equals(box, StringComparison.OrdinalIgnoreCase)).RowNumber, null,
+                    "La caja cambió durante la importación; vuelve a cargarla."));
+            else applied++;
+        }
+        db.Imports.Add(new ProductionImport
+        {
+            EmpresaId = db.CurrentEmpresaId, Kind = "coordinator", FileName = SafeImportFileName(fileName),
+            ImportedAt = now, ImportedByUserId = changedByUserId, AcceptedRows = applied, RejectedRows = errors.Count
+        });
+        await db.SaveChangesAsync(cancellationToken);
+        return new(applied, errors.Count, errors);
     }
 
     private static string SafeImportFileName(string fileName)

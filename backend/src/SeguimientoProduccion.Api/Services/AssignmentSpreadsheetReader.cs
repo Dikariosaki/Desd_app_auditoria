@@ -8,7 +8,10 @@ namespace SeguimientoProduccion.Api.Services;
 
 public sealed class AssignmentSpreadsheetReader
 {
-    public SpreadsheetParseResult<AssignmentSpreadsheetRow> ReadAssignments(XLWorkbook workbook)
+    public SpreadsheetParseResult<AssignmentSpreadsheetRow> ReadCoordinatorAssignments(XLWorkbook workbook) =>
+        ReadAssignments(workbook, coordinator: true);
+
+    public SpreadsheetParseResult<AssignmentSpreadsheetRow> ReadAssignments(XLWorkbook workbook, bool coordinator = false)
     {
         var sheets = workbook.Worksheets.Where(sheet => sheet.RangeUsed() is not null).ToArray();
         if (sheets.Length != 1) return new([], [new ImportRowError(0, null, "El archivo debe contener una sola hoja con datos.")]);
@@ -28,14 +31,15 @@ public sealed class AssignmentSpreadsheetReader
         {
             var header = Normalize(Cell(sheet.Row(headerRow), column));
             if (header.Length == 0) continue;
-            var canonical = header is "CAJA" or "CAJA PROC" ? "CAJA PROC" : header;
-            if (canonical is not ("CAJA PROC" or "ID" or "USUARIO" or "OBSERVACION"))
+            var canonical = header is "CAJA" or "CAJA PROC" ? "CAJA PROC" : coordinator && header == "COORDINADOR" ? "USUARIO" : header;
+            if (canonical is not ("CAJA PROC" or "USUARIO" or "OBSERVACION") && (coordinator || canonical != "ID"))
                 errors.Add(new(headerRow, null, $"La columna '{Cell(sheet.Row(headerRow), column)}' no pertenece al formato esperado."));
             else if (!positions.TryAdd(canonical, column))
                 errors.Add(new(headerRow, null, $"La columna '{Cell(sheet.Row(headerRow), column)}' está repetida."));
         }
         foreach (var required in new[] { "CAJA PROC", "USUARIO" })
-            if (!positions.ContainsKey(required)) errors.Add(new(headerRow, null, $"Falta la columna obligatoria '{required}'."));
+            if (!positions.ContainsKey(required))
+                errors.Add(new(headerRow, null, $"Falta la columna obligatoria '{(coordinator && required == "USUARIO" ? "COORDINADOR" : required)}'."));
         if (errors.Count != 0) return new([], errors);
 
         var rows = new List<AssignmentSpreadsheetRow>();
@@ -51,11 +55,14 @@ public sealed class AssignmentSpreadsheetReader
         return new(rows, []);
     }
 
-    public byte[] CreateAssignmentTemplate()
+    public byte[] CreateCoordinatorTemplate() => CreateAssignmentTemplate(coordinator: true);
+
+    public byte[] CreateAssignmentTemplate(bool coordinator = false)
     {
         using var workbook = new XLWorkbook();
-        var sheet = workbook.Worksheets.Add("Asignaciones");
-        var headers = new[] { "CAJA PROC", "ID", "USUARIO", "OBSERVACION" };
+        var sheet = workbook.Worksheets.Add(coordinator ? "Coordinadores" : "Asignaciones");
+        var headers = coordinator ? new[] { "CAJA PROC", "COORDINADOR", "OBSERVACION" }
+            : new[] { "CAJA PROC", "ID", "USUARIO", "OBSERVACION" };
         for (var index = 0; index < headers.Length; index++)
         {
             var cell = sheet.Cell(1, index + 1);

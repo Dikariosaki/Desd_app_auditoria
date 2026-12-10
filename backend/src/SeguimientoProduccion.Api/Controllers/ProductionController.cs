@@ -77,6 +77,57 @@ public sealed class ProductionController(ProductionService production) : ApiCont
         }
     }
 
+    [HttpGet("coordinator-assignments/coordinators")]
+    public async Task<IActionResult> CoordinatorOptions(CancellationToken cancellationToken) =>
+        FromResult(await production.GetCoordinatorOptionsAsync(CurrentActor, cancellationToken));
+
+    [HttpGet("coordinator-assignments/boxes")]
+    public async Task<IActionResult> CoordinatorBoxAssignments([FromQuery] string? query = null,
+        [FromQuery] string state = "all", [FromQuery] int? coordinatorUserId = null, [FromQuery] string? leader = null,
+        CancellationToken cancellationToken = default) =>
+        FromResult(await production.GetCoordinatorBoxAssignmentsAsync(query, state, coordinatorUserId, leader,
+            CurrentActor, cancellationToken));
+
+    [HttpPut("coordinator-assignments")]
+    public async Task<IActionResult> AssignBoxesToCoordinator(AssignBoxesToCoordinatorRequest request,
+        CancellationToken cancellationToken) =>
+        FromResult(await production.AssignBoxesToCoordinatorAsync(request.BoxCodes, request.CoordinatorUserId,
+            CurrentActor, cancellationToken));
+
+    [HttpGet("coordinator-assignments/template")]
+    public IActionResult CoordinatorAssignmentTemplate(AssignmentSpreadsheetReader reader) => !CurrentActor.CanImportInventory
+        ? Forbid()
+        : File(reader.CreateCoordinatorTemplate(),
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "plantilla-coordinadores.xlsx");
+
+    [HttpPost("coordinator-assignments/import-excel")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(ProductionSpreadsheetReader.MaximumFileBytes + 1024 * 1024)]
+    public async Task<IActionResult> ImportCoordinatorAssignments([FromForm] IFormFile? file,
+        AssignmentSpreadsheetReader reader, CancellationToken cancellationToken)
+    {
+        if (!CurrentActor.CanImportInventory) return Forbid();
+        if (file is null || file.Length == 0) return BadRequest(new { error = "Selecciona un archivo .xlsx." });
+        if (!Path.GetExtension(file.FileName).Equals(".xlsx", StringComparison.OrdinalIgnoreCase))
+            return BadRequest(new { error = "Solo se admiten archivos .xlsx." });
+        if (file.Length > ProductionSpreadsheetReader.MaximumFileBytes)
+            return BadRequest(new { error = "El archivo supera el límite de 10 MB." });
+        try
+        {
+            await using var stream = file.OpenReadStream();
+            using var workbook = new ClosedXML.Excel.XLWorkbook(stream);
+            var parsed = reader.ReadCoordinatorAssignments(workbook);
+            if (parsed.Errors.Count > 0)
+                return UnprocessableEntity(new AssignmentImportSummary(0, parsed.Errors.Count, parsed.Errors));
+            var result = await production.ImportCoordinatorAssignmentsAsync(file.FileName, parsed.Rows, CurrentActor, cancellationToken);
+            return FromResult(result, value => Ok(value));
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or InvalidDataException)
+        {
+            return BadRequest(new { error = "No se pudo leer el libro. Usa un archivo .xlsx válido." });
+        }
+    }
+
     [HttpGet("quality-work")]
     public async Task<IActionResult> QualityWork([FromQuery] string? query, [FromQuery] string? collection,
         [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] string state = "all",
@@ -95,20 +146,20 @@ public sealed class ProductionController(ProductionService production) : ApiCont
         FromResult(await production.GetQualityBoxAsync(boxCode, CurrentActor, cancellationToken));
 
     [HttpGet("coordinator/dashboard")]
-    public async Task<IActionResult> CoordinatorDashboard([FromQuery] int? leaderUserId, [FromQuery] int? assignedUserId,
+    public async Task<IActionResult> CoordinatorDashboard([FromQuery] int? coordinatorUserId, [FromQuery] int? assignedUserId,
         [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, CancellationToken cancellationToken) =>
-        FromResult(await production.GetCoordinatorDashboardAsync(leaderUserId, assignedUserId, from, to,
+        FromResult(await production.GetCoordinatorDashboardAsync(coordinatorUserId, assignedUserId, from, to,
             CurrentActor, cancellationToken));
 
     [HttpGet("coordinator/summary")]
-    public Task<IActionResult> CoordinatorSummary([FromQuery] int? leaderUserId, [FromQuery] int? assignedUserId,
+    public Task<IActionResult> CoordinatorSummary([FromQuery] int? coordinatorUserId, [FromQuery] int? assignedUserId,
         [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, CancellationToken cancellationToken) =>
-        CoordinatorDashboard(leaderUserId, assignedUserId, from, to, cancellationToken);
+        CoordinatorDashboard(coordinatorUserId, assignedUserId, from, to, cancellationToken);
 
     [HttpGet("coordinator/analysts")]
-    public async Task<IActionResult> CoordinatorAnalysts([FromQuery] int? leaderUserId, [FromQuery] DateOnly? from,
+    public async Task<IActionResult> CoordinatorAnalysts([FromQuery] int? coordinatorUserId, [FromQuery] DateOnly? from,
         [FromQuery] DateOnly? to, CancellationToken cancellationToken) =>
-        FromResult(await production.GetCoordinatorAnalystsAsync(leaderUserId, from, to, CurrentActor, cancellationToken));
+        FromResult(await production.GetCoordinatorAnalystsAsync(coordinatorUserId, from, to, CurrentActor, cancellationToken));
 
     [HttpGet("coordinator/boxes")]
     public async Task<IActionResult> CoordinatorBoxes([FromQuery] string queue = "by-user",
