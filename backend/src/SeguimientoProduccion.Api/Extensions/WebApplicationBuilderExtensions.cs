@@ -26,7 +26,15 @@ public static class WebApplicationBuilderExtensions
         builder.Services.AddSingleton<ProductionSpreadsheetReader>();
         builder.Services.AddSingleton<AssignmentSpreadsheetReader>();
         builder.Services.AddSingleton<QualityValidationService>();
-        builder.Services.AddScoped<IProductionRepository, EfProductionRepository>();
+        builder.Services.AddScoped<IUserRepository, UserRepository>();
+        builder.Services.AddScoped<IEmpresaRepository, EmpresaRepository>();
+        builder.Services.AddScoped<IEntryRepository, EntryRepository>();
+        builder.Services.AddScoped<IQualityRepository, QualityRepository>();
+        builder.Services.AddScoped<ICoordinatorRepository, CoordinatorRepository>();
+        builder.Services.AddScoped<IInventoryRepository, InventoryRepository>();
+        builder.Services.AddScoped<IImportRepository, ImportRepository>();
+        builder.Services.AddScoped<IAssignmentRepository, AssignmentRepository>();
+        builder.Services.AddScoped<IAuditRepository, AuditRepository>();
         builder.Services.AddScoped<ITenantContext, HttpTenantContext>();
         builder.Services.AddScoped<IPasswordHasher, BCryptPasswordHasher>();
         builder.Services.AddScoped<AuthenticationService>();

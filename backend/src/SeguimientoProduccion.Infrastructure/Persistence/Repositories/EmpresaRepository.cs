@@ -9,7 +9,7 @@ using SeguimientoProduccion.Domain;
 
 namespace SeguimientoProduccion.Infrastructure.Persistence;
 
-public sealed partial class EfProductionRepository
+public sealed class EmpresaRepository(ProductionDbContext db) : IEmpresaRepository
 {
     public async Task<IReadOnlyList<EmpresaAccess>> GetEmpresasForUserAsync(int userId, bool isSuperAdmin, CancellationToken cancellationToken)
     {
@@ -23,7 +23,7 @@ public sealed partial class EfProductionRepository
         var roles = isSuperAdmin ? new Dictionary<int, string>() : await db.EmpresaUsuarios.AsNoTracking()
             .Where(membership => membership.UserId == userId && membership.IsActive)
             .ToDictionaryAsync(membership => membership.EmpresaId, membership => membership.Role, cancellationToken);
-        return companies.Select(company => new EmpresaAccess(company, isSuperAdmin ? "admin" : NormalizeRole(roles[company.Id]))).ToArray();
+        return companies.Select(company => new EmpresaAccess(company, isSuperAdmin ? "admin" : RoleNames.Normalize(roles[company.Id]))).ToArray();
     }
 
     public async Task<EmpresaAccess?> GetEmpresaAccessAsync(int userId, int empresaId, bool isSuperAdmin, CancellationToken cancellationToken)
@@ -33,7 +33,7 @@ public sealed partial class EfProductionRepository
         if (isSuperAdmin) return new EmpresaAccess(company, "admin");
         var membership = await db.EmpresaUsuarios.AsNoTracking().SingleOrDefaultAsync(item =>
             item.EmpresaId == empresaId && item.UserId == userId && item.IsActive, cancellationToken);
-        return membership is null ? null : new EmpresaAccess(company, NormalizeRole(membership.Role));
+        return membership is null ? null : new EmpresaAccess(company, RoleNames.Normalize(membership.Role));
     }
 
     public async Task<IReadOnlyList<Empresa>> GetEmpresasAsync(CancellationToken cancellationToken) =>

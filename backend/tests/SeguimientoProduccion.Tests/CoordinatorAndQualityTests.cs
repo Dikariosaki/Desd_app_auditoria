@@ -28,13 +28,13 @@ public sealed class CoordinatorAndQualityTests
         await using var db = CreateDb();
         db.Empresas.Add(new Empresa { Id = EmpresaId, Codigo = "EMP-000001", Nombre = "Proyecto", MinDpi = 200 });
         await db.SaveChangesAsync();
-        var service = new EmpresaService(new EfProductionRepository(db));
+        var service = new EmpresaService(new EmpresaRepository(db));
 
         var updated = await service.UpdateAsync(EmpresaId, new Empresa { Nombre = "Proyecto", MinDpi = 300, IsActive = true }, default);
         Assert.Equal(300, updated!.MinDpi);
         Assert.Equal(300, (await db.Empresas.AsNoTracking().SingleAsync()).MinDpi);
 
-        await new EfProductionRepository(db).SaveEmpresaAsync(new Empresa { Id = EmpresaId, Nombre = "Proyecto", MinDpi = 150, IsActive = true }, default);
+        await new EmpresaRepository(db).SaveEmpresaAsync(new Empresa { Id = EmpresaId, Nombre = "Proyecto", MinDpi = 150, IsActive = true }, default);
         Assert.Equal(150, (await db.Empresas.AsNoTracking().SingleAsync()).MinDpi);
 
         await Assert.ThrowsAsync<ArgumentException>(() =>
@@ -49,7 +49,7 @@ public sealed class CoordinatorAndQualityTests
             new Empresa { Id = EmpresaId, Codigo = "EMP-000001", Nombre = "Proyecto", NivelConfianza = 70 },
             new Empresa { Id = 2, Codigo = "EMP-000002", Nombre = "Otra", MinDpi = 100 });
         await db.SaveChangesAsync();
-        var service = new EmpresaService(new EfProductionRepository(db));
+        var service = new EmpresaService(new EmpresaRepository(db));
 
         var saved = await service.UpdateSettingsAsync(300, Coordinator, default);
         Assert.True(saved.IsSuccess);
@@ -143,7 +143,7 @@ public sealed class CoordinatorAndQualityTests
     public async Task MyWorkAssignedCountsAreScopedToTheCurrentUser()
     {
         await using var db = await SeedProductionAsync();
-        var repository = new EfProductionRepository(db);
+        var repository = new QualityRepository(db);
 
         Assert.Equal(new QualityWorkMetrics(AssignedBoxes: 1, AssignedFiles: 2, ProcessedBoxes: 1, ProcessedFiles: 2,
             ProcessedImages: 15), await repository.GetQualityWorkMetricsAsync(QualityOneId, null, null, default));
@@ -209,7 +209,7 @@ public sealed class CoordinatorAndQualityTests
             db.Set<LoadEvidence>().AddRange(Evidence("O1"), Evidence("O2"));
             db.AuditResultFiles.AddRange(File(1, "O1.pdf", 4), File(2, "O2.pdf", 6));
             await db.SaveChangesAsync();
-            var service = new ProductionService(new EfProductionRepository(db), clock);
+            var service = TestServices.Production(db, clock);
 
             Assert.True((await service.RecordQualityBoxOpenAsync("BOX-O", QualityOne, default)).IsSuccess);
             clock.Now = T0.AddMinutes(5);
@@ -240,7 +240,7 @@ public sealed class CoordinatorAndQualityTests
                 Assert.Equal(T0.AddMinutes(20), record.WorkCompletedAt);
                 Assert.Equal(QualityOneId, record.WorkCompletedByUserId);
             });
-            var box = (await new ProductionService(new EfProductionRepository(reloaded), clock)
+            var box = (await TestServices.Production(reloaded, clock)
                 .GetQualityBoxAsync("BOX-O", QualityOne, default)).Value!;
             Assert.Equal(("completed", 2, 10L, T0, T0), (box.State, box.FileCount, box.TotalPages,
                 box.FirstOpenedAt!.Value, box.LastOpenedAt!.Value));
@@ -289,7 +289,7 @@ public sealed class CoordinatorAndQualityTests
         db.AuditResultFiles.AddRange(File(1, "L1.pdf", 2, dpi: 200), File(2, "L2.PDF", 2, dpi: 300));
         await db.SaveChangesAsync();
         var service = CreateService(db);
-        var audit = new AuditResultsService(new EfProductionRepository(db));
+        var audit = TestServices.Audit(db);
 
         var validation = (await service.GetQualityValidationAsync("L1", QualityOne, default)).Value!;
         Assert.Equal(QualityValidationService.LowDpiCode, Assert.Single(validation.Files).BlockingCode);
@@ -320,7 +320,7 @@ public sealed class CoordinatorAndQualityTests
         db.Set<LoadEvidence>().AddRange(Evidence("D1"), Evidence("D2"));
         db.AuditResultFiles.AddRange(File(1, "D1.pdf", 2, dpi: 150), File(2, "D2.pdf", 2, dpi: 150));
         await db.SaveChangesAsync();
-        var audit = new AuditResultsService(new EfProductionRepository(db));
+        var audit = TestServices.Audit(db);
 
         Assert.Equal(403, (await audit.ApproveDpiOverrideAsync(1, "D1", "Motivo válido", QualityOne, T0, default)).StatusCode);
         Assert.Equal(403, (await audit.ApproveDpiOverrideAsync(1, "D1", "Motivo válido", new Actor(11, "encargado", false, EmpresaId), T0, default)).StatusCode);
@@ -354,7 +354,7 @@ public sealed class CoordinatorAndQualityTests
         .UseInMemoryDatabase(name ?? Guid.NewGuid().ToString("N")).Options, new Tenant(EmpresaId));
 
     private static ProductionService CreateService(ProductionDbContext db) =>
-        new(new EfProductionRepository(db), new MutableTimeProvider(T0));
+        TestServices.Production(db, new MutableTimeProvider(T0));
 
     private static async Task SeedCompanyAsync(ProductionDbContext db, int? minDpi)
     {

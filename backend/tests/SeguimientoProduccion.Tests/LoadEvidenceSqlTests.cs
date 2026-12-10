@@ -25,14 +25,16 @@ public sealed class LoadEvidenceSqlTests
         var options = new DbContextOptionsBuilder<ProductionDbContext>()
             .UseSqlServer(Environment.GetEnvironmentVariable("TRACKING_TEST_SQL")).Options;
         await using var db = new ProductionDbContext(options, new Tenant(2));
-        var repository = new EfProductionRepository(db);
-        var page = await repository.GetAssignmentsAsync(new ProductionAssignmentQuery(null, "all", null, 1, 10), default);
+        var assignments = new AssignmentRepository(db);
+        var entries = new EntryRepository(db);
+        var inventory = new InventoryRepository(db);
+        var page = await assignments.GetAssignmentsAsync(new ProductionAssignmentQuery(null, "all", null, 1, 10), default);
         Assert.Equal(Math.Min(10, page.TotalCount), page.Items.Count);
-        var records = await repository.GetDashboardEntriesAsync([], true, null, null, null, default);
+        var records = await entries.GetDashboardEntriesAsync([], true, null, null, null, default);
         Assert.All(records, record => Assert.Equal(2, record.EmpresaId));
         var ids = records.Where(record => record.Evidence is not null)
             .Select(record => record.Evidence!.ResultId).Distinct().ToArray();
-        var progress = await repository.GetDashboardLoadProgressAsync(ids, default);
+        var progress = await inventory.GetDashboardLoadProgressAsync(ids, default);
         Assert.Equal(ids.Order(), progress.Select(item => item.ResultId).Order());
         Assert.All(progress, item => Assert.True(item.PagesSucceeded <= item.PagesProcessed));
     }

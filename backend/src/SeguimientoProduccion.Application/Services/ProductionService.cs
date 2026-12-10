@@ -6,7 +6,7 @@ using SeguimientoProduccion.Domain;
 
 namespace SeguimientoProduccion.Application.Services;
 
-public sealed class ProductionService(IProductionRepository repository, TimeProvider clock)
+public sealed class ProductionService(IUserRepository userRepository, IEmpresaRepository empresaRepository, IEntryRepository entryRepository, IQualityRepository qualityRepository, ICoordinatorRepository coordinatorRepository, IInventoryRepository inventoryRepository, IImportRepository importRepository, IAssignmentRepository assignmentRepository, TimeProvider clock)
 {
     private const int MaximumImportRows = 10_000;
     private const int MaximumTextLength = 4_000;
@@ -31,7 +31,7 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
 
         if (errors.Count == 0 && ids.Count > 0)
         {
-            var existing = await repository.FindExistingEntryIdsAsync(ids, cancellationToken);
+            var existing = await entryRepository.FindExistingEntryIdsAsync(ids, cancellationToken);
             errors.AddRange(rows.Where(row => existing.Contains(row.Id.Trim()))
                 .Select(row => new ImportRowError(row.RowNumber, row.Id.Trim(), "El ID ya existe en el inventario.")));
         }
@@ -52,7 +52,7 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
             Additional = row.Additional, LeaderName = row.Leader,
             ImportedAt = now, ImportedByUserId = actor.UserId, ImportBatchId = batch.Id
         }).ToArray();
-        await repository.SaveInventoryImportAsync(batch, entries, cancellationToken);
+        await importRepository.SaveInventoryImportAsync(batch, entries, cancellationToken);
         return new(true, "Inventario", rows.Count, rows.Count, 0, []);
     }
 
@@ -76,8 +76,8 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
         var validIds = rows.Where(row => !string.IsNullOrWhiteSpace(row.Id) && row.Id.Trim().Length <= 250)
             .Select(row => row.Id.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var existing = validIds.Length == 0 ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-            : await repository.FindExistingEntryIdsAsync(validIds, cancellationToken);
-        var existingEntries = validIds.Length == 0 ? [] : await repository.FindEntriesAsync(validIds, cancellationToken);
+            : await entryRepository.FindExistingEntryIdsAsync(validIds, cancellationToken);
+        var existingEntries = validIds.Length == 0 ? [] : await entryRepository.FindEntriesAsync(validIds, cancellationToken);
         var entriesById = existingEntries.ToDictionary(entry => entry.Id, StringComparer.OrdinalIgnoreCase);
         var scope = await GetScopeAsync(actor, cancellationToken);
         foreach (var row in rows.Where(row => !string.IsNullOrWhiteSpace(row.Id) && existing.Contains(row.Id.Trim())))
@@ -105,7 +105,7 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
                 ReferenceId = row.Id.Trim(), Kind = existing.Contains(row.Id.Trim()) ? "Observation" : "Missing",
                 Text = row.Observation.Trim(), CreatedByUserId = actor.UserId, CreatedAt = now
             }).ToArray();
-            await repository.SaveNotesImportAsync(batch, notes, cancellationToken);
+            await importRepository.SaveNotesImportAsync(batch, notes, cancellationToken);
         }
         return new(errors.Count == 0, "Observaciones", rows.Count, accepted.Length, rejectedCount, errors,
             accepted.Select(row => row.Id.Trim()).Where(id => !existing.Contains(id)).ToArray());
@@ -114,10 +114,10 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
     public async Task<ServiceResult<RecordLookup>> FindByIdAsync(string id, Actor actor, CancellationToken cancellationToken)
     {
         id = id.Trim();
-        var record = await repository.FindEntryAsync(id, cancellationToken);
+        var record = await entryRepository.FindEntryAsync(id, cancellationToken);
         var scope = await GetScopeAsync(actor, cancellationToken);
         if (record is not null && !CanSee(record, actor, scope)) return ServiceResult<RecordLookup>.Fail("No tienes acceso a este registro.", 403);
-        var notes = await repository.GetNotesAsync(id, scope, actor.HasCompanyWideAccess, cancellationToken);
+        var notes = await entryRepository.GetNotesAsync(id, scope, actor.HasCompanyWideAccess, cancellationToken);
         if (record is null && notes.Count == 0 && !actor.HasCompanyWideAccess)
             return ServiceResult<RecordLookup>.Ok(new(false, null, []));
         return ServiceResult<RecordLookup>.Ok(new(record is not null, record, notes));
@@ -131,7 +131,7 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
         if (search.From > search.To || search.To == DateOnly.MaxValue)
             return ServiceResult<IReadOnlyList<ProductionEntry>>.Fail("La fecha inicial debe ser anterior a la fecha final.", 400);
         var (fromUtc, toUtc) = DateRange(search.From, search.To);
-        var rows = await repository.SearchEntriesAsync(search.Query?.Trim(), search.UserId, scope, actor.HasCompanyWideAccess,
+        var rows = await entryRepository.SearchEntriesAsync(search.Query?.Trim(), search.UserId, scope, actor.HasCompanyWideAccess,
             actor.HasCompanyWideAccess, fromUtc, toUtc, Math.Clamp(search.Take, 1, 500), cancellationToken);
         return ServiceResult<IReadOnlyList<ProductionEntry>>.Ok(rows);
     }
@@ -149,7 +149,7 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
         var scope = await GetScopeAsync(actor, cancellationToken);
         if (query.UserId is int userId && !actor.HasCompanyWideAccess && !scope.Contains(userId))
             return ServiceResult<ProductionDashboardOverview>.Fail("No tienes permiso para consultar esa persona.", 403);
-        return ServiceResult<ProductionDashboardOverview>.Ok(await repository.GetProductionOverviewAsync(
+        return ServiceResult<ProductionDashboardOverview>.Ok(await inventoryRepository.GetProductionOverviewAsync(
             query, scope, actor.HasCompanyWideAccess, peoplePage, activityPage, cancellationToken));
     }
 
@@ -170,7 +170,7 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
         var (fromUtc, toUtc) = DateRange(search.From, search.To);
         pageSize = Math.Clamp(pageSize, 1, 50);
         page = Math.Max(1, page);
-        var (items, total) = await repository.GetInventoryBoxesAsync(search.Query?.Trim(), search.UserId, scope,
+        var (items, total) = await inventoryRepository.GetInventoryBoxesAsync(search.Query?.Trim(), search.UserId, scope,
             actor.HasCompanyWideAccess, actor.HasCompanyWideAccess, fromUtc, toUtc, assignmentState, reviewState,
             processingBox, collectionId, loadStatus, page, pageSize, cancellationToken, boxState);
         var summary = items.FirstOrDefault();
@@ -202,7 +202,7 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
         var (fromUtc, toUtc) = DateRange(search.From, search.To);
         pageSize = Math.Clamp(pageSize, 1, 100);
         page = Math.Max(1, page);
-        var (rows, total) = await repository.GetInventoryFilesForBoxAsync(processingBox, search.Query?.Trim(),
+        var (rows, total) = await inventoryRepository.GetInventoryFilesForBoxAsync(processingBox, search.Query?.Trim(),
             search.UserId, scope, actor.HasCompanyWideAccess, actor.HasCompanyWideAccess, fromUtc, toUtc,
             assignmentState, reviewState, collectionId, loadStatus, page, pageSize, cancellationToken, boxState, boxSearch);
         var files = rows.Select(row => new ProductionInventoryFile(row.Id, row.FileName, row.TotalPages,
@@ -211,17 +211,17 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
     }
 
     public async Task<IAsyncEnumerable<InventoryExportRow>> ReadInventoryExportAsync(Actor actor, CancellationToken cancellationToken) =>
-        repository.ReadInventoryExportAsync(await GetScopeAsync(actor, cancellationToken), actor.HasCompanyWideAccess);
+        inventoryRepository.ReadInventoryExportAsync(await GetScopeAsync(actor, cancellationToken), actor.HasCompanyWideAccess);
 
     public async Task<ServiceResult<ProductionFileMetadata?>> GetProductionFileMetadataAsync(
         string id, Actor actor, CancellationToken cancellationToken)
     {
-        var record = await repository.FindEntryAsync(id, cancellationToken);
+        var record = await entryRepository.FindEntryAsync(id, cancellationToken);
         if (record is null) return ServiceResult<ProductionFileMetadata?>.Fail("El ID no existe en el inventario.", 404);
         if (!CanSee(record, actor, await GetScopeAsync(actor, cancellationToken)))
             return ServiceResult<ProductionFileMetadata?>.Fail("No tienes acceso a este archivo.", 403);
         return ServiceResult<ProductionFileMetadata?>.Ok(record.Evidence is { } evidence
-            ? await repository.GetProductionFileMetadataAsync(record.Id, evidence.ResultId, cancellationToken) : null);
+            ? await inventoryRepository.GetProductionFileMetadataAsync(record.Id, evidence.ResultId, cancellationToken) : null);
     }
 
     public async Task<ServiceResult<ProductionInventoryFileDetail>> GetInventoryFilePagesAsync(
@@ -229,16 +229,16 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
     {
         if (page is < 1 or > 1000000)
             return ServiceResult<ProductionInventoryFileDetail>.Fail("La página solicitada no es válida.", 400);
-        var record = await repository.FindEntryAsync(id, cancellationToken);
+        var record = await entryRepository.FindEntryAsync(id, cancellationToken);
         if (record is null) return ServiceResult<ProductionInventoryFileDetail>.Fail("El archivo no existe en el inventario.", 404);
         var scope = await GetScopeAsync(actor, cancellationToken);
         if (!CanSee(record, actor, scope)) return ServiceResult<ProductionInventoryFileDetail>.Fail("No tienes acceso a este archivo.", 403);
         var metadata = record.Evidence is { } evidence
-            ? await repository.GetProductionFileMetadataAsync(record.Id, evidence.ResultId, cancellationToken)
+            ? await inventoryRepository.GetProductionFileMetadataAsync(record.Id, evidence.ResultId, cancellationToken)
             : null;
         if (metadata?.Pages is not int totalPages)
             return ServiceResult<ProductionInventoryFileDetail>.Ok(new(record.Id, metadata?.FileName, null, record.Evidence?.Status, []));
-        var pages = await repository.GetInventoryPageStatusesAsync(metadata.ResultId, metadata.Id,
+        var pages = await inventoryRepository.GetInventoryPageStatusesAsync(metadata.ResultId, metadata.Id,
             totalPages, pendingOnly, cancellationToken, page);
         return ServiceResult<ProductionInventoryFileDetail>.Ok(new(record.Id, metadata.FileName, totalPages,
             record.Evidence?.Status, pages, page, page.HasValue ? 50 : null));
@@ -252,7 +252,7 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
         if (!kind.Equals("Missing", StringComparison.OrdinalIgnoreCase) && !kind.Equals("Observation", StringComparison.OrdinalIgnoreCase))
             return ServiceResult<ProductionNote>.Fail("El tipo debe ser Missing u Observation.", 400);
         if (text.Length > MaximumTextLength) return ServiceResult<ProductionNote>.Fail("La observación supera el máximo permitido.", 400);
-        var record = await repository.FindEntryAsync(id, cancellationToken);
+        var record = await entryRepository.FindEntryAsync(id, cancellationToken);
         var scope = await GetScopeAsync(actor, cancellationToken);
         if (record is not null && !CanSee(record, actor, scope)) return ServiceResult<ProductionNote>.Fail("No tienes acceso a este registro.", 403);
         if (kind.Equals("Missing", StringComparison.OrdinalIgnoreCase) && record is not null)
@@ -264,7 +264,7 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
             ReferenceId = id, Kind = kind.Equals("Missing", StringComparison.OrdinalIgnoreCase) ? "Missing" : "Observation",
             Text = text, CreatedByUserId = actor.UserId, CreatedAt = clock.GetUtcNow()
         };
-        await repository.SaveNoteAsync(note, cancellationToken);
+        await entryRepository.SaveNoteAsync(note, cancellationToken);
         return ServiceResult<ProductionNote>.Ok(note);
     }
 
@@ -281,8 +281,8 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
         if (from is not null && to is not null && from > to)
             return ServiceResult<DashboardMetrics>.Fail("La fecha inicial debe ser anterior a la fecha final.", 400);
         var (fromUtc, toUtc) = DateRange(from, to);
-        var records = await repository.GetDashboardEntriesAsync(scope, actor.HasCompanyWideAccess, userId, fromUtc, toUtc, cancellationToken);
-        var users = await repository.GetUsersAsync(cancellationToken);
+        var records = await entryRepository.GetDashboardEntriesAsync(scope, actor.HasCompanyWideAccess, userId, fromUtc, toUtc, cancellationToken);
+        var users = await userRepository.GetUsersAsync(cancellationToken);
         var userNames = users.ToDictionary(user => user.Id, user => user.Username);
         bool Visible(int? id) => (userId is null || id == userId)
             && (actor.HasCompanyWideAccess || id is int person && scope.Contains(person));
@@ -330,7 +330,7 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
                 .Skip((page - 1) * pageSize).Take(pageSize).ToArray();
             var resultIds = pageRecords.Where(record => record.Evidence is not null)
                 .Select(record => record.Evidence!.ResultId).Distinct().ToArray();
-            var progress = (await repository.GetDashboardLoadProgressAsync(resultIds, cancellationToken))
+            var progress = (await inventoryRepository.GetDashboardLoadProgressAsync(resultIds, cancellationToken))
                 .ToDictionary(item => item.ResultId);
             var rows = pageRecords.Select(record =>
                 {
@@ -352,7 +352,7 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
 
     public async Task<ServiceResult<IReadOnlyList<AppUser>>> GetVisiblePeopleAsync(Actor actor, CancellationToken cancellationToken)
     {
-        var users = await repository.GetUsersAsync(cancellationToken);
+        var users = await userRepository.GetUsersAsync(cancellationToken);
         if (actor.HasCompanyWideAccess) return ServiceResult<IReadOnlyList<AppUser>>.Ok(users.Where(user => user.IsActive).ToArray());
         var scope = await GetScopeAsync(actor, cancellationToken);
         return ServiceResult<IReadOnlyList<AppUser>>.Ok(users.Where(user => user.IsActive && scope.Contains(user.Id)).ToArray());
@@ -360,20 +360,20 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
 
     public async Task<ServiceResult<IReadOnlyList<LeaderUserMapping>>> GetLeaderMappingsAsync(Actor actor, CancellationToken cancellationToken) =>
         actor.HasCompanyWideAccess
-            ? ServiceResult<IReadOnlyList<LeaderUserMapping>>.Ok(await repository.GetLeaderMappingsAsync(cancellationToken))
+            ? ServiceResult<IReadOnlyList<LeaderUserMapping>>.Ok(await assignmentRepository.GetLeaderMappingsAsync(cancellationToken))
             : ServiceResult<IReadOnlyList<LeaderUserMapping>>.Fail("Solo un administrador puede gestionar los líderes.", 403);
 
     public async Task<ServiceResult<LeaderUserMapping>> SaveLeaderMappingAsync(
         string leader, int userId, Actor actor, CancellationToken cancellationToken)
     {
         if (!actor.HasCompanyWideAccess) return ServiceResult<LeaderUserMapping>.Fail("Solo un administrador puede asignar líderes.", 403);
-        var users = await repository.GetUsersAsync(cancellationToken);
+        var users = await userRepository.GetUsersAsync(cancellationToken);
         if (!users.Any(user => user.Id == userId && user.IsActive)) return ServiceResult<LeaderUserMapping>.Fail("La cuenta seleccionada no existe o está inactiva.", 404);
         var key = NormalizeLeader(leader);
         if (key.Length == 0) return ServiceResult<LeaderUserMapping>.Fail("El nombre del líder es obligatorio.", 400);
         if (key.Length > 250) return ServiceResult<LeaderUserMapping>.Fail("El nombre del líder supera 250 caracteres.", 400);
         var mapping = new LeaderUserMapping { LeaderKey = key, LeaderName = leader.Trim(), UserId = userId };
-        await repository.SaveLeaderMappingAsync(mapping, cancellationToken);
+        await assignmentRepository.SaveLeaderMappingAsync(mapping, cancellationToken);
         return ServiceResult<LeaderUserMapping>.Ok(mapping);
     }
 
@@ -381,7 +381,7 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
         string leader, int userId, Actor actor, CancellationToken cancellationToken)
     {
         if (!actor.HasCompanyWideAccess) return ServiceResult<LeaderMappingImpact>.Fail("Solo un administrador puede previsualizar mapeos.", 403);
-        if (!(await repository.GetUsersAsync(cancellationToken)).Any(user => user.Id == userId && user.IsActive))
+        if (!(await userRepository.GetUsersAsync(cancellationToken)).Any(user => user.Id == userId && user.IsActive))
             return ServiceResult<LeaderMappingImpact>.Fail("La cuenta seleccionada no existe o está inactiva.", 404);
         var key = NormalizeLeader(leader);
         if (key.Length == 0 || key.Length > 250)
@@ -401,9 +401,9 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
             return ServiceResult<ProductionAssignmentPage>.Fail("Los parámetros de consulta no son válidos.", 400);
         if (idFrom.HasValue != idTo.HasValue || idFrom < 0 || idFrom > idTo)
             return ServiceResult<ProductionAssignmentPage>.Fail("Indica un rango de IDs válido, de menor a mayor.", 400);
-        if (assignedUserId is int id && !(await repository.GetUsersAsync(cancellationToken)).Any(user => user.Id == id && user.IsActive))
+        if (assignedUserId is int id && !(await userRepository.GetUsersAsync(cancellationToken)).Any(user => user.Id == id && user.IsActive))
             return ServiceResult<ProductionAssignmentPage>.Fail("El responsable no está disponible en esta empresa.", 400);
-        return ServiceResult<ProductionAssignmentPage>.Ok(await repository.GetAssignmentsAsync(
+        return ServiceResult<ProductionAssignmentPage>.Ok(await assignmentRepository.GetAssignmentsAsync(
             new ProductionAssignmentQuery(query?.Trim(), assignmentState, assignedUserId, page, pageSize,
                 idFrom, idTo, eligibleFor), cancellationToken));
     }
@@ -418,11 +418,11 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
         var normalized = ids.Select(id => id.Trim()).ToArray();
         if (normalized.Any(id => id.Length > 250) || normalized.Distinct(StringComparer.OrdinalIgnoreCase).Count() != normalized.Length)
             return ServiceResult<AssignmentBatchResult>.Fail("Los IDs no deben repetirse y no pueden superar 250 caracteres.", 400);
-        var destination = await repository.GetEmpresaAccessAsync(userId, actor.EmpresaId, false, cancellationToken);
-        var user = destination?.Role == "user" ? await repository.FindGlobalUserByIdAsync(userId, cancellationToken) : null;
+        var destination = await empresaRepository.GetEmpresaAccessAsync(userId, actor.EmpresaId, false, cancellationToken);
+        var user = destination?.Role == "user" ? await userRepository.FindGlobalUserByIdAsync(userId, cancellationToken) : null;
         if (user is not { IsActive: true, IsSuperAdmin: false })
             return ServiceResult<AssignmentBatchResult>.Fail("Selecciona un usuario de calidad activo de este proyecto.", 404);
-        return ServiceResult<AssignmentBatchResult>.Ok(await repository.AssignEntriesAsync(
+        return ServiceResult<AssignmentBatchResult>.Ok(await assignmentRepository.AssignEntriesAsync(
             normalized, userId, actor.UserId, clock.GetUtcNow(), cancellationToken));
     }
 
@@ -435,7 +435,7 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
             return ServiceResult<AssignmentImportSummary>.Fail("El archivo debe incluir entre 1 y 10 000 filas y un nombre válido.", 400);
         if (rows.Select(row => row.RowNumber).Distinct().Count() != rows.Count)
             return ServiceResult<AssignmentImportSummary>.Fail("El archivo contiene números de fila repetidos.", 400);
-        var result = await repository.ImportAssignmentsAsync(fileName, rows, actor.UserId,
+        var result = await assignmentRepository.ImportAssignmentsAsync(fileName, rows, actor.UserId,
             clock.GetUtcNow(), cancellationToken);
         return ServiceResult<AssignmentImportSummary>.Ok(result);
     }
@@ -458,7 +458,7 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
     {
         if (!actor.CanImportInventory && !actor.IsQualityCoordinator)
             return ServiceResult<ProductionHistory>.Fail("El historial está disponible para el Administrador y el Coordinador del proyecto.", 403);
-        var history = await repository.GetProductionHistoryAsync(id.Trim(), cancellationToken);
+        var history = await entryRepository.GetProductionHistoryAsync(id.Trim(), cancellationToken);
         return history is null
             ? ServiceResult<ProductionHistory>.Fail("No se encontró el registro.", 404)
             : ServiceResult<ProductionHistory>.Ok(history);
@@ -474,7 +474,7 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
             || query.Page is < 1 or > 1000000 || query.PageSize is < 1 or > 50
             || query.Query?.Length > 250 || query.Collection?.Length > 250)
             return ServiceResult<QualityWorkPage>.Fail("Revisa las fechas y los filtros de la bandeja.", 400);
-        return ServiceResult<QualityWorkPage>.Ok(await repository.GetQualityWorkAsync(query, actor.UserId, cancellationToken));
+        return ServiceResult<QualityWorkPage>.Ok(await qualityRepository.GetQualityWorkAsync(query, actor.UserId, cancellationToken));
     }
 
     public async Task<ServiceResult<IReadOnlyList<QualityBoxSummary>>> GetQualityBoxesAsync(
@@ -488,7 +488,7 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
             return ServiceResult<IReadOnlyList<QualityBoxSummary>>.Fail("Revisa los filtros de la bandeja.", 400);
         var (fromUtc, toUtc) = DateRange(from, to);
         return ServiceResult<IReadOnlyList<QualityBoxSummary>>.Ok(
-            await repository.GetQualityBoxesAsync(actor.UserId, query?.Trim(), state, fromUtc, toUtc, cancellationToken));
+            await qualityRepository.GetQualityBoxesAsync(actor.UserId, query?.Trim(), state, fromUtc, toUtc, cancellationToken));
     }
 
     public async Task<ServiceResult<QualityBoxSummary>> GetQualityBoxAsync(string boxCode, Actor actor,
@@ -499,7 +499,7 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
         boxCode = boxCode.Trim();
         if (boxCode.Length is 0 or > MaximumTextLength)
             return ServiceResult<QualityBoxSummary>.Fail("El código de caja no es válido.", 400);
-        var boxes = await repository.GetQualityBoxesAsync(actor.UserId, boxCode, "all", null, null, cancellationToken);
+        var boxes = await qualityRepository.GetQualityBoxesAsync(actor.UserId, boxCode, "all", null, null, cancellationToken);
         var box = boxes.FirstOrDefault(item => item.BoxCode.Equals(boxCode, StringComparison.OrdinalIgnoreCase));
         return box is null ? ServiceResult<QualityBoxSummary>.Fail("La caja no está asignada a tu cuenta.", 404)
             : ServiceResult<QualityBoxSummary>.Ok(box);
@@ -515,11 +515,11 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
             return ServiceResult<CoordinatorDashboardMetrics>.Fail("El rango de fechas no es válido.", 400);
         foreach (var userId in new[] { leaderUserId, assignedUserId }.Where(id => id.HasValue).Select(id => id!.Value))
         {
-            var access = await repository.GetEmpresaAccessAsync(userId, actor.EmpresaId, false, cancellationToken);
+            var access = await empresaRepository.GetEmpresaAccessAsync(userId, actor.EmpresaId, false, cancellationToken);
             if (access is null) return ServiceResult<CoordinatorDashboardMetrics>.Fail("El usuario no pertenece a la empresa activa.", 400);
         }
         var (fromUtc, toUtc) = DateRange(from, to);
-        return ServiceResult<CoordinatorDashboardMetrics>.Ok(await repository.GetCoordinatorDashboardAsync(
+        return ServiceResult<CoordinatorDashboardMetrics>.Ok(await coordinatorRepository.GetCoordinatorDashboardAsync(
             leaderUserId, assignedUserId, fromUtc, toUtc, cancellationToken));
     }
 
@@ -531,11 +531,11 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
         if (from > to || to == DateOnly.MaxValue)
             return ServiceResult<IReadOnlyList<CoordinatorAnalystLoad>>.Fail("El rango de fechas no es válido.", 400);
         if (leaderUserId is int leader
-            && await repository.GetEmpresaAccessAsync(leader, actor.EmpresaId, false, cancellationToken) is null)
+            && await empresaRepository.GetEmpresaAccessAsync(leader, actor.EmpresaId, false, cancellationToken) is null)
             return ServiceResult<IReadOnlyList<CoordinatorAnalystLoad>>.Fail("El usuario no pertenece a la empresa activa.", 400);
         var (fromUtc, toUtc) = DateRange(from, to);
         return ServiceResult<IReadOnlyList<CoordinatorAnalystLoad>>.Ok(
-            await repository.GetCoordinatorAnalystsAsync(leaderUserId, fromUtc, toUtc, cancellationToken));
+            await coordinatorRepository.GetCoordinatorAnalystsAsync(leaderUserId, fromUtc, toUtc, cancellationToken));
     }
 
     public async Task<ServiceResult<IReadOnlyList<CoordinatorBoxSummary>>> GetCoordinatorBoxesAsync(
@@ -553,16 +553,16 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
         if (queue == "leader")
             assignedUserId = null;
         if (queue == "by-user" && assignedUserId is int selected
-            && await repository.GetEmpresaAccessAsync(selected, actor.EmpresaId, false, cancellationToken) is null)
+            && await empresaRepository.GetEmpresaAccessAsync(selected, actor.EmpresaId, false, cancellationToken) is null)
             return ServiceResult<IReadOnlyList<CoordinatorBoxSummary>>.Fail("El usuario no pertenece a la empresa activa.", 400);
         IReadOnlyCollection<string>? keys = queue == "leader"
-            ? (await repository.GetLeaderMappingsAsync(cancellationToken)).Where(mapping => mapping.UserId == actor.UserId)
+            ? (await assignmentRepository.GetLeaderMappingsAsync(cancellationToken)).Where(mapping => mapping.UserId == actor.UserId)
                 .Select(mapping => mapping.LeaderKey).ToArray()
             : null;
         if (queue == "leader" && keys is { Count: 0 })
             return ServiceResult<IReadOnlyList<CoordinatorBoxSummary>>.Ok([]);
         var (fromUtc, toUtc) = DateRange(from, to);
-        return ServiceResult<IReadOnlyList<CoordinatorBoxSummary>>.Ok(await repository.GetCoordinatorBoxesAsync(
+        return ServiceResult<IReadOnlyList<CoordinatorBoxSummary>>.Ok(await coordinatorRepository.GetCoordinatorBoxesAsync(
             keys, assignedUserId, assignmentState, query?.Trim(), fromUtc, toUtc, cancellationToken, queue == "mine"));
     }
 
@@ -574,7 +574,7 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
         recordId = recordId.Trim();
         if (recordId.Length is 0 or > 250)
             return ServiceResult<QualityRecordValidation>.Fail("El ID del expediente no es válido.", 400);
-        var validation = await repository.GetQualityValidationAsync(recordId,
+        var validation = await qualityRepository.GetQualityValidationAsync(recordId,
             actor.IsQualityUser ? actor.UserId : null, cancellationToken);
         return validation is null
             ? ServiceResult<QualityRecordValidation>.Fail("El expediente no está disponible en la empresa activa.", 404)
@@ -589,7 +589,7 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
         recordId = recordId.Trim();
         if (recordId.Length is 0 or > 250)
             return ServiceResult<bool>.Fail("El ID del expediente no es válido.", 400);
-        return (await repository.RecordQualityOpenAsync(recordId, actor.UserId, clock.GetUtcNow(), cancellationToken)) switch
+        return (await qualityRepository.RecordQualityOpenAsync(recordId, actor.UserId, clock.GetUtcNow(), cancellationToken)) switch
         {
             "opened" or "unchanged" => ServiceResult<bool>.Ok(true),
             "unavailable" => ServiceResult<bool>.Fail("No se encontró un expediente asignado a tu cuenta.", 404),
@@ -605,7 +605,7 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
         boxCode = boxCode.Trim();
         if (boxCode.Length is 0 or > MaximumTextLength)
             return ServiceResult<bool>.Fail("El código de caja no es válido.", 400);
-        return (await repository.SaveQualityBoxReviewAsync(boxCode, actor.UserId, complete, clock.GetUtcNow(), cancellationToken)) switch
+        return (await qualityRepository.SaveQualityBoxReviewAsync(boxCode, actor.UserId, complete, clock.GetUtcNow(), cancellationToken)) switch
         {
             "saved" or "unchanged" => ServiceResult<bool>.Ok(true),
             "unavailable" => ServiceResult<bool>.Fail("No se encontró una caja asignada a tu cuenta.", 404),
@@ -624,7 +624,7 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
         boxCode = boxCode.Trim();
         if (boxCode.Length is 0 or > MaximumTextLength)
             return ServiceResult<bool>.Fail("El código de caja no es válido.", 400);
-        return (await repository.RecordQualityBoxOpenAsync(boxCode, actor.UserId, clock.GetUtcNow(), cancellationToken)) switch
+        return (await qualityRepository.RecordQualityBoxOpenAsync(boxCode, actor.UserId, clock.GetUtcNow(), cancellationToken)) switch
         {
             "opened" or "unchanged" => ServiceResult<bool>.Ok(true),
             "unavailable" => ServiceResult<bool>.Fail("No se encontró una caja asignada a tu cuenta.", 404),
@@ -637,7 +637,7 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
     {
         if (!actor.IsQualityUser)
             return ServiceResult<bool>.Fail("Solo el usuario de calidad asignado puede registrar la revisión.", 403);
-        return (await repository.SaveReviewAsync(id.Trim(), actor.UserId, complete, clock.GetUtcNow(), cancellationToken)) switch
+        return (await qualityRepository.SaveReviewAsync(id.Trim(), actor.UserId, complete, clock.GetUtcNow(), cancellationToken)) switch
         {
             "saved" or "unchanged" => ServiceResult<bool>.Ok(true),
             "unavailable" => ServiceResult<bool>.Fail("No se encontró un registro asignado a tu cuenta.", 404),
@@ -651,27 +651,27 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
     public async Task<ServiceResult<IReadOnlySet<int>>> GetManagerUsersAsync(int managerId, Actor actor, CancellationToken cancellationToken)
     {
         if (!actor.HasCompanyWideAccess) return ServiceResult<IReadOnlySet<int>>.Fail("Solo un administrador puede consultar las asignaciones de equipo.", 403);
-        return ServiceResult<IReadOnlySet<int>>.Ok(await repository.GetManagedUserIdsAsync(managerId, cancellationToken));
+        return ServiceResult<IReadOnlySet<int>>.Ok(await userRepository.GetManagedUserIdsAsync(managerId, cancellationToken));
     }
 
     public async Task<ServiceResult<bool>> ManageManagerUserAsync(int managerId, int userId, bool add, Actor actor, CancellationToken cancellationToken)
     {
         if (!actor.HasCompanyWideAccess) return ServiceResult<bool>.Fail("Solo un administrador puede modificar las asignaciones de equipo.", 403);
         if (managerId == userId) return ServiceResult<bool>.Fail("Una persona no puede supervisarse a sí misma.", 400);
-        var tenantUsers = await repository.GetUsersAsync(cancellationToken);
+        var tenantUsers = await userRepository.GetUsersAsync(cancellationToken);
         var manager = tenantUsers.SingleOrDefault(user => user.Id == managerId);
         var user = tenantUsers.SingleOrDefault(user => user.Id == userId);
         if (manager is not { IsActive: true } || !manager.HasAdministratorAccess)
             return ServiceResult<bool>.Fail("La cuenta indicada como coordinador no existe o no está activa.", 404);
         if (user is not { IsActive: true } || user.HasAdministratorAccess)
             return ServiceResult<bool>.Fail("La persona asignada no existe, está inactiva o tiene rol administrador.", 404);
-        await repository.SaveManagerUserLinkAsync(managerId, userId, add, cancellationToken);
+        await userRepository.SaveManagerUserLinkAsync(managerId, userId, add, cancellationToken);
         return ServiceResult<bool>.Ok(true);
     }
 
     private async Task<IReadOnlySet<int>> GetScopeAsync(Actor actor, CancellationToken cancellationToken)
     {
-        if (actor.IsManager) return await repository.GetManagedUserIdsAsync(actor.UserId, cancellationToken);
+        if (actor.IsManager) return await userRepository.GetManagedUserIdsAsync(actor.UserId, cancellationToken);
         if (actor.HasCompanyWideAccess) return new HashSet<int>();
         return new HashSet<int> { actor.UserId };
     }

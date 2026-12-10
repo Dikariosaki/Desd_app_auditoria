@@ -9,109 +9,17 @@ using SeguimientoProduccion.Domain;
 
 namespace SeguimientoProduccion.Infrastructure.Persistence;
 
-public sealed partial class EfProductionRepository
+public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinatorRepository
 {
-    public async Task<IReadOnlyList<CoordinatorAnalystLoad>> GetCoordinatorAnalystsAsync(int? leaderUserId,
-        DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken)
-    {
-        var records = await GetKpiRecordsAsync(leaderUserId, null, fromUtc, toUtc, true, cancellationToken);
-        if (records.Count == 0) return [];
-        var files = await GetRecordFileLinksAsync(records.Select(item => (item.Record.RecordId, item.ResultId)).ToArray(),
-            cancellationToken);
-        var userIds = records.Select(item => item.Record.AssignedUserId!.Value).Distinct().ToArray();
-        var usernames = await db.Users.IgnoreQueryFilters().AsNoTracking().Where(user => userIds.Contains(user.Id))
-            .ToDictionaryAsync(user => user.Id, user => user.Username, cancellationToken);
-        return ProductionKpis.BuildAnalystLoads(records.Select(item => item.Record).ToArray(), files, usernames);
-    }
-
-    /// <summary>
-    /// Records of the active empresa used for KPIs, optionally scoped to the boxes of a leader (same rule as the
-    /// coordinator dashboard: production_leader_user.leader_key = production_record.leader_name), an assignee
-    /// and an assignment date range.
-    /// </summary>
-    private async Task<IReadOnlyList<(KpiRecordRow Record, int? ResultId)>> GetKpiRecordsAsync(int? leaderUserId,
-        int? assignedUserId, DateTimeOffset? fromUtc, DateTimeOffset? toUtc, bool assignedOnly,
-        CancellationToken cancellationToken)
-    {
-        var entries = db.Entries.AsNoTracking();
-        if (leaderUserId is int leader)
-        {
-            var keys = (await db.LeaderMappings.AsNoTracking().Where(mapping => mapping.UserId == leader)
-                    .Select(mapping => mapping.LeaderKey).ToListAsync(cancellationToken))
-                .Select(key => key.Trim().ToUpperInvariant()).Distinct().ToArray();
-            if (keys.Length == 0) return [];
-            entries = entries.Where(entry => keys.Contains(entry.LeaderName.Trim().ToUpper()));
-        }
-        if (assignedOnly) entries = entries.Where(entry => entry.AssignedUserId != null);
-        if (assignedUserId is int assigned) entries = entries.Where(entry => entry.AssignedUserId == assigned);
-        if (fromUtc is not null) entries = entries.Where(entry => entry.AssignedAt >= fromUtc);
-        if (toUtc is not null) entries = entries.Where(entry => entry.AssignedAt < toUtc);
-        var rows = await entries.Select(entry => new
-        {
-            entry.Id, entry.ProcessingBox, entry.AssignedUserId, entry.AssignedAt, entry.WorkStartedAt,
-            entry.WorkCompletedAt, entry.WorkCompletedByUserId,
-            ResultId = entry.Evidence == null ? (int?)null : entry.Evidence.ResultId,
-            ExternalStatus = entry.Evidence == null ? null : entry.Evidence.Status
-        }).ToListAsync(cancellationToken);
-        return rows.Select(row => (new KpiRecordRow(row.Id, row.ProcessingBox.Trim(), row.AssignedUserId, row.AssignedAt,
-            row.WorkStartedAt, row.WorkCompletedAt, row.WorkCompletedByUserId, row.ExternalStatus), row.ResultId)).ToArray();
-    }
-
-    /// <summary>
-    /// Files linked to the given records: explicit production_file_link rows win; otherwise the file of the
-    /// record's load (result) whose normalized name equals the record ID. Mirrors <see cref="AuditFileKeySql"/>.
-    /// </summary>
-    private async Task<IReadOnlyList<RecordFileLink>> GetRecordFileLinksAsync(
-        IReadOnlyCollection<(string RecordId, int? ResultId)> records, CancellationToken cancellationToken)
-    {
-        if (records.Count == 0) return [];
-        if (!db.Database.IsRelational())
-        {
-            var resultIds = records.Where(record => record.ResultId is not null).Select(record => record.ResultId!.Value)
-                .Distinct().ToArray();
-            var files = await db.AuditResultFiles.AsNoTracking().Where(file => resultIds.Contains(file.ResultId))
-                .ToListAsync(cancellationToken);
-            var filesByResult = files.ToLookup(file => file.ResultId);
-            return records.Where(record => record.ResultId is not null)
-                .SelectMany(record => filesByResult[record.ResultId!.Value]
-                    .Where(file => AuditFileKey(file.FileName).Equals(record.RecordId, StringComparison.OrdinalIgnoreCase))
-                    .Select(file => new RecordFileLink(record.RecordId, file.Id, file.Pages)))
-                .ToArray();
-        }
-        var links = new List<RecordFileLink>();
-        foreach (var chunk in records.Chunk(2_000))
-        {
-            var payload = JsonSerializer.Serialize(chunk.Select(record => new { r = record.RecordId, s = record.ResultId }));
-            var sql = $"""
-                SELECT link.production_record_id AS RecordId, f.id AS FileId, TRY_CONVERT(bigint, f.pages) AS Pages
-                FROM OPENJSON(@records) WITH (RecordId nvarchar(250) '$.r') requested
-                JOIN dbo.production_file_link link ON link.empresa_id = @empresaId
-                    AND link.production_record_id = requested.RecordId COLLATE DATABASE_DEFAULT
-                JOIN dbo.result_file f ON f.empresa_id = link.empresa_id AND f.id = link.result_file_id
-                UNION ALL
-                SELECT requested.RecordId, f.id, TRY_CONVERT(bigint, f.pages)
-                FROM OPENJSON(@records) WITH (RecordId nvarchar(250) '$.r', ResultId int '$.s') requested
-                JOIN dbo.result_file f ON f.empresa_id = @empresaId AND f.result_id = requested.ResultId
-                {AuditFileKeySql}
-                WHERE TRIM(fileKey.Value) COLLATE Latin1_General_100_CI_AS = requested.RecordId COLLATE Latin1_General_100_CI_AS
-                  AND NOT EXISTS (SELECT 1 FROM dbo.production_file_link link
-                      WHERE link.empresa_id = f.empresa_id AND link.result_file_id = f.id)
-                """;
-            links.AddRange(await db.Database.SqlQueryRaw<RecordFileLink>(sql,
-                new SqlParameter("@empresaId", SqlDbType.Int) { Value = db.CurrentEmpresaId },
-                new SqlParameter("@records", SqlDbType.NVarChar, -1) { Value = payload })
-                .ToListAsync(cancellationToken));
-        }
-        return links;
-    }
+    private readonly CoordinatorData coordinatorData = new(db);
 
     public async Task<CoordinatorDashboardMetrics> GetCoordinatorDashboardAsync(int? leaderUserId, int? assignedUserId,
         DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken)
     {
         if (!db.Database.IsRelational())
         {
-            var records = await GetKpiRecordsAsync(leaderUserId, assignedUserId, fromUtc, toUtc, false, cancellationToken);
-            var files = await GetRecordFileLinksAsync(records.Select(item => (item.Record.RecordId, item.ResultId)).ToArray(),
+            var records = await coordinatorData.GetKpiRecordsAsync(leaderUserId, assignedUserId, fromUtc, toUtc, false, cancellationToken);
+            var files = await coordinatorData.GetRecordFileLinksAsync(records.Select(item => (item.Record.RecordId, item.ResultId)).ToArray(),
                 cancellationToken);
             return ProductionKpis.BuildCoordinatorMetrics(records.Select(item => item.Record).ToArray(), files);
         }
@@ -121,7 +29,7 @@ public sealed partial class EfProductionRepository
                    TRY_CONVERT(bigint, f.pages) AS Pages, fileKey.Value AS RecordKey
             INTO #CoordinatorFiles
             FROM dbo.result_file f
-            {AuditFileKeySql}
+            {AuditFileKeys.Sql}
             WHERE f.empresa_id = @empresaId;
             CREATE INDEX IX_CoordinatorFiles_Record ON #CoordinatorFiles(empresaId, ResultId, RecordKey) INCLUDE(FileId, Pages);
             -- La vista de evidencia se evalua una sola vez; unirla directamente la volvia a evaluar dentro del plan.
@@ -187,6 +95,19 @@ public sealed partial class EfProductionRepository
             new SqlParameter("@toUtc", SqlDbType.DateTimeOffset) { Value = toUtc is DateTimeOffset to ? to : DBNull.Value })
             .ToListAsync(cancellationToken);
         return rows.Single();
+    }
+
+    public async Task<IReadOnlyList<CoordinatorAnalystLoad>> GetCoordinatorAnalystsAsync(int? leaderUserId,
+        DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken)
+    {
+        var records = await coordinatorData.GetKpiRecordsAsync(leaderUserId, null, fromUtc, toUtc, true, cancellationToken);
+        if (records.Count == 0) return [];
+        var files = await coordinatorData.GetRecordFileLinksAsync(records.Select(item => (item.Record.RecordId, item.ResultId)).ToArray(),
+            cancellationToken);
+        var userIds = records.Select(item => item.Record.AssignedUserId!.Value).Distinct().ToArray();
+        var usernames = await db.Users.IgnoreQueryFilters().AsNoTracking().Where(user => userIds.Contains(user.Id))
+            .ToDictionaryAsync(user => user.Id, user => user.Username, cancellationToken);
+        return ProductionKpis.BuildAnalystLoads(records.Select(item => item.Record).ToArray(), files, usernames);
     }
 
     public async Task<IReadOnlyList<CoordinatorBoxSummary>> GetCoordinatorBoxesAsync(IReadOnlyCollection<string>? leaderKeys,

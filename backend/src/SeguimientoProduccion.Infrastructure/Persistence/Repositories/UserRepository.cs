@@ -9,7 +9,7 @@ using SeguimientoProduccion.Domain;
 
 namespace SeguimientoProduccion.Infrastructure.Persistence;
 
-public sealed partial class EfProductionRepository
+public sealed class UserRepository(ProductionDbContext db) : IUserRepository
 {
     public Task<AppUser?> FindUserByUsernameAsync(string username, CancellationToken cancellationToken) =>
         db.Users.SingleOrDefaultAsync(user => user.Username == username, cancellationToken);
@@ -33,7 +33,7 @@ public sealed partial class EfProductionRepository
         return users.Select(item =>
         {
             var copy = new AppUser { Id = item.User.Id, Username = item.User.Username, PasswordHash = item.User.PasswordHash,
-                Role = NormalizeRole(item.Role), IsAdmin = IsAdministratorRole(item.Role), IsActive = item.User.IsActive && item.IsActive,
+                Role = RoleNames.Normalize(item.Role), IsAdmin = RoleNames.IsAdministrator(item.Role), IsActive = item.User.IsActive && item.IsActive,
                 IsSuperAdmin = item.User.IsSuperAdmin, CreatedAt = item.User.CreatedAt, UpdatedAt = item.User.UpdatedAt };
             return copy;
         }).ToArray();
@@ -51,8 +51,8 @@ public sealed partial class EfProductionRepository
             Id = item.User.Id,
             Username = item.User.Username,
             PasswordHash = item.User.PasswordHash,
-            Role = NormalizeRole(item.Role),
-            IsAdmin = IsAdministratorRole(item.Role),
+            Role = RoleNames.Normalize(item.Role),
+            IsAdmin = RoleNames.IsAdministrator(item.Role),
             IsActive = item.User.IsActive && item.IsActive,
             IsSuperAdmin = item.User.IsSuperAdmin,
             CreatedAt = item.User.CreatedAt,
@@ -78,8 +78,8 @@ public sealed partial class EfProductionRepository
         return rows.Select(row =>
         {
             var role = row.MembershipRole ?? row.Role;
-            var normalizedRole = NormalizeRole(role);
-            return new ProjectUserRow(row.Id, row.Username, normalizedRole, IsAdministratorRole(role) || row.IsSuperAdmin,
+            var normalizedRole = RoleNames.Normalize(role);
+            return new ProjectUserRow(row.Id, row.Username, normalizedRole, RoleNames.IsAdministrator(role) || row.IsSuperAdmin,
                 row.IsActive && (row.MembershipActive ?? true), row.IsSuperAdmin, row.EmpresaId);
         }).ToArray();
     }

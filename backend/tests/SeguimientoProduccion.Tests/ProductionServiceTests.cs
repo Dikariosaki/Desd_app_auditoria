@@ -318,7 +318,7 @@ public sealed class ProductionServiceTests
         account.PasswordHash = BC.HashPassword("long-test-password", workFactor: 4);
         db.Users.Add(account);
         await db.SaveChangesAsync();
-        var service = new AuthenticationService(new EfProductionRepository(db), hasher);
+        var service = TestServices.Authentication(db, hasher);
 
         Assert.NotNull(await service.AuthenticateAsync("operator", "long-test-password", CancellationToken.None));
         Assert.Null(await service.AuthenticateAsync("operator", "wrong-password", CancellationToken.None));
@@ -393,7 +393,7 @@ public sealed class ProductionServiceTests
         .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
 
     private static ProductionService CreateService(ProductionDbContext db) =>
-        new(new EfProductionRepository(db), new FixedTimeProvider(Now));
+        TestServices.Production(db, new FixedTimeProvider(Now));
 
     private static AppUser User(int id, string username, string role = "user") => new()
     {

@@ -9,21 +9,9 @@ using SeguimientoProduccion.Domain;
 
 namespace SeguimientoProduccion.Infrastructure.Persistence;
 
-public sealed partial class EfProductionRepository
+internal static class InventorySql
 {
-    private const string AuditFileKeySql = """
-            CROSS APPLY (VALUES (TRIM(REPLACE(f.filename, N'\', N'/')))) AS path(Value)
-            CROSS APPLY (VALUES (RIGHT(path.Value, CHARINDEX(N'/', REVERSE(path.Value) + N'/') - 1))) AS leaf(Value)
-            CROSS APPLY (VALUES (CHARINDEX(N'.', REVERSE(leaf.Value)))) AS extension(Position)
-            CROSS APPLY (VALUES (CASE WHEN extension.Position > 1 AND extension.Position < LEN(leaf.Value)
-                THEN LEFT(leaf.Value, LEN(leaf.Value) - extension.Position) ELSE leaf.Value END)) AS baseName(Value)
-            CROSS APPLY (VALUES (PATINDEX(N'%[_][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][_][0-9][0-9][0-9][0-9][0-9][0-9]%',
-                COALESCE(baseName.Value, N'') COLLATE Latin1_General_100_BIN2))) AS suffix(Position)
-            CROSS APPLY (VALUES (CASE WHEN suffix.Position > 0 THEN LEFT(baseName.Value, suffix.Position - 1)
-                ELSE baseName.Value END)) AS fileKey(Value)
-        """;
-
-    private static readonly string InventoryFilesCte = $"""
+    internal static readonly string FilesCte = $"""
         SELECT RecordId, ResultId, [Status], RecordedAt
         INTO #inventory_evidence
         FROM dbo.production_load_evidence
@@ -74,7 +62,7 @@ public sealed partial class EfProductionRepository
             (
                 SELECT TOP (1) f.id AS FileId, f.filename AS FileName, f.pages AS Pages, latest.[status] AS AuditStatus
                 FROM dbo.result_file f
-                {AuditFileKeySql}
+                {AuditFileKeys.Sql}
                 OUTER APPLY
                 (
                     SELECT TOP (1) s.[status]
@@ -115,14 +103,27 @@ public sealed partial class EfProductionRepository
         )
         """;
 
-    /// <summary>C# twin of <see cref="AuditFileKeySql"/>: file leaf name without extension nor _yyyyMMdd_HHmmss suffix.</summary>
-    internal static string AuditFileKey(string? fileName)
-    {
-        var path = (fileName ?? "").Replace('\\', '/').Trim();
-        var leaf = path[(path.LastIndexOf('/') + 1)..];
-        var dot = leaf.LastIndexOf('.');
-        var baseName = dot > 0 && dot < leaf.Length - 1 ? leaf[..dot] : leaf;
-        var suffix = System.Text.RegularExpressions.Regex.Match(baseName, @"_[0-9]{8}_[0-9]{6}");
-        return (suffix.Success ? baseName[..suffix.Index] : baseName).Trim();
-    }
+    internal static SqlParameter[] Parameters(int empresaId, string? query, int? selectedUserId, IReadOnlyCollection<int> visibleUserIds,
+        bool allUsers, bool includeUnassigned, DateTimeOffset? fromUtc, DateTimeOffset? toUtc,
+        string assignmentState, string reviewState, string? boxSearch, string? processingBox, string? collectionId, string? loadStatus,
+        int page, int pageSize, string? boxState = null) =>
+    [
+        new("@empresaId", SqlDbType.Int) { Value = empresaId },
+        new("@query", SqlDbType.NVarChar, 4000) { Value = string.IsNullOrWhiteSpace(query) ? DBNull.Value : query.Trim() },
+        new("@selectedUserId", SqlDbType.Int) { Value = selectedUserId is null ? DBNull.Value : selectedUserId.Value },
+        new("@visibleUserIds", SqlDbType.NVarChar, -1) { Value = JsonSerializer.Serialize(visibleUserIds) },
+        new("@allUsers", SqlDbType.Bit) { Value = allUsers },
+        new("@includeUnassigned", SqlDbType.Bit) { Value = includeUnassigned },
+        new("@fromDate", SqlDbType.DateTime2) { Value = fromUtc is null ? DBNull.Value : DateOnly.FromDateTime(fromUtc.Value.UtcDateTime).ToDateTime(TimeOnly.MinValue) },
+        new("@toDate", SqlDbType.DateTime2) { Value = toUtc is null ? DBNull.Value : DateOnly.FromDateTime(toUtc.Value.UtcDateTime).ToDateTime(TimeOnly.MinValue) },
+        new("@assignmentState", SqlDbType.NVarChar, 16) { Value = assignmentState },
+        new("@reviewState", SqlDbType.NVarChar, 16) { Value = reviewState },
+        new("@boxSearch", SqlDbType.NVarChar, 4000) { Value = string.IsNullOrWhiteSpace(boxSearch) ? DBNull.Value : boxSearch.Trim() },
+        new("@processingBox", SqlDbType.NVarChar, 4000) { Value = string.IsNullOrWhiteSpace(processingBox) ? DBNull.Value : processingBox.Trim() },
+        new("@collectionId", SqlDbType.NVarChar, 4000) { Value = string.IsNullOrWhiteSpace(collectionId) ? DBNull.Value : collectionId.Trim() },
+        new("@loadStatus", SqlDbType.NVarChar, 32) { Value = (object?)loadStatus ?? DBNull.Value },
+        new("@boxState", SqlDbType.NVarChar, 16) { Value = (object?)boxState ?? DBNull.Value },
+        new("@pageOffset", SqlDbType.Int) { Value = (page - 1) * pageSize },
+        new("@pageSize", SqlDbType.Int) { Value = pageSize }
+    ];
 }

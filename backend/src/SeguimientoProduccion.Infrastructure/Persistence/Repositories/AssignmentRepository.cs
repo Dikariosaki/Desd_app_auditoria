@@ -9,75 +9,8 @@ using SeguimientoProduccion.Domain;
 
 namespace SeguimientoProduccion.Infrastructure.Persistence;
 
-public sealed partial class EfProductionRepository
+public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRepository
 {
-    public async Task<IReadOnlyList<ProductionNote>> GetNotesAsync(
-        string id, IReadOnlyCollection<int> visibleUserIds, bool allCreators, CancellationToken cancellationToken)
-    {
-        var notes = db.Notes.AsNoTracking().Where(note => note.ReferenceId == id);
-        if (!allCreators)
-        {
-            var recordIsVisible = await db.Entries.AsNoTracking().AnyAsync(entry => entry.Id == id
-                && entry.AssignedUserId != null && visibleUserIds.Contains(entry.AssignedUserId.Value), cancellationToken);
-            if (!recordIsVisible) notes = notes.Where(note => visibleUserIds.Contains(note.CreatedByUserId));
-        }
-        return await notes.OrderByDescending(note => note.CreatedAt).ToListAsync(cancellationToken);
-    }
-
-    public async Task SaveInventoryImportAsync(ProductionImport batch, IReadOnlyCollection<ProductionEntry> entries, CancellationToken cancellationToken)
-    {
-        await using var transaction = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(cancellationToken) : null;
-        var mappings = await db.LeaderMappings.AsNoTracking().ToListAsync(cancellationToken);
-        var activeQualityUsers = await (from membership in db.EmpresaUsuarios.AsNoTracking()
-            join user in db.Users.AsNoTracking() on membership.UserId equals user.Id
-            where membership.EmpresaId == db.CurrentEmpresaId && membership.IsActive && user.IsActive
-                && !user.IsSuperAdmin && (membership.Role == "user" || membership.Role == "operator")
-            select user.Id).ToHashSetAsync(cancellationToken);
-        var leaders = mappings.Where(mapping => activeQualityUsers.Contains(mapping.UserId))
-            .ToDictionary(mapping => mapping.LeaderKey.Trim().ToUpperInvariant(), mapping => mapping.UserId,
-                StringComparer.Ordinal);
-        foreach (var entry in entries)
-        {
-            if (!leaders.TryGetValue(entry.LeaderName.Trim().ToUpperInvariant(), out var leaderUserId)) continue;
-            entry.AssignedUserId = leaderUserId;
-            entry.AssignedAt = batch.ImportedAt;
-        }
-        db.Imports.Add(batch);
-        await db.SaveChangesAsync(cancellationToken);
-        foreach (var entry in entries) entry.ImportBatchId = batch.Id;
-        db.Entries.AddRange(entries);
-        await db.SaveChangesAsync(cancellationToken);
-        db.AssignmentChanges.AddRange(entries.Where(entry => entry.AssignedUserId is not null).Select(entry =>
-            new ProductionAssignmentChange
-            {
-                EmpresaId = entry.EmpresaId, ProductionRecordId = entry.Id,
-                ChangedByUserId = batch.ImportedByUserId, NewAssignedUserId = entry.AssignedUserId!.Value,
-                ChangedAtUtc = batch.ImportedAt
-            }));
-        await db.SaveChangesAsync(cancellationToken);
-        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
-    }
-
-    public async Task SaveNotesImportAsync(ProductionImport batch, IReadOnlyCollection<ProductionNote> notes, CancellationToken cancellationToken)
-    {
-        await using var transaction = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(cancellationToken) : null;
-        db.Imports.Add(batch);
-        await db.SaveChangesAsync(cancellationToken);
-        foreach (var note in notes) note.ImportBatchId = batch.Id;
-        db.Notes.AddRange(notes);
-        await db.SaveChangesAsync(cancellationToken);
-        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
-    }
-
-    public async Task SaveNoteAsync(ProductionNote note, CancellationToken cancellationToken)
-    {
-        db.Notes.Add(note);
-        await db.SaveChangesAsync(cancellationToken);
-    }
-
-    public async Task<IReadOnlyList<ProductionNote>> GetNotesForImportAsync(int importId, CancellationToken cancellationToken) =>
-        await db.Notes.AsNoTracking().Where(note => note.ImportBatchId == importId).OrderBy(note => note.Id).ToListAsync(cancellationToken);
-
     public async Task<IReadOnlyList<LeaderUserMapping>> GetLeaderMappingsAsync(CancellationToken cancellationToken) =>
         await db.LeaderMappings.AsNoTracking().OrderBy(mapping => mapping.LeaderName).ToListAsync(cancellationToken);
 

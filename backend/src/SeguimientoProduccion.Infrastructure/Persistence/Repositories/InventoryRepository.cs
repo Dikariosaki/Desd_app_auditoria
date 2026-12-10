@@ -9,13 +9,13 @@ using SeguimientoProduccion.Domain;
 
 namespace SeguimientoProduccion.Infrastructure.Persistence;
 
-public sealed partial class EfProductionRepository
+public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepository
 {
     public async Task<ProductionDashboardOverview> GetProductionOverviewAsync(ProductionDashboardQuery query,
         IReadOnlySet<int> scope, bool allUsers, int peoplePage, int activityPage, CancellationToken cancellationToken)
     {
         const int batchSize = 25;
-        var sql = InventoryFilesCte + """
+        var sql = InventorySql.FilesCte + """
 
             SELECT assigned_user_id, result_id, collection_id, created_at, result_user_id, EvidenceStatus,
                    FileId, Pages, PredictedPages, PendingReview, PendingPages, HasResult
@@ -104,7 +104,7 @@ public sealed partial class EfProductionRepository
             """;
         static DateTimeOffset? Date(DateOnly? value) => value is DateOnly day
             ? new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero) : null;
-        var parameters = InventoryParameters(query.Query, query.UserId, scope, allUsers, allUsers,
+        var parameters = InventorySql.Parameters(db.CurrentEmpresaId, query.Query, query.UserId, scope, allUsers, allUsers,
             Date(query.From), Date(query.To?.AddDays(1)), query.AssignmentState, query.ReviewState,
             query.ProcessingBox, null, query.CollectionId, query.LoadStatus, activityPage, batchSize, query.BoxState);
         var rows = await db.Database.SqlQueryRaw<string>(sql, [..parameters,
@@ -121,7 +121,7 @@ public sealed partial class EfProductionRepository
         CancellationToken cancellationToken, string? boxState = null)
     {
         if (db.CurrentEmpresaId <= 0) return ([], 0);
-        var sql = InventoryFilesCte + """
+        var sql = InventorySql.FilesCte + """
             , ScopedRows AS
             (
                 SELECT * FROM DashboardScope
@@ -168,7 +168,7 @@ public sealed partial class EfProductionRepository
             DROP TABLE #inventory_evidence;
             """;
         var rows = await db.Database.SqlQueryRaw<ProductionInventoryBoxAggregate>(sql,
-            InventoryParameters(query, selectedUserId, visibleUserIds, allUsers, includeUnassigned, fromUtc, toUtc,
+            InventorySql.Parameters(db.CurrentEmpresaId, query, selectedUserId, visibleUserIds, allUsers, includeUnassigned, fromUtc, toUtc,
                 assignmentState, reviewState, processingBox, null, collectionId, loadStatus, page, pageSize, boxState)).ToListAsync(cancellationToken);
         return (rows, rows.FirstOrDefault()?.TotalCount ?? 0);
     }
@@ -180,7 +180,7 @@ public sealed partial class EfProductionRepository
         int page, int pageSize, CancellationToken cancellationToken, string? boxState = null, string? boxSearch = null)
     {
         if (db.CurrentEmpresaId <= 0) return ([], 0);
-        var sql = InventoryFilesCte + """
+        var sql = InventorySql.FilesCte + """
             SELECT id AS Id, FileName, Pages AS TotalPages, AuditStatus, assigned_user_id AS AssignedUserId,
                    CASE
                        WHEN EvidenceStatus = 'COMPLETED' AND assigned_user_id IS NOT NULL AND assigned_at IS NULL THEN N'Cargada · antigüedad sin determinar'
@@ -204,39 +204,15 @@ public sealed partial class EfProductionRepository
 
             DROP TABLE #inventory_evidence;
             """;
-        var parameters = InventoryParameters(query, selectedUserId, visibleUserIds, allUsers, includeUnassigned,
+        var parameters = InventorySql.Parameters(db.CurrentEmpresaId, query, selectedUserId, visibleUserIds, allUsers, includeUnassigned,
             fromUtc, toUtc, assignmentState, reviewState, boxSearch, processingBox, collectionId, loadStatus, page, pageSize, boxState);
         var rows = await db.Database.SqlQueryRaw<ProductionInventoryFileQueryRow>(sql, parameters).ToListAsync(cancellationToken);
         return (rows, rows.FirstOrDefault()?.TotalCount ?? 0);
     }
 
-    private SqlParameter[] InventoryParameters(string? query, int? selectedUserId, IReadOnlyCollection<int> visibleUserIds,
-        bool allUsers, bool includeUnassigned, DateTimeOffset? fromUtc, DateTimeOffset? toUtc,
-        string assignmentState, string reviewState, string? boxSearch, string? processingBox, string? collectionId, string? loadStatus,
-        int page, int pageSize, string? boxState = null) =>
-    [
-        new("@empresaId", SqlDbType.Int) { Value = db.CurrentEmpresaId },
-        new("@query", SqlDbType.NVarChar, 4000) { Value = string.IsNullOrWhiteSpace(query) ? DBNull.Value : query.Trim() },
-        new("@selectedUserId", SqlDbType.Int) { Value = selectedUserId is null ? DBNull.Value : selectedUserId.Value },
-        new("@visibleUserIds", SqlDbType.NVarChar, -1) { Value = JsonSerializer.Serialize(visibleUserIds) },
-        new("@allUsers", SqlDbType.Bit) { Value = allUsers },
-        new("@includeUnassigned", SqlDbType.Bit) { Value = includeUnassigned },
-        new("@fromDate", SqlDbType.DateTime2) { Value = fromUtc is null ? DBNull.Value : DateOnly.FromDateTime(fromUtc.Value.UtcDateTime).ToDateTime(TimeOnly.MinValue) },
-        new("@toDate", SqlDbType.DateTime2) { Value = toUtc is null ? DBNull.Value : DateOnly.FromDateTime(toUtc.Value.UtcDateTime).ToDateTime(TimeOnly.MinValue) },
-        new("@assignmentState", SqlDbType.NVarChar, 16) { Value = assignmentState },
-        new("@reviewState", SqlDbType.NVarChar, 16) { Value = reviewState },
-        new("@boxSearch", SqlDbType.NVarChar, 4000) { Value = string.IsNullOrWhiteSpace(boxSearch) ? DBNull.Value : boxSearch.Trim() },
-        new("@processingBox", SqlDbType.NVarChar, 4000) { Value = string.IsNullOrWhiteSpace(processingBox) ? DBNull.Value : processingBox.Trim() },
-        new("@collectionId", SqlDbType.NVarChar, 4000) { Value = string.IsNullOrWhiteSpace(collectionId) ? DBNull.Value : collectionId.Trim() },
-        new("@loadStatus", SqlDbType.NVarChar, 32) { Value = (object?)loadStatus ?? DBNull.Value },
-        new("@boxState", SqlDbType.NVarChar, 16) { Value = (object?)boxState ?? DBNull.Value },
-        new("@pageOffset", SqlDbType.Int) { Value = (page - 1) * pageSize },
-        new("@pageSize", SqlDbType.Int) { Value = pageSize }
-    ];
-
     public IAsyncEnumerable<InventoryExportRow> ReadInventoryExportAsync(IReadOnlySet<int> scope, bool allUsers)
     {
-        var sql = InventoryFilesCte + """
+        var sql = InventorySql.FilesCte + """
 
             SELECT CONVERT(bit, CASE WHEN entry.BoxPending = 0 THEN 1 ELSE 0 END) AS BoxCompleted,
                    CONVERT(bit, CASE WHEN entry.EvidenceStatus = 'COMPLETED' THEN 1 ELSE 0 END) AS FileProcessed,
@@ -257,7 +233,7 @@ public sealed partial class EfProductionRepository
 
             DROP TABLE #inventory_evidence;
             """;
-        var parameters = InventoryParameters(null, null, scope, allUsers, allUsers, null, null,
+        var parameters = InventorySql.Parameters(db.CurrentEmpresaId, null, null, scope, allUsers, allUsers, null, null,
             "all", "all", null, null, null, null, 1, 1);
         return db.Database.SqlQueryRaw<InventoryExportRow>(sql, parameters).AsAsyncEnumerable();
     }
@@ -277,7 +253,7 @@ public sealed partial class EfProductionRepository
                    CASE WHEN overrideEvent.action = 'DPI_OVERRIDE_APPROVED' THEN f.dpi_approval_reason END AS DpiApprovalReason,
                    f.empresa_id AS EmpresaId
             FROM dbo.result_file f
-            {AuditFileKeySql}
+            {AuditFileKeys.Sql}
             LEFT JOIN dbo.production_file_link link ON link.empresa_id = f.empresa_id AND link.result_file_id = f.id
             OUTER APPLY (
                 SELECT TOP (1) e.action

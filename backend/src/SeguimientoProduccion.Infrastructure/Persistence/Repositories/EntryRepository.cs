@@ -9,7 +9,7 @@ using SeguimientoProduccion.Domain;
 
 namespace SeguimientoProduccion.Infrastructure.Persistence;
 
-public sealed partial class EfProductionRepository
+public sealed class EntryRepository(ProductionDbContext db) : IEntryRepository
 {
     public async Task<IReadOnlySet<string>> FindExistingEntryIdsAsync(IEnumerable<string> ids, CancellationToken cancellationToken)
     {
@@ -70,63 +70,19 @@ public sealed partial class EfProductionRepository
         return entries;
     }
 
-    public async Task<string> SaveReviewAsync(string id, int userId, bool complete, DateTimeOffset now,
-        CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<ProductionEntry>> GetDashboardEntriesAsync(
+        IReadOnlyCollection<int> visibleUserIds, bool allUsers, int? selectedUserId,
+        DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken)
     {
-        var entry = await db.Entries.SingleOrDefaultAsync(row => row.Id == id && row.AssignedUserId == userId,
-            cancellationToken);
-        if (entry is null) return "unavailable";
-        var minDpi = await GetCurrentMinDpiAsync(cancellationToken);
-        var qualityFiles = await GetQualityFilesForEntryAsync(entry, cancellationToken);
-        var qualityValidation = new QualityValidationService();
-        var validations = qualityFiles.Select(file => qualityValidation.ValidateFile(ToAuditResultFile(file), minDpi)).ToArray();
-        if (validations.Any(validation => validation.HasInvalidFormat)) return "invalid-format";
-        if (complete && validations.Any(validation => validation.HasLowDpi && !validation.HasApprovedDpiOverride)) return "low-dpi";
-        if (complete)
-        {
-            if (entry.WorkCompletedAt is not null) return "unchanged";
-            if (entry.WorkStartedAt is not DateTimeOffset startedAt) return "not-started";
-            entry.WorkCompletedAt = now < startedAt ? startedAt : now;
-            entry.WorkCompletedByUserId = userId;
-        }
-        else
-        {
-            if (entry.WorkStartedAt is not null || entry.WorkCompletedAt is not null) return "unchanged";
-            entry.WorkStartedAt = now;
-        }
-
-        await using var transaction = db.Database.IsRelational()
-            ? await db.Database.BeginTransactionAsync(cancellationToken)
-            : null;
-        try
-        {
-            await db.SaveChangesAsync(cancellationToken);
-            var boxCode = entry.ProcessingBox.Trim();
-            var shouldAudit = !complete || await db.Entries.CountAsync(row => row.ProcessingBox.Trim() == boxCode
-                && row.WorkCompletedAt == null, cancellationToken) == 0;
-            if (shouldAudit && db.Database.IsRelational())
-            {
-                var username = await db.Users.IgnoreQueryFilters().Where(user => user.Id == userId)
-                    .Select(user => user.Username).SingleAsync(cancellationToken);
-                var action = complete ? "BOX_COMPLETED" : "BOX_STARTED";
-                await db.Database.ExecuteSqlInterpolatedAsync($"""
-                    INSERT dbo.activity_event(occurred_at, actor_id, actor_name, action, target_id, http_status,
-                        event_source, empresa_id, box_code, production_record_id)
-                    VALUES ({now.UtcDateTime}, {userId}, {username}, {action}, {boxCode}, 200,
-                        'HTTP', {db.CurrentEmpresaId}, {boxCode}, {entry.Id})
-                    """, cancellationToken);
-            }
-            if (transaction is not null) await transaction.CommitAsync(cancellationToken);
-            return "saved";
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            if (transaction is not null) await transaction.RollbackAsync(cancellationToken);
-            await db.Entry(entry).ReloadAsync(cancellationToken);
-            var persisted = db.Entry(entry).State != EntityState.Detached && entry.AssignedUserId == userId
-                && (complete ? entry.WorkCompletedAt is not null : entry.WorkStartedAt is not null);
-            return persisted ? "unchanged" : "conflict";
-        }
+        var entries = db.Entries.AsNoTracking().Include(entry => entry.Evidence).AsQueryable();
+        if (!allUsers)
+            entries = entries.Where(entry => entry.AssignedUserId != null && visibleUserIds.Contains(entry.AssignedUserId.Value)
+                || entry.Evidence != null && visibleUserIds.Contains(entry.Evidence.UserId));
+        if (selectedUserId is int userId)
+            entries = entries.Where(entry => entry.AssignedUserId == userId || entry.Evidence != null && entry.Evidence.UserId == userId);
+        if (fromUtc is not null) entries = entries.Where(entry => entry.Evidence != null && entry.Evidence.RecordedAt >= fromUtc);
+        if (toUtc is not null) entries = entries.Where(entry => entry.Evidence != null && entry.Evidence.RecordedAt < toUtc);
+        return await entries.ToListAsync(cancellationToken);
     }
 
     public async Task<ProductionHistory?> GetProductionHistoryAsync(string id, CancellationToken cancellationToken)
@@ -162,18 +118,22 @@ public sealed partial class EfProductionRepository
         return new ProductionHistory(events, usernames);
     }
 
-    public async Task<IReadOnlyList<ProductionEntry>> GetDashboardEntriesAsync(
-        IReadOnlyCollection<int> visibleUserIds, bool allUsers, int? selectedUserId,
-        DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<ProductionNote>> GetNotesAsync(
+        string id, IReadOnlyCollection<int> visibleUserIds, bool allCreators, CancellationToken cancellationToken)
     {
-        var entries = db.Entries.AsNoTracking().Include(entry => entry.Evidence).AsQueryable();
-        if (!allUsers)
-            entries = entries.Where(entry => entry.AssignedUserId != null && visibleUserIds.Contains(entry.AssignedUserId.Value)
-                || entry.Evidence != null && visibleUserIds.Contains(entry.Evidence.UserId));
-        if (selectedUserId is int userId)
-            entries = entries.Where(entry => entry.AssignedUserId == userId || entry.Evidence != null && entry.Evidence.UserId == userId);
-        if (fromUtc is not null) entries = entries.Where(entry => entry.Evidence != null && entry.Evidence.RecordedAt >= fromUtc);
-        if (toUtc is not null) entries = entries.Where(entry => entry.Evidence != null && entry.Evidence.RecordedAt < toUtc);
-        return await entries.ToListAsync(cancellationToken);
+        var notes = db.Notes.AsNoTracking().Where(note => note.ReferenceId == id);
+        if (!allCreators)
+        {
+            var recordIsVisible = await db.Entries.AsNoTracking().AnyAsync(entry => entry.Id == id
+                && entry.AssignedUserId != null && visibleUserIds.Contains(entry.AssignedUserId.Value), cancellationToken);
+            if (!recordIsVisible) notes = notes.Where(note => visibleUserIds.Contains(note.CreatedByUserId));
+        }
+        return await notes.OrderByDescending(note => note.CreatedAt).ToListAsync(cancellationToken);
+    }
+
+    public async Task SaveNoteAsync(ProductionNote note, CancellationToken cancellationToken)
+    {
+        db.Notes.Add(note);
+        await db.SaveChangesAsync(cancellationToken);
     }
 }

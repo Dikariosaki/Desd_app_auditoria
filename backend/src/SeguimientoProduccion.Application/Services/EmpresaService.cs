@@ -4,21 +4,21 @@ using SeguimientoProduccion.Domain;
 
 namespace SeguimientoProduccion.Application.Services;
 
-public sealed class EmpresaService(IProductionRepository repository)
+public sealed class EmpresaService(IEmpresaRepository empresaRepository)
 {
     public Task<IReadOnlyList<Empresa>> GetAllAsync(CancellationToken cancellationToken) =>
-        repository.GetEmpresasAsync(cancellationToken);
+        empresaRepository.GetEmpresasAsync(cancellationToken);
 
     public async Task<Empresa> CreateAsync(Empresa empresa, CancellationToken cancellationToken)
     {
         NormalizeAndValidate(empresa);
-        return await repository.CreateEmpresaAsync(empresa, cancellationToken);
+        return await empresaRepository.CreateEmpresaAsync(empresa, cancellationToken);
     }
 
     public async Task<Empresa?> UpdateAsync(int id, Empresa empresa, CancellationToken cancellationToken)
     {
         NormalizeAndValidate(empresa);
-        return await repository.UpdateEmpresaAsync(id, empresa, cancellationToken);
+        return await empresaRepository.UpdateEmpresaAsync(id, empresa, cancellationToken);
     }
 
     /// <summary>Settings of the active company, readable by its administrator (coordinator).</summary>
@@ -26,7 +26,7 @@ public sealed class EmpresaService(IProductionRepository repository)
     {
         if (!CanManageSettings(actor))
             return ServiceResult<CompanySettings>.Fail("Solo el administrador de la empresa activa puede consultar su configuración.", 403);
-        var company = await repository.FindEmpresaAsync(actor.EmpresaId, cancellationToken);
+        var company = await empresaRepository.FindEmpresaAsync(actor.EmpresaId, cancellationToken);
         return company is null
             ? ServiceResult<CompanySettings>.Fail("La empresa activa no existe.", 404)
             : ServiceResult<CompanySettings>.Ok(new(company.MinDpi));
@@ -40,7 +40,7 @@ public sealed class EmpresaService(IProductionRepository repository)
             return ServiceResult<CompanySettings>.Fail("Solo el administrador de la empresa activa puede cambiar su configuración.", 403);
         try { ValidateMinDpi(minDpi); }
         catch (ArgumentException exception) { return ServiceResult<CompanySettings>.Fail(exception.Message, 400); }
-        var company = await repository.UpdateEmpresaMinDpiAsync(actor.EmpresaId, minDpi, cancellationToken);
+        var company = await empresaRepository.UpdateEmpresaMinDpiAsync(actor.EmpresaId, minDpi, cancellationToken);
         return company is null
             ? ServiceResult<CompanySettings>.Fail("La empresa activa no existe.", 404)
             : ServiceResult<CompanySettings>.Ok(new(company.MinDpi));

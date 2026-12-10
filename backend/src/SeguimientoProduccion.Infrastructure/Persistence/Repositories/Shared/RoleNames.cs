@@ -9,9 +9,9 @@ using SeguimientoProduccion.Domain;
 
 namespace SeguimientoProduccion.Infrastructure.Persistence;
 
-public sealed partial class EfProductionRepository(ProductionDbContext db) : IProductionRepository
+internal static class RoleNames
 {
-    private static string NormalizeRole(string role) => role.Trim().ToLowerInvariant() switch
+    internal static string Normalize(string role) => role.Trim().ToLowerInvariant() switch
     {
         "encargado" or "manager" => "admin",
         "admin" => "admin",
@@ -19,5 +19,5 @@ public sealed partial class EfProductionRepository(ProductionDbContext db) : IPr
         _ => role
     };
 
-    private static bool IsAdministratorRole(string role) => NormalizeRole(role) == "admin";
+    internal static bool IsAdministrator(string role) => Normalize(role) == "admin";
 }

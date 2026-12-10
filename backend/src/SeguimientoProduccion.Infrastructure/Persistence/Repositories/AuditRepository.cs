@@ -9,8 +9,10 @@ using SeguimientoProduccion.Domain;
 
 namespace SeguimientoProduccion.Infrastructure.Persistence;
 
-public sealed partial class EfProductionRepository
+public sealed class AuditRepository(ProductionDbContext db) : IAuditRepository
 {
+    private readonly QualityFiles qualityFileReader = new(db);
+
     public async Task<bool> LinkAuditFileAsync(int fileId, string recordId, int userId, CancellationToken cancellationToken)
     {
         if (db.CurrentEmpresaId <= 0) return false;
@@ -20,7 +22,7 @@ public sealed partial class EfProductionRepository
             FROM dbo.result_file f
             JOIN dbo.[result] r ON r.empresa_id = f.empresa_id AND r.id = f.result_id AND r.deleted_at IS NULL
             JOIN dbo.production_record p ON p.empresa_id = f.empresa_id AND p.id = @recordId
-            {{AuditFileKeySql}}
+            {{AuditFileKeys.Sql}}
             WHERE f.empresa_id = @empresaId AND f.id = @fileId
               AND NOT EXISTS (SELECT 1 FROM dbo.production_file_link l WITH (UPDLOCK, HOLDLOCK)
                   WHERE l.empresa_id = f.empresa_id AND l.result_file_id = f.id)
@@ -53,7 +55,7 @@ public sealed partial class EfProductionRepository
         var isLinked = await db.Database.SqlQueryRaw<int>($"""
             SELECT COUNT(*) AS Value
             FROM dbo.result_file f
-            {AuditFileKeySql}
+            {AuditFileKeys.Sql}
             LEFT JOIN dbo.production_file_link link ON link.empresa_id = f.empresa_id AND link.result_file_id = f.id
             WHERE f.empresa_id = @empresaId AND f.id = @fileId AND
                 (link.production_record_id = @recordId OR
@@ -101,7 +103,7 @@ public sealed partial class EfProductionRepository
         var isLinked = await db.Database.SqlQueryRaw<int>($"""
             SELECT COUNT(*) AS Value
             FROM dbo.result_file f
-            {AuditFileKeySql}
+            {AuditFileKeys.Sql}
             LEFT JOIN dbo.production_file_link link ON link.empresa_id = f.empresa_id AND link.result_file_id = f.id
             WHERE f.empresa_id = @empresaId AND f.id = @fileId AND
                 (link.production_record_id = @recordId OR
@@ -142,7 +144,7 @@ public sealed partial class EfProductionRepository
             .SingleOrDefaultAsync(entry => entry.Id == recordId, cancellationToken);
         var file = await db.AuditResultFiles.SingleOrDefaultAsync(candidate => candidate.Id == fileId, cancellationToken);
         if (record is null || file is null) return false;
-        var linked = await GetQualityFilesForEntryAsync(record, cancellationToken);
+        var linked = await qualityFileReader.GetQualityFilesForEntryAsync(record, cancellationToken);
         if (linked.All(candidate => candidate.Id != fileId)) return false;
         if (userId is null && file.DpiApprovedByUserId is null) return false;
         file.DpiApprovedByUserId = userId;
@@ -162,7 +164,7 @@ public sealed partial class EfProductionRepository
                    r.collection_id AS CollectionId, f.pages AS Pages, f.created_at AS CreatedAt, COUNT(*) OVER() AS TotalCount
             FROM dbo.result_file f
             JOIN dbo.[result] r ON r.empresa_id = f.empresa_id AND r.id = f.result_id AND r.deleted_at IS NULL
-            {{AuditFileKeySql}}
+            {{AuditFileKeys.Sql}}
             WHERE f.empresa_id = @empresaId AND (@owner IS NULL OR r.user_id = @owner)
               AND (@query IS NULL OR CHARINDEX(@query, f.filename) > 0 OR CHARINDEX(@query, r.collection_id) > 0)
               AND NOT EXISTS (SELECT 1 FROM dbo.production_file_link l

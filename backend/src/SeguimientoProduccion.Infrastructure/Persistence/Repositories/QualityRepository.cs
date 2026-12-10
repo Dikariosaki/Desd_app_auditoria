@@ -9,11 +9,14 @@ using SeguimientoProduccion.Domain;
 
 namespace SeguimientoProduccion.Infrastructure.Persistence;
 
-public sealed partial class EfProductionRepository
+public sealed class QualityRepository(ProductionDbContext db) : IQualityRepository
 {
+    private readonly QualityFiles qualityFileReader = new(db);
+    private readonly CoordinatorData coordinatorData = new(db);
+
     public async Task<QualityWorkPage> GetQualityWorkAsync(QualityWorkQuery query, int userId, CancellationToken cancellationToken)
     {
-        var sql = InventoryFilesCte + """
+        var sql = InventorySql.FilesCte + """
 
             SELECT id AS Id, ProcessingBoxKey AS Box, FileName, collection_id AS Collection,
                    Pages, PendingPages, reception_date AS ReceptionDate, review.State
@@ -42,7 +45,7 @@ public sealed partial class EfProductionRepository
 
             DROP TABLE #quality_work, #inventory_evidence;
             """;
-        var parameters = InventoryParameters(query.Query, userId, [userId], false, false, null, null,
+        var parameters = InventorySql.Parameters(db.CurrentEmpresaId, query.Query, userId, [userId], false, false, null, null,
             "assigned", "all", null, null, query.Collection, null, query.Page, query.PageSize);
         var rows = await db.Database.SqlQueryRaw<string>(sql, [..parameters,
             new SqlParameter("@workState", SqlDbType.NVarChar, 16) { Value = query.State },
@@ -70,9 +73,9 @@ public sealed partial class EfProductionRepository
         DateTimeOffset? toUtc = to is DateOnly end ? new DateTimeOffset(end.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero) : null;
         if (!db.Database.IsRelational())
         {
-            var records = await GetKpiRecordsAsync(null, null, null, null, false, cancellationToken);
+            var records = await coordinatorData.GetKpiRecordsAsync(null, null, null, null, false, cancellationToken);
             var own = records.Where(item => item.Record.AssignedUserId == userId || item.Record.WorkCompletedByUserId == userId).ToArray();
-            var files = await GetRecordFileLinksAsync(own.Select(item => (item.Record.RecordId, item.ResultId)).ToArray(), cancellationToken);
+            var files = await coordinatorData.GetRecordFileLinksAsync(own.Select(item => (item.Record.RecordId, item.ResultId)).ToArray(), cancellationToken);
             return ProductionKpis.BuildQualityWorkMetrics(records.Select(item => item.Record).ToArray(), files, userId, fromUtc, toUtc);
         }
         var metricsSql = $"""
@@ -93,7 +96,7 @@ public sealed partial class EfProductionRepository
                        WHERE link.empresa_id = f.empresa_id AND link.result_file_id = f.id) THEN 1 ELSE 0 END AS HasLink
             INTO #result_files
             FROM dbo.result_file f
-            {AuditFileKeySql}
+            {AuditFileKeys.Sql}
             WHERE f.empresa_id = @empresaId AND f.result_id IN (SELECT ResultId FROM #own_results);
 
             SELECT record.id AS RecordId, record.assigned_user_id, record.assigned_at, record.work_completed_at,
@@ -164,7 +167,7 @@ public sealed partial class EfProductionRepository
             .OrderBy(entry => entry.ProcessingBox).ThenBy(entry => entry.Id).ToListAsync(cancellationToken);
         if (records.Count == 0) return [];
         // min_dpi and actor names are loaded once for the whole inbox instead of once per record.
-        var minDpi = await GetCurrentMinDpiAsync(cancellationToken);
+        var minDpi = await qualityFileReader.GetCurrentMinDpiAsync(cancellationToken);
         var validationsById = (await BuildQualityValidationsAsync(records, minDpi, cancellationToken))
             .ToDictionary(validation => validation.RecordId, StringComparer.OrdinalIgnoreCase);
         var groups = records.GroupBy(entry => entry.ProcessingBox.Trim(), StringComparer.OrdinalIgnoreCase);
@@ -207,13 +210,9 @@ public sealed partial class EfProductionRepository
             .SingleOrDefaultAsync(entry => entry.Id == recordId
                 && (assignedUserId == null || entry.AssignedUserId == assignedUserId), cancellationToken);
         if (record is null) return null;
-        var minDpi = await GetCurrentMinDpiAsync(cancellationToken);
+        var minDpi = await qualityFileReader.GetCurrentMinDpiAsync(cancellationToken);
         return (await BuildQualityValidationsAsync([record], minDpi, cancellationToken)).Single();
     }
-
-    private Task<int?> GetCurrentMinDpiAsync(CancellationToken cancellationToken) =>
-        db.Empresas.AsNoTracking().Where(company => company.Id == db.CurrentEmpresaId)
-            .Select(company => company.MinDpi).SingleOrDefaultAsync(cancellationToken);
 
     /// <summary>Validates several records with a single min_dpi value and a single username lookup.</summary>
     private async Task<IReadOnlyList<QualityRecordValidation>> BuildQualityValidationsAsync(
@@ -227,8 +226,8 @@ public sealed partial class EfProductionRepository
         var result = new List<QualityRecordValidation>(records.Count);
         foreach (var record in records)
         {
-            var files = await GetQualityFilesForEntryAsync(record, cancellationToken);
-            var validations = files.Select(file => (File: file, Validation: validator.ValidateFile(ToAuditResultFile(file), minDpi)))
+            var files = await qualityFileReader.GetQualityFilesForEntryAsync(record, cancellationToken);
+            var validations = files.Select(file => (File: file, Validation: validator.ValidateFile(QualityFiles.ToAuditResultFile(file), minDpi)))
                 .Select(item => new QualityFileValidationResponse(item.File.Id, item.File.ResultId,
                     item.File.FileName ?? "", item.File.Pages, item.Validation.NormalizedFormat, item.Validation.DetectedDpiX,
                     item.Validation.DetectedDpiY, item.Validation.RequiredMinDpi, item.Validation.HasInvalidFormat,
@@ -330,7 +329,7 @@ public sealed partial class EfProductionRepository
                 && entry.ProcessingBox.Trim() == boxCode.Trim())
             .OrderBy(entry => entry.Id).ToListAsync(cancellationToken);
         if (entries.Count == 0) return "unavailable";
-        var validations = await BuildQualityValidationsAsync(entries, await GetCurrentMinDpiAsync(cancellationToken),
+        var validations = await BuildQualityValidationsAsync(entries, await qualityFileReader.GetCurrentMinDpiAsync(cancellationToken),
             cancellationToken);
         if (validations.Any(validation => validation.HasInvalidFormat)) return "invalid-format";
         if (complete && validations.Any(validation => !validation.CanClose)) return "low-dpi";
@@ -379,76 +378,62 @@ public sealed partial class EfProductionRepository
         return "saved";
     }
 
-    private async Task<IReadOnlyList<ProductionFileMetadata>> GetQualityFilesForEntryAsync(
-        ProductionEntry entry, CancellationToken cancellationToken)
+    public async Task<string> SaveReviewAsync(string id, int userId, bool complete, DateTimeOffset now,
+        CancellationToken cancellationToken)
     {
-        if (!db.Database.IsRelational())
+        var entry = await db.Entries.SingleOrDefaultAsync(row => row.Id == id && row.AssignedUserId == userId,
+            cancellationToken);
+        if (entry is null) return "unavailable";
+        var minDpi = await qualityFileReader.GetCurrentMinDpiAsync(cancellationToken);
+        var qualityFiles = await qualityFileReader.GetQualityFilesForEntryAsync(entry, cancellationToken);
+        var qualityValidation = new QualityValidationService();
+        var validations = qualityFiles.Select(file => qualityValidation.ValidateFile(QualityFiles.ToAuditResultFile(file), minDpi)).ToArray();
+        if (validations.Any(validation => validation.HasInvalidFormat)) return "invalid-format";
+        if (complete && validations.Any(validation => validation.HasLowDpi && !validation.HasApprovedDpiOverride)) return "low-dpi";
+        if (complete)
         {
-            // Non-relational providers (tests): resolve the load by key and match files by normalized name.
-            var loadResultId = entry.Evidence?.ResultId ?? await db.Set<LoadEvidence>().AsNoTracking()
-                .Where(load => load.RecordId == entry.Id).Select(load => (int?)load.ResultId)
-                .FirstOrDefaultAsync(cancellationToken);
-            if (loadResultId is null) return [];
-            var candidates = await db.AuditResultFiles.AsNoTracking().Where(file => file.ResultId == loadResultId)
-                .OrderByDescending(file => file.Id).ToListAsync(cancellationToken);
-            return candidates.Where(file => AuditFileKey(file.FileName).Equals(entry.Id, StringComparison.OrdinalIgnoreCase))
-                .Select(file => new ProductionFileMetadata(file.Id, file.ResultId, file.TaskId, file.FileName, null, null,
-                    file.Pages, file.SizeBytes, null, file.FileFormat, file.DpiX, file.DpiY, file.HasOcr, null,
-                    file.EmpresaId, file.DpiApprovedByUserId, file.DpiApprovedAtUtc, file.DpiApprovalReason))
-                .ToArray();
+            if (entry.WorkCompletedAt is not null) return "unchanged";
+            if (entry.WorkStartedAt is not DateTimeOffset startedAt) return "not-started";
+            entry.WorkCompletedAt = now < startedAt ? startedAt : now;
+            entry.WorkCompletedByUserId = userId;
         }
-        int? resultId = entry.Evidence?.ResultId;
-        if (resultId is null)
+        else
         {
-            var evidenceRows = await db.Database.SqlQueryRaw<int?>("""
-                SELECT TOP (1) ResultId AS Value FROM dbo.production_load_evidence
-                WHERE EmpresaId = @empresaId AND RecordId = @recordId
-                """, new SqlParameter("@empresaId", SqlDbType.Int) { Value = db.CurrentEmpresaId },
-                new SqlParameter("@recordId", SqlDbType.NVarChar, 250) { Value = entry.Id })
-                .ToListAsync(cancellationToken);
-            resultId = evidenceRows.SingleOrDefault();
+            if (entry.WorkStartedAt is not null || entry.WorkCompletedAt is not null) return "unchanged";
+            entry.WorkStartedAt = now;
         }
-        var files = await db.Database.SqlQueryRaw<ProductionFileMetadata>($"""
-            SELECT f.id AS Id, f.result_id AS ResultId, CONVERT(nvarchar(250), f.task_id) AS TaskId,
-                   f.filename AS FileName, f.file_path AS FilePath, f.source AS Source,
-                   CONVERT(int, f.pages) AS Pages, CONVERT(bigint, f.size_bytes) AS SizeBytes,
-                   CONVERT(datetime2, f.created_at) AS CreatedAt, f.file_format AS FileFormat,
-                   TRY_CONVERT(float, f.dpi_x) AS DpiX, TRY_CONVERT(float, f.dpi_y) AS DpiY,
-                   TRY_CONVERT(bit, f.has_ocr) AS HasOcr, CONVERT(nvarchar(250), f.compression) AS Compression,
-                   CASE WHEN overrideEvent.action = 'DPI_OVERRIDE_APPROVED' THEN f.dpi_approved_by_user_id END AS DpiApprovedByUserId,
-                   CASE WHEN overrideEvent.action = 'DPI_OVERRIDE_APPROVED' THEN f.dpi_approved_at_utc END AS DpiApprovedAtUtc,
-                   CASE WHEN overrideEvent.action = 'DPI_OVERRIDE_APPROVED' THEN f.dpi_approval_reason END AS DpiApprovalReason,
-                   f.empresa_id AS EmpresaId
-            FROM dbo.result_file f
-            {AuditFileKeySql}
-            LEFT JOIN dbo.production_file_link link ON link.empresa_id = f.empresa_id AND link.result_file_id = f.id
-            OUTER APPLY (
-                SELECT TOP (1) e.action
-                FROM dbo.activity_event e
-                WHERE e.empresa_id = f.empresa_id AND e.result_file_id = f.id
-                  AND e.production_record_id = @recordId
-                  AND e.action IN ('DPI_OVERRIDE_APPROVED', 'DPI_OVERRIDE_REVOKED')
-                ORDER BY e.occurred_at DESC, e.id DESC
-            ) overrideEvent
-            WHERE f.empresa_id = @empresaId
-              AND (link.production_record_id = @recordId OR
-                   (link.result_file_id IS NULL AND @resultId IS NOT NULL AND f.result_id = @resultId
-                    AND TRIM(fileKey.Value) COLLATE Latin1_General_100_CI_AS = @recordId COLLATE Latin1_General_100_CI_AS))
-            ORDER BY CASE WHEN link.result_file_id IS NULL THEN 1 ELSE 0 END, f.id DESC
-            """,
-            new SqlParameter("@empresaId", SqlDbType.Int) { Value = db.CurrentEmpresaId },
-            new SqlParameter("@recordId", SqlDbType.NVarChar, 250) { Value = entry.Id },
-            new SqlParameter("@resultId", SqlDbType.Int) { Value = resultId is int id ? id : DBNull.Value })
-            .ToListAsync(cancellationToken);
-        return files;
-    }
 
-    private static AuditResultFile ToAuditResultFile(ProductionFileMetadata file) => new()
-    {
-        EmpresaId = file.EmpresaId, Id = file.Id, ResultId = file.ResultId, FileName = file.FileName ?? "",
-        FileFormat = file.FileFormat, DpiX = file.DpiX, DpiY = file.DpiY,
-        Pages = file.Pages ?? 0, SizeBytes = file.SizeBytes ?? 0, HasOcr = file.HasOcr,
-        DpiApprovedByUserId = file.DpiApprovedByUserId, DpiApprovedAtUtc = file.DpiApprovedAtUtc,
-        DpiApprovalReason = file.DpiApprovalReason
-    };
+        await using var transaction = db.Database.IsRelational()
+            ? await db.Database.BeginTransactionAsync(cancellationToken)
+            : null;
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            var boxCode = entry.ProcessingBox.Trim();
+            var shouldAudit = !complete || await db.Entries.CountAsync(row => row.ProcessingBox.Trim() == boxCode
+                && row.WorkCompletedAt == null, cancellationToken) == 0;
+            if (shouldAudit && db.Database.IsRelational())
+            {
+                var username = await db.Users.IgnoreQueryFilters().Where(user => user.Id == userId)
+                    .Select(user => user.Username).SingleAsync(cancellationToken);
+                var action = complete ? "BOX_COMPLETED" : "BOX_STARTED";
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT dbo.activity_event(occurred_at, actor_id, actor_name, action, target_id, http_status,
+                        event_source, empresa_id, box_code, production_record_id)
+                    VALUES ({now.UtcDateTime}, {userId}, {username}, {action}, {boxCode}, 200,
+                        'HTTP', {db.CurrentEmpresaId}, {boxCode}, {entry.Id})
+                    """, cancellationToken);
+            }
+            if (transaction is not null) await transaction.CommitAsync(cancellationToken);
+            return "saved";
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            if (transaction is not null) await transaction.RollbackAsync(cancellationToken);
+            await db.Entry(entry).ReloadAsync(cancellationToken);
+            var persisted = db.Entry(entry).State != EntityState.Detached && entry.AssignedUserId == userId
+                && (complete ? entry.WorkCompletedAt is not null : entry.WorkStartedAt is not null);
+            return persisted ? "unchanged" : "conflict";
+        }
+    }
 }
