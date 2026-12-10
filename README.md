@@ -44,6 +44,8 @@ La interfaz queda en `http://localhost:4200`, Swagger en `http://localhost:4200/
 
 ### Seguimiento de cargas externas
 
+La [secuencia de reconstrucción de la base de pruebas](backend/database/README.md) incluye las migraciones por empresa, el poblado de auditoría y el historial de asignaciones.
+
 En una base multitenant existente, aplica `backend/database/tenant/07_seguimiento_cargas.sql` antes de actualizar la API. Agrega la fecha de asignación y la vista de evidencia. Las asignaciones previas conservan fecha desconocida. La consulta reconoce el ID o la Caja PROC en la colección, el nombre del archivo o los campos de ítem `filename`, `nombre_archivo` y `production_record_id`.
 
 Aplica `backend/database/tenant/08_configuracion_empresas.sql` en la base multitenant antes de desplegar la configuración de empresas. Conserva los códigos históricos y deriva los nuevos del identificador `IDENTITY`. El superadministrador puede seleccionar **Administrar empresas** al iniciar sesión, incluso si todas las empresas están inactivas.
