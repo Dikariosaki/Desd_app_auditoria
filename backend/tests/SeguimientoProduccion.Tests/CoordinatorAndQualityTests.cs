@@ -82,7 +82,8 @@ public sealed class CoordinatorAndQualityTests
 
         Assert.Equal(new CoordinatorDashboardMetrics(TotalBoxes: 3, CompletedBoxes: 1, PendingBoxes: 2,
             TotalFiles: 3, ProcessedFiles: 2, PendingFiles: 1, ProcessedPages: 15, TotalPages: 22,
-            ExternallyCompletedFiles: 1), metrics);
+            ExternallyCompletedFiles: 1, TotalRecords: 4, ProcessedRecords: 1, PendingRecords: 3,
+            ExternalProcessedPages: 10), metrics);
 
         var byAssignee = (await CreateService(db).GetCoordinatorDashboardAsync(null, QualityTwoId, null, null, Coordinator, default)).Value!;
         Assert.Equal((1, 0, 1, 0L, 7L), (byAssignee.TotalBoxes, byAssignee.CompletedBoxes, byAssignee.TotalFiles,

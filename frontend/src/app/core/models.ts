@@ -200,6 +200,8 @@ export interface CoordinatorDashboardMetrics {
   totalBoxes: number; completedBoxes: number; pendingBoxes: number; totalFiles: number;
   processedFiles: number; pendingFiles: number; processedPages: number; totalPages: number;
   externallyCompletedFiles: number;
+  /** Expedientes = registros de las cajas; procesado lo marca la otra aplicación; páginas desde result_file. */
+  totalRecords: number; processedRecords: number; pendingRecords: number; externalProcessedPages: number;
 }
 
 export interface CoordinatorBoxSummary {

@@ -194,7 +194,10 @@ public sealed record QualityBoxSummary(string BoxCode, int RecordCount, int File
 
 public sealed record CoordinatorDashboardMetrics(int TotalBoxes, int CompletedBoxes, int PendingBoxes,
     int TotalFiles, int ProcessedFiles, int PendingFiles, long ProcessedPages, long TotalPages,
-    int ExternallyCompletedFiles);
+    int ExternallyCompletedFiles, int TotalRecords = 0, int ProcessedRecords = 0, int PendingRecords = 0,
+    long ExternalProcessedPages = 0);
+// Expedientes = registros de las cajas. "Procesado" lo marca la otra aplicación (evidencia de carga COMPLETED);
+// las páginas salen de result_file, una sola vez por archivo.
 
 public sealed record CoordinatorBoxSummary(string BoxCode, int RecordCount, int CompletedRecords, int PendingRecords,
     int UnassignedRecords, IReadOnlyList<int> AssignedUserIds, IReadOnlyList<string> Leaders,

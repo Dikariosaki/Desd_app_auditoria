@@ -28,20 +28,18 @@ import { SkeletonComponent } from '../../shared/skeleton.component';
         <section class="kpi-block" aria-labelledby="kpi-files-title">
           <header class="kpi-block-head">
             <h2 id="kpi-files-title">Expedientes y páginas</h2>
-            <span class="kpi-percent num">{{ filesPercent() }} %</span>
+            <span class="kpi-percent num">{{ recordsPercent() }} %</span>
           </header>
-          <div class="progress-bar" role="progressbar" aria-label="Avance de expedientes" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="filesPercent()">
-            <span [style.width.%]="filesPercent()"></span>
+          <div class="progress-bar" role="progressbar" aria-label="Avance de expedientes" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="recordsPercent()">
+            <span [style.width.%]="recordsPercent()"></span>
           </div>
           <dl class="kpi-row">
-            <div><dt>Expedientes</dt><dd class="num">{{ n(m.totalFiles) }}</dd></div>
-            <div class="kpi--success"><dt>Procesados</dt><dd class="num">{{ n(m.processedFiles) }}</dd></div>
-            <div class="kpi--warning"><dt>Pendientes</dt><dd class="num">{{ n(m.pendingFiles) }}</dd></div>
-            <div><dt>Páginas proc. / total</dt><dd class="num">{{ n(m.processedPages) }}<small> / {{ n(m.totalPages) }}</small></dd></div>
+            <div><dt>Expedientes</dt><dd class="num">{{ n(m.totalRecords) }}</dd></div>
+            <div class="kpi--success"><dt>Procesados</dt><dd class="num">{{ n(m.processedRecords) }}</dd></div>
+            <div class="kpi--warning"><dt>Pendientes</dt><dd class="num">{{ n(m.pendingRecords) }}</dd></div>
+            <div><dt>Páginas proc. / total</dt><dd class="num">{{ n(m.externalProcessedPages) }}<small> / {{ n(m.totalPages) }}</small></dd></div>
           </dl>
-          @if (m.externallyCompletedFiles) {
-            <p class="kpi-note">{{ n(m.externallyCompletedFiles) }} expedientes se completaron fuera del flujo de calidad.</p>
-          }
+          <p class="kpi-note">Procesado = expediente cargado por la aplicación de imágenes. Páginas tomadas de los archivos de resultado.</p>
         </section>
       </div>
     } @else if (loading()) {
@@ -54,5 +52,5 @@ export class CoordinatorKpisComponent {
   readonly loading = input(false);
   readonly n = formatNumber;
   readonly boxesPercent = computed(() => percent(this.metrics()?.completedBoxes, this.metrics()?.totalBoxes));
-  readonly filesPercent = computed(() => percent(this.metrics()?.processedFiles, this.metrics()?.totalFiles));
+  readonly recordsPercent = computed(() => percent(this.metrics()?.processedRecords, this.metrics()?.totalRecords));
 }

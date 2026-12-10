@@ -33,9 +33,14 @@ public static class ProductionKpis
             Processed = group.Any(file => completed.Contains(file.RecordId)),
             External = group.Any(file => byId[file.RecordId].ExternalStatus == "COMPLETED")
         }).ToArray();
+        var inBoxes = records.Where(record => BoxKey(record.BoxCode).Length > 0).ToArray();
+        var externallyDone = inBoxes.Where(record => record.ExternalStatus == "COMPLETED")
+            .Select(record => record.RecordId).ToHashSet(StringComparer.OrdinalIgnoreCase);
         return new CoordinatorDashboardMetrics(boxes.Length, boxes.Count(done => done), boxes.Count(done => !done),
             uniqueFiles.Length, uniqueFiles.Count(file => file.Processed), uniqueFiles.Count(file => !file.Processed),
-            ProcessedPages(scopedFiles, completed), TotalPages(scopedFiles), uniqueFiles.Count(file => file.External));
+            ProcessedPages(scopedFiles, completed), TotalPages(scopedFiles), uniqueFiles.Count(file => file.External),
+            inBoxes.Length, externallyDone.Count, inBoxes.Length - externallyDone.Count,
+            ProcessedPages(scopedFiles, externallyDone));
     }
 
     public static IReadOnlyList<CoordinatorAnalystLoad> BuildAnalystLoads(IReadOnlyCollection<KpiRecordRow> records,

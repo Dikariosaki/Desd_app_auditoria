@@ -67,6 +67,8 @@ export class DashboardComponent implements OnInit {
       totalBoxes: stock.total, completedBoxes: stock.completedBoxes, pendingBoxes: stock.total - stock.completedBoxes,
       totalFiles: stock.totalFiles, processedFiles: stock.processedFiles, pendingFiles: stock.totalFiles - stock.processedFiles,
       processedPages: stock.processedPages, totalPages: stock.totalPages, externallyCompletedFiles: 0,
+      totalRecords: stock.totalFiles, processedRecords: stock.processedFiles, pendingRecords: stock.totalFiles - stock.processedFiles,
+      externalProcessedPages: stock.processedPages,
     } : null;
   });
   readonly queueFilters = signal<CoordinatorQueueFilters>({});
