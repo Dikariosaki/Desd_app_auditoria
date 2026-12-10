@@ -26,7 +26,7 @@ public sealed class EmpresaService(IProductionRepository repository)
         if (empresa.Nombre.Length is 0 or > 250) throw new ArgumentException("El nombre debe tener entre 1 y 250 caracteres.");
         empresa.NombreProducto = string.IsNullOrWhiteSpace(empresa.NombreProducto) ? null : empresa.NombreProducto.Trim();
         empresa.Descripcion = string.IsNullOrWhiteSpace(empresa.Descripcion) ? null : empresa.Descripcion.Trim();
-        if (empresa.NombreProducto?.Length > 250 || empresa.Descripcion?.Length > 1000 || empresa.NivelConfianza is < 0 or > 100)
+        if (empresa.NombreProducto?.Length > 250 || empresa.Descripcion?.Length > 1000 || empresa.NivelConfianza is < 0 or > 100 || empresa.MinDpi is < 0)
             throw new ArgumentException("Los datos de la empresa no son válidos.");
     }
 }

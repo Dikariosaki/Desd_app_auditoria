@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SeguimientoProduccion.Api.Contracts;
+using SeguimientoProduccion.Api.Services;
 using SeguimientoProduccion.Application.Contracts;
 using SeguimientoProduccion.Application.Services;
 
@@ -10,6 +11,18 @@ namespace SeguimientoProduccion.Api.Controllers;
 [Authorize]
 public sealed class ProductionController(ProductionService production) : ApiControllerBase
 {
+    [HttpPost("dpi-overrides")]
+    public async Task<IActionResult> ApproveDpiOverride(DpiOverrideRequest request, AuditResultsService auditResults,
+        CancellationToken cancellationToken) =>
+        FromResult(await auditResults.ApproveDpiOverrideAsync(request.ResultFileId, request.ProductionRecordId,
+            request.Reason, CurrentActor, DateTimeOffset.UtcNow, cancellationToken), _ => NoContent());
+
+    [HttpDelete("dpi-overrides")]
+    public async Task<IActionResult> RevokeDpiOverride(DpiOverrideRevokeRequest request, AuditResultsService auditResults,
+        CancellationToken cancellationToken) =>
+        FromResult(await auditResults.RevokeDpiOverrideAsync(request.ResultFileId, request.ProductionRecordId,
+            CurrentActor, DateTimeOffset.UtcNow, cancellationToken), _ => NoContent());
+
     [HttpGet]
     public async Task<IActionResult> Search([FromQuery] string? query, [FromQuery] int? userId,
         [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] int take = 100, CancellationToken cancellationToken = default)
@@ -22,11 +35,102 @@ public sealed class ProductionController(ProductionService production) : ApiCont
     public async Task<IActionResult> Inventory([FromQuery] string? query, [FromQuery] int? userId,
         [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] int page = 1,
         [FromQuery] int pageSize = 25, [FromQuery] string assignmentState = "all",
-        [FromQuery] string reviewState = "all", CancellationToken cancellationToken = default)
+        [FromQuery] string reviewState = "all", [FromQuery] string? processingBox = null,
+        [FromQuery] string? collectionId = null, [FromQuery] string? loadStatus = null, [FromQuery] string? boxState = null, CancellationToken cancellationToken = default)
     {
         var result = await production.GetInventoryBoxesAsync(new ProductionSearch(query, userId, from, to, 500),
-            page, pageSize, CurrentActor, cancellationToken, assignmentState, reviewState);
+            page, pageSize, CurrentActor, cancellationToken, assignmentState, reviewState, processingBox, collectionId, loadStatus, boxState);
         return FromResult(result, value => Ok(value));
+    }
+
+    [HttpGet("assignments/template")]
+    public IActionResult AssignmentTemplate(AssignmentSpreadsheetReader reader) => !CurrentActor.IsQualityCoordinator
+        ? Forbid()
+        : File(reader.CreateAssignmentTemplate(),
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "plantilla-asignaciones.xlsx");
+
+    [HttpPost("assignments/import-excel")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(ProductionSpreadsheetReader.MaximumFileBytes + 1024 * 1024)]
+    public async Task<IActionResult> ImportAssignments([FromForm] IFormFile? file,
+        AssignmentSpreadsheetReader reader, CancellationToken cancellationToken)
+    {
+        if (!CurrentActor.IsQualityCoordinator) return Forbid();
+        if (file is null || file.Length == 0) return BadRequest(new { error = "Selecciona un archivo .xlsx." });
+        if (!Path.GetExtension(file.FileName).Equals(".xlsx", StringComparison.OrdinalIgnoreCase))
+            return BadRequest(new { error = "Solo se admiten archivos .xlsx." });
+        if (file.Length > ProductionSpreadsheetReader.MaximumFileBytes)
+            return BadRequest(new { error = "El archivo supera el límite de 10 MB." });
+        try
+        {
+            await using var stream = file.OpenReadStream();
+            using var workbook = new ClosedXML.Excel.XLWorkbook(stream);
+            var parsed = reader.ReadAssignments(workbook);
+            if (parsed.Errors.Count > 0)
+                return UnprocessableEntity(new AssignmentImportSummary(0, parsed.Errors.Count, parsed.Errors));
+            var result = await production.ImportAssignmentsAsync(file.FileName, parsed.Rows, CurrentActor, cancellationToken);
+            return FromResult(result, value => Ok(value));
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or InvalidDataException)
+        {
+            return BadRequest(new { error = "No se pudo leer el libro. Usa un archivo .xlsx válido." });
+        }
+    }
+
+    [HttpGet("quality-work")]
+    public async Task<IActionResult> QualityWork([FromQuery] string? query, [FromQuery] string? collection,
+        [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] string state = "all",
+        [FromQuery] int page = 1, CancellationToken cancellationToken = default) =>
+        FromResult(await production.GetQualityWorkAsync(new(query, collection, from, to, state, page),
+            CurrentActor, cancellationToken));
+
+    [HttpGet("quality/my-boxes")]
+    public async Task<IActionResult> QualityBoxes([FromQuery] string? query, [FromQuery] string state = "all",
+        [FromQuery] DateOnly? from = null, [FromQuery] DateOnly? to = null,
+        CancellationToken cancellationToken = default) =>
+        FromResult(await production.GetQualityBoxesAsync(query, state, from, to, CurrentActor, cancellationToken));
+
+    [HttpGet("quality/boxes/{boxCode}")]
+    public async Task<IActionResult> QualityBox(string boxCode, CancellationToken cancellationToken) =>
+        FromResult(await production.GetQualityBoxAsync(boxCode, CurrentActor, cancellationToken));
+
+    [HttpGet("coordinator/dashboard")]
+    public async Task<IActionResult> CoordinatorDashboard([FromQuery] int? leaderUserId, [FromQuery] int? assignedUserId,
+        [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, CancellationToken cancellationToken) =>
+        FromResult(await production.GetCoordinatorDashboardAsync(leaderUserId, assignedUserId, from, to,
+            CurrentActor, cancellationToken));
+
+    [HttpGet("coordinator/summary")]
+    public Task<IActionResult> CoordinatorSummary([FromQuery] int? leaderUserId, [FromQuery] int? assignedUserId,
+        [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, CancellationToken cancellationToken) =>
+        CoordinatorDashboard(leaderUserId, assignedUserId, from, to, cancellationToken);
+
+    [HttpGet("coordinator/boxes")]
+    public async Task<IActionResult> CoordinatorBoxes([FromQuery] string queue = "by-user",
+        [FromQuery] int? assignedUserId = null, [FromQuery] string assignmentState = "all",
+        [FromQuery] string? query = null, [FromQuery] DateOnly? from = null, [FromQuery] DateOnly? to = null,
+        CancellationToken cancellationToken = default) =>
+        FromResult(await production.GetCoordinatorBoxesAsync(queue, assignedUserId, assignmentState, query,
+            from, to, CurrentActor, cancellationToken));
+
+    [HttpPost("quality/boxes/{boxCode}/start")]
+    public async Task<IActionResult> StartQualityBox(string boxCode, CancellationToken cancellationToken) =>
+        FromResult(await production.SaveQualityBoxReviewAsync(boxCode, false, CurrentActor, cancellationToken), _ => NoContent());
+
+    [HttpPost("quality/boxes/{boxCode}/open")]
+    public async Task<IActionResult> OpenQualityBox(string boxCode, CancellationToken cancellationToken) =>
+        FromResult(await production.RecordQualityBoxOpenAsync(boxCode, CurrentActor, cancellationToken), _ => NoContent());
+
+    [HttpPost("quality/boxes/{boxCode}/complete")]
+    public async Task<IActionResult> CompleteQualityBox(string boxCode, CancellationToken cancellationToken) =>
+        FromResult(await production.SaveQualityBoxReviewAsync(boxCode, true, CurrentActor, cancellationToken), _ => NoContent());
+
+    [HttpGet("inventory/export")]
+    public async Task<IActionResult> ExportInventory(CancellationToken cancellationToken)
+    {
+        var rows = await production.ReadInventoryExportAsync(CurrentActor, cancellationToken);
+        return File(await InventorySpreadsheet.CreateAsync(rows, cancellationToken),
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "inventario-produccion.xlsx");
     }
 
     [HttpGet("inventory/boxes/files")]
@@ -34,18 +138,23 @@ public sealed class ProductionController(ProductionService production) : ApiCont
         [FromQuery] int? userId, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to,
         [FromQuery] int page = 1, [FromQuery] int pageSize = 50,
         [FromQuery] string assignmentState = "all", [FromQuery] string reviewState = "all",
-        CancellationToken cancellationToken = default)
+        [FromQuery] string? collectionId = null, [FromQuery] string? loadStatus = null, [FromQuery] string? boxState = null,
+        [FromQuery] string? processingBox = null, CancellationToken cancellationToken = default)
     {
         var result = await production.GetInventoryFilesAsync(box, new ProductionSearch(query, userId, from, to, 500),
-            page, pageSize, CurrentActor, cancellationToken, assignmentState, reviewState);
+            page, pageSize, CurrentActor, cancellationToken, assignmentState, reviewState, collectionId, loadStatus, boxState, processingBox);
         return FromResult(result, value => Ok(value));
     }
 
+    [HttpGet("inventory/files/{id}/metadata")]
+    public async Task<IActionResult> InventoryFileMetadata(string id, CancellationToken cancellationToken) =>
+        FromResult(await production.GetProductionFileMetadataAsync(id, CurrentActor, cancellationToken));
+
     [HttpGet("inventory/files/{id}/pages")]
     public async Task<IActionResult> InventoryFilePages(string id, [FromQuery] bool pendingOnly,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, [FromQuery] int? page = null)
     {
-        var result = await production.GetInventoryFilePagesAsync(id, CurrentActor, cancellationToken, pendingOnly);
+        var result = await production.GetInventoryFilePagesAsync(id, CurrentActor, cancellationToken, pendingOnly, page);
         return FromResult(result, value => Ok(value));
     }
 
@@ -57,10 +166,30 @@ public sealed class ProductionController(ProductionService production) : ApiCont
             lookup.Record is null ? null : ProductionRecordResponse.From(lookup.Record), lookup.Notes.Select(NoteResponse.From).ToArray())));
     }
 
+    [HttpGet("{id}/quality-validation")]
+    public async Task<IActionResult> QualityValidation(string id, CancellationToken cancellationToken) =>
+        FromResult(await production.GetQualityValidationAsync(id, CurrentActor, cancellationToken));
+
+    [HttpPost("{id}/open")]
+    public async Task<IActionResult> OpenQualityRecord(string id, CancellationToken cancellationToken) =>
+        FromResult(await production.RecordQualityOpenAsync(id, CurrentActor, cancellationToken), _ => NoContent());
+
     [HttpPost("{id}/notes")]
     public async Task<IActionResult> AddNote(string id, AddNoteRequest request, CancellationToken cancellationToken)
     {
         var result = await production.AddNoteAsync(id, request.Kind, request.Text ?? "", CurrentActor, cancellationToken);
         return FromResult(result, note => CreatedAtAction(nameof(GetById), new { id }, NoteResponse.From(note)));
     }
+
+    [HttpGet("{id}/history")]
+    public async Task<IActionResult> History(string id, CancellationToken cancellationToken) =>
+        FromResult(await production.GetProductionHistoryAsync(id, CurrentActor, cancellationToken));
+
+    [HttpPost("{id}/review/start")]
+    public async Task<IActionResult> StartReview(string id, CancellationToken cancellationToken) =>
+        FromResult(await production.SaveReviewAsync(id, false, CurrentActor, cancellationToken), _ => NoContent());
+
+    [HttpPost("{id}/review/complete")]
+    public async Task<IActionResult> CompleteReview(string id, CancellationToken cancellationToken) =>
+        FromResult(await production.SaveReviewAsync(id, true, CurrentActor, cancellationToken), _ => NoContent());
 }

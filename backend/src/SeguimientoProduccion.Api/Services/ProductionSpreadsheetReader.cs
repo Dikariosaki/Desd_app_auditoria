@@ -28,6 +28,8 @@ public sealed class ProductionSpreadsheetReader
     public SpreadsheetParseResult<ProductionSpreadsheetRow> ReadInventory(XLWorkbook workbook)
     {
         var processableSheets = workbook.Worksheets.Where(worksheet => worksheet.RangeUsed() is not null).ToArray();
+        if (processableSheets.Length != 1)
+            return new([], [new ImportRowError(0, null, "El archivo debe contener exactamente una hoja de datos.")]);
         var matchingSheets = processableSheets.Where(worksheet => HasHeaders(worksheet, InventoryHeaders)).ToArray();
         if (matchingSheets.Length > 1)
             return new([], [new ImportRowError(0, null, "Se encontrÃ³ mÃ¡s de una hoja con encabezados de inventario. Deja una sola hoja de inventario para evitar importar la incorrecta.")]);

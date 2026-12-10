@@ -24,6 +24,8 @@ public static class WebApplicationBuilderExtensions
         builder.Services.AddProductionAuthentication(builder.Configuration, builder.Environment);
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<ProductionSpreadsheetReader>();
+        builder.Services.AddSingleton<AssignmentSpreadsheetReader>();
+        builder.Services.AddSingleton<QualityValidationService>();
         builder.Services.AddScoped<IProductionRepository, EfProductionRepository>();
         builder.Services.AddScoped<ITenantContext, HttpTenantContext>();
         builder.Services.AddScoped<IPasswordHasher, BCryptPasswordHasher>();

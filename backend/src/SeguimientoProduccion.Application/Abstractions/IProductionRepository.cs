@@ -33,16 +33,20 @@ public interface IProductionRepository
     Task<(IReadOnlyList<ProductionInventoryBoxAggregate> Items, int Total)> GetInventoryBoxesAsync(
         string? query, int? selectedUserId, IReadOnlyCollection<int> visibleUserIds, bool allUsers,
         bool includeUnassigned, DateTimeOffset? fromUtc, DateTimeOffset? toUtc, string assignmentState,
-        string reviewState, int page, int pageSize,
-        CancellationToken cancellationToken);
+        string reviewState, string? processingBox, string? collectionId, string? loadStatus, int page, int pageSize,
+        CancellationToken cancellationToken, string? boxState = null);
     Task<(IReadOnlyList<ProductionInventoryFileQueryRow> Items, int Total)> GetInventoryFilesForBoxAsync(
         string processingBox, string? query, int? selectedUserId, IReadOnlyCollection<int> visibleUserIds,
         bool allUsers, bool includeUnassigned, DateTimeOffset? fromUtc, DateTimeOffset? toUtc,
-        string assignmentState, string reviewState,
-        int page, int pageSize, CancellationToken cancellationToken);
+        string assignmentState, string reviewState, string? collectionId, string? loadStatus,
+        int page, int pageSize, CancellationToken cancellationToken, string? boxState = null, string? boxSearch = null);
+    Task<ProductionDashboardOverview> GetProductionOverviewAsync(ProductionDashboardQuery query, IReadOnlySet<int> scope,
+        bool allUsers, int peoplePage, int activityPage, CancellationToken cancellationToken);
+    IAsyncEnumerable<InventoryExportRow> ReadInventoryExportAsync(IReadOnlySet<int> scope, bool allUsers);
+    Task<ProductionFileMetadata?> GetProductionFileMetadataAsync(string recordId, int resultId, CancellationToken cancellationToken);
     Task<IReadOnlyList<ProductionInventoryAuditFile>> GetInventoryAuditFilesAsync(int[] resultIds, CancellationToken cancellationToken);
     Task<IReadOnlyList<ProductionInventoryPageStatus>> GetInventoryPageStatusesAsync(
-        int resultId, int fileId, int pageCount, bool pendingOnly, CancellationToken cancellationToken);
+        int resultId, int fileId, int pageCount, bool pendingOnly, CancellationToken cancellationToken, int? page = null, int pageSize = 50);
     Task<IReadOnlyList<ProductionNote>> GetNotesAsync(
         string id, IReadOnlyCollection<int> visibleUserIds, bool allCreators, CancellationToken cancellationToken);
     Task SaveInventoryImportAsync(ProductionImport batch, IReadOnlyCollection<ProductionEntry> entries, CancellationToken cancellationToken);
@@ -51,16 +55,38 @@ public interface IProductionRepository
     Task<IReadOnlyList<ProductionNote>> GetNotesForImportAsync(int importId, CancellationToken cancellationToken);
     Task<IReadOnlyList<LeaderUserMapping>> GetLeaderMappingsAsync(CancellationToken cancellationToken);
     Task<ProductionAssignmentPage> GetAssignmentsAsync(ProductionAssignmentQuery query, CancellationToken cancellationToken);
-    Task<AssignmentBatchResult> AssignEntriesAsync(IReadOnlyList<string> ids, int userId, CancellationToken cancellationToken);
-    Task<LeaderMappingImpact> PreviewLeaderMappingAsync(string leaderKey, CancellationToken cancellationToken);
+    Task<AssignmentBatchResult> AssignEntriesAsync(IReadOnlyList<string> ids, int userId, int changedByUserId,
+        DateTimeOffset now, CancellationToken cancellationToken);
+    Task<AssignmentImportSummary> ImportAssignmentsAsync(string fileName, IReadOnlyList<AssignmentSpreadsheetRow> rows,
+        int changedByUserId, DateTimeOffset now, CancellationToken cancellationToken);
+    Task<ProductionHistory?> GetProductionHistoryAsync(string id, CancellationToken cancellationToken);
+    Task<QualityWorkPage> GetQualityWorkAsync(QualityWorkQuery query, int userId, CancellationToken cancellationToken);
+    Task<IReadOnlyList<QualityBoxSummary>> GetQualityBoxesAsync(int userId, string? query, string state,
+        DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken);
+    Task<CoordinatorDashboardMetrics> GetCoordinatorDashboardAsync(int? leaderUserId, int? assignedUserId,
+        DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken);
+    Task<IReadOnlyList<CoordinatorBoxSummary>> GetCoordinatorBoxesAsync(IReadOnlyCollection<string>? leaderKeys,
+        int? assignedUserId, string assignmentState, string? query, DateTimeOffset? fromUtc, DateTimeOffset? toUtc,
+        CancellationToken cancellationToken, bool pendingOnly = false);
+    Task<QualityRecordValidation?> GetQualityValidationAsync(string recordId, int? assignedUserId, CancellationToken cancellationToken);
+    Task<string> RecordQualityOpenAsync(string recordId, int userId, DateTimeOffset openedAt, CancellationToken cancellationToken);
+    Task<string> RecordQualityBoxOpenAsync(string boxCode, int userId, DateTimeOffset openedAt, CancellationToken cancellationToken);
+    Task<string> SaveQualityBoxReviewAsync(string boxCode, int userId, bool complete, DateTimeOffset now, CancellationToken cancellationToken);
+    Task<string> SaveReviewAsync(string id, int userId, bool complete, DateTimeOffset now, CancellationToken cancellationToken);
     Task SaveLeaderMappingAsync(LeaderUserMapping mapping, CancellationToken cancellationToken);
-    Task<bool> AssignEntryAsync(string id, int? userId, CancellationToken cancellationToken);
     Task<IReadOnlyList<ProductionEntry>> GetDashboardEntriesAsync(
         IReadOnlyCollection<int> visibleUserIds, bool allUsers, int? selectedUserId,
         DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken);
     Task<IReadOnlyList<DashboardLoadProgress>> GetDashboardLoadProgressAsync(
         int[] resultIds, CancellationToken cancellationToken);
-    Task<AuditResultsDashboard> GetAuditResultsDashboardAsync(IReadOnlyCollection<int> visibleUserIds, int? selectedUserId, CancellationToken cancellationToken);
+    Task<bool> LinkAuditFileAsync(int fileId, string recordId, int userId, CancellationToken cancellationToken);
+    Task<bool> ApproveDpiOverrideAsync(int fileId, string recordId, int userId, string reason,
+        DateTimeOffset approvedAt, CancellationToken cancellationToken);
+    Task<bool> RevokeDpiOverrideAsync(int fileId, string recordId, int userId,
+        DateTimeOffset revokedAt, CancellationToken cancellationToken);
+    Task<UnlinkedAuditFilePage> GetUnlinkedAuditFilesAsync(int? owner, string? query, int page, CancellationToken cancellationToken);
+    Task<AuditResultsDashboard> GetAuditResultsDashboardAsync(IReadOnlyCollection<int> visibleUserIds, int? selectedUserId,
+        DateOnly? from, DateOnly? to, string? collectionId, CancellationToken cancellationToken);
     Task<IReadOnlyList<AuditResultFileRow>?> GetAuditResultFilesAsync(int resultId, IReadOnlyCollection<int> visibleUserIds, CancellationToken cancellationToken);
     Task<IReadOnlyList<AuditResultPageRow>?> GetAuditResultPagesAsync(int resultId, int fileId, IReadOnlyCollection<int> visibleUserIds, CancellationToken cancellationToken);
 }

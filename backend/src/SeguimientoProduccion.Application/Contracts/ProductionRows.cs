@@ -19,6 +19,9 @@ public sealed record ProductionSpreadsheetRow(
 
 public sealed record ObservationSpreadsheetRow(int RowNumber, string Id, string Observation, bool HasFormula = false);
 
+public sealed record AssignmentSpreadsheetRow(int RowNumber, string Box, string? Id, string User, string? Observation,
+    bool HasFormula = false);
+
 public sealed record ImportRowError(int RowNumber, string? Id, string Message);
 
 public sealed record ImportSummary(
@@ -29,6 +32,8 @@ public sealed record ImportSummary(
     int RejectedRows,
     IReadOnlyList<ImportRowError> Errors, IReadOnlyList<string>? MissingIds = null);
 
+public sealed record AssignmentImportSummary(int AcceptedRows, int RejectedRows, IReadOnlyList<ImportRowError> Errors);
+
 public sealed record ProductionSearch(
     string? Query,
     int? UserId,
@@ -37,18 +42,22 @@ public sealed record ProductionSearch(
     int Take = 100);
 
 public sealed record ProductionInventoryBox(string ProcessingBox, int FileCount, int UnassignedFiles,
-    int PendingFiles, int PendingPages, int UnknownPageFiles);
+    int PendingFiles, int PendingPages, int UnknownPageFiles, bool Completed = false);
 public sealed record ProductionInventoryBoxAggregate(string ProcessingBox, int FileCount, int UnassignedFiles,
-    int PendingFiles, int PendingPages, int UnknownPageFiles, int TotalCount);
-public sealed record ProductionInventoryBoxPage(IReadOnlyList<ProductionInventoryBox> Items, int Page, int PageSize, int Total);
+    int PendingFiles, int PendingPages, int UnknownPageFiles, int TotalCount, int TotalFiles,
+    int TotalUnassignedFiles, int TotalPendingFiles, int TotalPendingPages, int TotalUnknownPageFiles,
+    bool Completed, int ProcessedFiles, int CompletedBoxes);
+public sealed record ProductionInventoryBoxPage(IReadOnlyList<ProductionInventoryBox> Items, int Page, int PageSize, int Total,
+    int TotalFiles, int UnassignedFiles, int PendingFiles, int PendingPages, int UnknownPageFiles,
+    int ProcessedFiles = 0, int CompletedBoxes = 0);
 public sealed record ProductionInventoryFile(string Id, string? FileName, int? TotalPages, string? AuditStatus,
-    int? AssignedUserId, string Status, int? PendingPages, bool PendingReview);
+    int? AssignedUserId, string Status, int? PendingPages, bool PendingReview, bool Processed = false);
 public sealed record ProductionInventoryFileQueryRow(string Id, string? FileName, int? TotalPages, string? AuditStatus,
-    int? AssignedUserId, string Status, int? PendingPages, bool PendingReview, int TotalCount);
+    int? AssignedUserId, string Status, int? PendingPages, bool PendingReview, int TotalCount, bool Processed);
 public sealed record ProductionInventoryFilePage(IReadOnlyList<ProductionInventoryFile> Items, int Page, int PageSize, int Total);
-public sealed record ProductionInventoryPageStatus(int Page, string Status);
+public sealed record ProductionInventoryPageStatus(int Page, string Status, AuditResultPageRow? Prediction = null);
 public sealed record ProductionInventoryFileDetail(string Id, string? FileName, int? TotalPages, string? AuditStatus,
-    IReadOnlyList<ProductionInventoryPageStatus> Pages);
+    IReadOnlyList<ProductionInventoryPageStatus> Pages, int? Page = null, int? PageSize = null);
 public sealed record ProductionInventoryAuditFile(int ResultId, int FileId, string FileName, int Pages, string? Status);
 
 public sealed record ProductionAssignmentQuery(
@@ -89,7 +98,7 @@ public sealed record DashboardLoadProgress(
     int ResultId, int? FilesProcessed, int TotalFiles, int PagesProcessed, int TotalPages, int PagesSucceeded);
 
 public sealed record AuditResultsDashboard(
-    int Collections, int Files, int FilesProcessed, int Items, int ItemsProcessed,
+    int Collections, int ActiveCollections, int Files, int FilesProcessed, int Items, int ItemsProcessed,
     int PredictedPages, int DuplicateItems, int FailedCollections,
     IReadOnlyList<RecentAuditResult> Recent);
 
@@ -115,6 +124,84 @@ public sealed record ServiceResult<T>(T? Value, string? Error = null, int Status
 
 public sealed record Actor(int UserId, string Role, bool IsAdmin, int EmpresaId = 0, bool IsSuperAdmin = false)
 {
-    public bool IsAdministrator => IsAdmin || Role.Equals("admin", StringComparison.OrdinalIgnoreCase)
-        || Role.Equals("encargado", StringComparison.OrdinalIgnoreCase) || Role.Equals("manager", StringComparison.OrdinalIgnoreCase);
+    public bool CanImportInventory => EmpresaId > 0 && IsSuperAdmin;
+    public bool IsQualityCoordinator => EmpresaId > 0 && !IsSuperAdmin && HasCompanyWideAccess;
+    public bool IsQualityUser => EmpresaId > 0 && !IsSuperAdmin && !IsAdministrator && !IsManager && Role == "user";
+
+    public bool IsManager => Role.Equals("encargado", StringComparison.OrdinalIgnoreCase)
+        || Role.Equals("manager", StringComparison.OrdinalIgnoreCase);
+    public bool IsAdministrator => IsAdmin || Role.Equals("admin", StringComparison.OrdinalIgnoreCase);
+    public bool HasCompanyWideAccess => IsAdministrator && !IsManager;
 }
+
+public sealed record ProductionHistoryEvent(string Kind, DateTimeOffset? At, int? ActorId,
+    int? PreviousUserId = null, int? AssignedUserId = null, string? FileName = null, int? ImportBatchId = null,
+    string? Observation = null);
+
+public sealed record ProductionHistory(IReadOnlyList<ProductionHistoryEvent> Events, IReadOnlyDictionary<int, string> Usernames);
+
+public sealed record QualityWorkQuery(string? Query, string? Collection, DateOnly? From, DateOnly? To,
+    string State = "all", int Page = 1, int PageSize = 20);
+
+public sealed record QualityWorkItem(string Id, string Box, string? FileName, string? Collection,
+    int? Pages, int? PendingPages, DateOnly? ReceptionDate, string State);
+
+public sealed record QualityWorkPage(int Total, int Boxes, int Pending, int Completed, long PendingPages,
+    int UnknownPages, IReadOnlyList<QualityWorkItem> Items, int AssignedBoxes = 0, int AssignedFiles = 0,
+    int ProcessedBoxes = 0, int ProcessedFiles = 0, long ProcessedImages = 0);
+
+public sealed record QualityWorkMetrics(int AssignedBoxes, int AssignedFiles, int ProcessedBoxes,
+    int ProcessedFiles, long ProcessedImages);
+
+public sealed record QualityFileValidationResponse(int FileId, int ResultId, string FileName, int? Pages,
+    string? NormalizedFormat, double? DpiX, double? DpiY, int? RequiredMinDpi, bool HasInvalidFormat,
+    bool HasLowDpi, bool HasUnknownDpi, bool HasApprovedDpiOverride, string? BlockingCode,
+    long? SizeBytes = null, bool? HasOcr = null, string? Compression = null);
+
+public sealed record QualityRecordValidation(string RecordId, bool HasInvalidFormat, int LowDpiCount,
+    int UnknownDpiCount, int ApprovedDpiOverridesCount, bool CanStart, bool CanClose,
+    IReadOnlyList<QualityFileValidationResponse> Files, QualityRecordTracking Tracking);
+
+public sealed record QualityRecordTracking(DateTimeOffset? OpenedAt, int? OpenedByUserId, string? OpenedByUsername,
+    DateTimeOffset? StartedAt, int? StartedByUserId, string? StartedByUsername,
+    DateTimeOffset? CompletedAt, int? CompletedByUserId, string? CompletedByUsername);
+
+public sealed record QualityBoxSummary(string BoxCode, int RecordCount, int FileCount, long TotalPages,
+    DateTimeOffset? AssignedAt, string State, DateTimeOffset? FirstOpenedAt, DateTimeOffset? LastOpenedAt,
+    DateTimeOffset? ProcessingStartedAt, DateTimeOffset? CompletedAt, bool HasInvalidFormat,
+    int LowDpiCount, int ApprovedDpiOverridesCount, bool CanClose, IReadOnlyList<string> RecordIds);
+
+public sealed record CoordinatorDashboardMetrics(int TotalBoxes, int CompletedBoxes, int PendingBoxes,
+    int TotalFiles, int ProcessedFiles, int PendingFiles, long ProcessedPages, long TotalPages,
+    int ExternallyCompletedFiles);
+
+public sealed record CoordinatorBoxSummary(string BoxCode, int RecordCount, int CompletedRecords, int PendingRecords,
+    int UnassignedRecords, IReadOnlyList<int> AssignedUserIds, IReadOnlyList<string> Leaders,
+    DateTimeOffset? AssignedAt, DateTimeOffset? FirstOpenedAt, DateTimeOffset? ProcessingStartedAt,
+    DateTimeOffset? CompletedAt, string State);
+
+public sealed record ProductionDashboardQuery(string? Query, int? UserId, DateOnly? From, DateOnly? To,
+    string AssignmentState = "all", string ReviewState = "all", string? ProcessingBox = null,
+    string? CollectionId = null, string? LoadStatus = null, string? BoxState = null);
+
+public sealed record ProductionDashboardOverview(int Collections, int ActiveCollections, int FailedCollections,
+    long Files, long FilesProcessed, long Items, long ItemsProcessed, long PredictedPages, long DuplicateItems,
+    int PeopleTotal, IReadOnlyList<ProductionDashboardPerson> People, IReadOnlyList<RecentAuditResult> Recent);
+
+public sealed record ProductionDashboardPerson(int UserId, string Person, int AssignedFiles, int AttendedFiles,
+    int PendingFiles, long PendingPages, int UnknownPageFiles, int Loads);
+
+public sealed record ProductionFileMetadata(int Id, int ResultId, string? TaskId, string? FileName,
+    string? FilePath, string? Source, int? Pages, long? SizeBytes, DateTime? CreatedAt, string? FileFormat,
+    double? DpiX, double? DpiY, bool? HasOcr, string? Compression, int EmpresaId,
+    int? DpiApprovedByUserId = null, DateTimeOffset? DpiApprovedAtUtc = null, string? DpiApprovalReason = null);
+
+public sealed record InventoryExportRow(bool BoxCompleted, bool FileProcessed, string ProcessingBox, string PysBox,
+    string RecordId, string ReceptionDate, string Series, string StorageUnit, string RecordType, string RecordNumber,
+    string Observations, string Additional, string Leader, string? AssignedTo, int? ResultId, string? CollectionId,
+    string? LoadStatus, string? FileName, string? FilePath, string? Source, int? Pages, long? SizeBytes,
+    DateTime? FileCreatedAt, string? FileFormat, double? DpiX, double? DpiY, bool? HasOcr, string? Compression, int? FileId, string? TaskId, int EmpresaId);
+
+public sealed record UnlinkedAuditFile(int FileId, int ResultId, string FileName, string CollectionId,
+    int Pages, DateTime CreatedAt, int TotalCount);
+public sealed record UnlinkedAuditFilePage(IReadOnlyList<UnlinkedAuditFile> Items, int Page, int PageSize, int Total);

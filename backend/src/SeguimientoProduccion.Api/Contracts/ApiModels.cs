@@ -15,9 +15,10 @@ public sealed record EmpresaSaveRequest(
     [StringLength(250)] string? NombreProducto,
     [StringLength(1000)] string? Descripcion,
     [Range(0, 100)] int NivelConfianza = Empresa.DefaultConfidence,
+    [Range(0, int.MaxValue)] int? MinDpi = null,
     bool IsActive = true);
 public sealed record EmpresaResponse(int Id, string Codigo, string Nombre, string? NombreProducto,
-    string? Descripcion, int NivelConfianza, bool IsActive);
+    string? Descripcion, int NivelConfianza, bool IsActive, int? MinDpi = null);
 public sealed record BootstrapAdminRequest([Required, StringLength(250)] string Username, [Required, MinLength(12)] string Password);
 public sealed record UserCreateRequest(
     [Required(ErrorMessage = "El usuario es obligatorio."), StringLength(250, ErrorMessage = "El usuario admite hasta 250 caracteres.")] string Username,
@@ -30,6 +31,10 @@ public sealed record LeaderMappingRequest([Required, StringLength(250)] string L
 public sealed record AssignRecordRequest([Range(1, int.MaxValue)] int UserId);
 public sealed record AssignRecordsRequest([Required, MinLength(1), MaxLength(100)] IReadOnlyList<string> RecordIds, [Range(1, int.MaxValue)] int UserId);
 public sealed record ManagerLinkRequest([Range(1, int.MaxValue)] int ManagerId, [Range(1, int.MaxValue)] int UserId);
+public sealed record DpiOverrideRequest([Range(1, int.MaxValue)] int ResultFileId,
+    [Required, StringLength(250)] string ProductionRecordId, [Required, StringLength(500)] string Reason);
+public sealed record DpiOverrideRevokeRequest([Range(1, int.MaxValue)] int ResultFileId,
+    [Required, StringLength(250)] string ProductionRecordId);
 
 public sealed record ProductionRecordResponse(
     string Id, string ReceptionDateRaw, DateOnly? ReceptionDate, string PysBox, string ProcessingBox,

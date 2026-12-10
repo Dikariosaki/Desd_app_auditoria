@@ -1,0 +1,81 @@
+using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
+using ClosedXML.Excel;
+using SeguimientoProduccion.Application.Contracts;
+
+namespace SeguimientoProduccion.Api.Services;
+
+public sealed class AssignmentSpreadsheetReader
+{
+    public SpreadsheetParseResult<AssignmentSpreadsheetRow> ReadAssignments(XLWorkbook workbook)
+    {
+        var sheets = workbook.Worksheets.Where(sheet => sheet.RangeUsed() is not null).ToArray();
+        if (sheets.Length != 1) return new([], [new ImportRowError(0, null, "El archivo debe contener una sola hoja con datos.")]);
+        var sheet = sheets[0];
+        var used = sheet.RangeUsed()!;
+        var headerRow = used.FirstRow().RowNumber();
+        var lastRow = used.LastRow().RowNumber();
+        if (lastRow - headerRow > 10_000)
+            return new([], [new ImportRowError(0, null, "El archivo supera el límite de 10 000 filas.")]);
+        if (sheet.Row(headerRow).Cells().Any(cell => cell.HasFormula))
+            return new([], [new ImportRowError(headerRow, null, "No se admiten fórmulas en los encabezados.")]);
+
+        var lastColumn = sheet.Row(headerRow).LastCellUsed()?.Address.ColumnNumber ?? 0;
+        var positions = new Dictionary<string, int>(StringComparer.Ordinal);
+        var errors = new List<ImportRowError>();
+        for (var column = 1; column <= lastColumn; column++)
+        {
+            var header = Normalize(Cell(sheet.Row(headerRow), column));
+            if (header.Length == 0) continue;
+            var canonical = header is "CAJA" or "CAJA PROC" ? "CAJA PROC" : header;
+            if (canonical is not ("CAJA PROC" or "ID" or "USUARIO" or "OBSERVACION"))
+                errors.Add(new(headerRow, null, $"La columna '{Cell(sheet.Row(headerRow), column)}' no pertenece al formato esperado."));
+            else if (!positions.TryAdd(canonical, column))
+                errors.Add(new(headerRow, null, $"La columna '{Cell(sheet.Row(headerRow), column)}' está repetida."));
+        }
+        foreach (var required in new[] { "CAJA PROC", "USUARIO" })
+            if (!positions.ContainsKey(required)) errors.Add(new(headerRow, null, $"Falta la columna obligatoria '{required}'."));
+        if (errors.Count != 0) return new([], errors);
+
+        var rows = new List<AssignmentSpreadsheetRow>();
+        for (var rowNumber = headerRow + 1; rowNumber <= lastRow; rowNumber++)
+        {
+            var row = sheet.Row(rowNumber);
+            if (row.Cells(1, lastColumn).All(cell => cell.IsEmpty())) continue;
+            string? Value(string name) => positions.TryGetValue(name, out var column) ? Cell(row, column) : null;
+            var id = Value("ID");
+            rows.Add(new(rowNumber, Value("CAJA PROC") ?? "", string.IsNullOrWhiteSpace(id) ? null : id,
+                Value("USUARIO") ?? "", Value("OBSERVACION"), row.Cells(1, lastColumn).Any(cell => cell.HasFormula)));
+        }
+        return new(rows, []);
+    }
+
+    public byte[] CreateAssignmentTemplate()
+    {
+        using var workbook = new XLWorkbook();
+        var sheet = workbook.Worksheets.Add("Asignaciones");
+        var headers = new[] { "CAJA PROC", "ID", "USUARIO", "OBSERVACION" };
+        for (var index = 0; index < headers.Length; index++)
+        {
+            var cell = sheet.Cell(1, index + 1);
+            cell.Value = headers[index];
+            cell.Style.Font.Bold = true;
+            cell.Style.Fill.BackgroundColor = XLColor.FromHtml("#dbeafe");
+        }
+        sheet.SheetView.FreezeRows(1);
+        sheet.Columns().AdjustToContents(8, 48);
+        using var output = new MemoryStream();
+        workbook.SaveAs(output);
+        return output.ToArray();
+    }
+
+    private static string Cell(IXLRow row, int column) => row.Cell(column).GetFormattedString(CultureInfo.InvariantCulture).Trim();
+
+    private static string Normalize(string value)
+    {
+        var decomposed = value.Normalize(NormalizationForm.FormD);
+        var withoutAccents = new string(decomposed.Where(character => CharUnicodeInfo.GetUnicodeCategory(character) != UnicodeCategory.NonSpacingMark).ToArray());
+        return Regex.Replace(withoutAccents, @"\s+", " ").Trim().ToUpperInvariant();
+    }
+}

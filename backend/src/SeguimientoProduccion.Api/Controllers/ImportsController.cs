@@ -7,12 +7,13 @@ using SeguimientoProduccion.Application.Services;
 namespace SeguimientoProduccion.Api.Controllers;
 
 [Route("api/imports")]
-[Authorize(Roles = "admin,encargado,manager")]
+[Authorize(Policy = CompaniesController.Policy)]
 public sealed class ImportsController(ProductionSpreadsheetReader reader, ProductionService production) : ApiControllerBase
 {
     [HttpGet("template")]
     public IActionResult Template([FromQuery] string kind = "inventory")
     {
+        if (!CurrentActor.CanImportInventory) return Forbid();
         var observations = kind.Equals("observations", StringComparison.OrdinalIgnoreCase);
         if (!observations && !kind.Equals("inventory", StringComparison.OrdinalIgnoreCase))
             return BadRequest(new { error = "kind debe ser inventory u observations." });
@@ -25,6 +26,9 @@ public sealed class ImportsController(ProductionSpreadsheetReader reader, Produc
     [RequestSizeLimit(ProductionSpreadsheetReader.MaximumFileBytes + 1024 * 1024)]
     public async Task<IActionResult> Import(string kind, IFormFile? file, CancellationToken cancellationToken)
     {
+        kind = kind.ToLowerInvariant();
+        var actor = CurrentActor;
+        if (!actor.CanImportInventory) return Forbid();
         var invalid = ValidateFile(file);
         if (invalid is not null) return invalid;
         try
@@ -38,17 +42,16 @@ public sealed class ImportsController(ProductionSpreadsheetReader reader, Produc
             }
             if (kind == "inventory")
             {
-                if (CurrentActor.IsSuperAdmin) return Forbid();
                 var parsed = reader.ReadInventory(workbook);
                 if (parsed.Errors.Count > 0) return UnprocessableEntity(FailedSummary("Inventario", parsed.Errors));
                 if (parsed.Rows.Count == 0) return BadRequest(new { error = "La hoja no contiene filas de datos." });
-                var result = await production.ImportInventoryAsync(file.FileName, parsed.Rows, CurrentActor, cancellationToken);
+                var result = await production.ImportInventoryAsync(file.FileName, parsed.Rows, actor, cancellationToken);
                 return result.Succeeded ? Ok(result) : UnprocessableEntity(result);
             }
             var notes = reader.ReadObservations(workbook);
             if (notes.Errors.Count > 0) return UnprocessableEntity(FailedSummary("Observaciones", notes.Errors));
             if (notes.Rows.Count == 0) return BadRequest(new { error = "La hoja no contiene filas de datos." });
-            var summary = await production.ImportObservationsAsync(file.FileName, notes.Rows, CurrentActor, cancellationToken);
+            var summary = await production.ImportObservationsAsync(file.FileName, notes.Rows, actor, cancellationToken);
             return summary.Succeeded ? Ok(summary) : StatusCode(207, summary);
         }
         catch (Exception ex) when (ex is IOException or ArgumentException or InvalidDataException)

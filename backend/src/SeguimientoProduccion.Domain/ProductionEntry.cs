@@ -22,6 +22,8 @@ public sealed class ProductionEntry
     public int ImportedByUserId { get; set; }
     public int ImportBatchId { get; set; }
     public DateTimeOffset? WorkStartedAt { get; set; }
+    public DateTimeOffset? WorkOpenedAt { get; set; }
+    public int? WorkOpenedByUserId { get; set; }
     public DateTimeOffset? WorkCompletedAt { get; set; }
     public int? WorkCompletedByUserId { get; set; }
     public byte[] ConcurrencyToken { get; set; } = [];

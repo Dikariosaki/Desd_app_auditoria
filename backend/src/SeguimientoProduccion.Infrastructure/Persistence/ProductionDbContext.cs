@@ -22,6 +22,7 @@ public sealed class ProductionDbContext(DbContextOptions<ProductionDbContext> op
     public DbSet<ProductionEntry> Entries => Set<ProductionEntry>();
     public DbSet<ProductionNote> Notes => Set<ProductionNote>();
     public DbSet<ProductionImport> Imports => Set<ProductionImport>();
+    public DbSet<ProductionAssignmentChange> AssignmentChanges => Set<ProductionAssignmentChange>();
     public DbSet<LeaderUserMapping> LeaderMappings => Set<LeaderUserMapping>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -53,6 +54,7 @@ public sealed class ProductionDbContext(DbContextOptions<ProductionDbContext> op
             entity.Property(company => company.NombreProducto).HasColumnName("nombre_producto").HasMaxLength(250);
             entity.Property(company => company.Descripcion).HasColumnName("descripcion").HasMaxLength(1000);
             entity.Property(company => company.NivelConfianza).HasColumnName("nivel_confianza");
+            entity.Property(company => company.MinDpi).HasColumnName("min_dpi");
             entity.Property(company => company.IsActive).HasColumnName("is_active");
         });
 
@@ -90,6 +92,13 @@ public sealed class ProductionDbContext(DbContextOptions<ProductionDbContext> op
             entity.Property(file => file.FileName).HasColumnName("filename").HasMaxLength(500).IsRequired();
             entity.Property(file => file.Pages).HasColumnName("pages");
             entity.Property(file => file.SizeBytes).HasColumnName("size_bytes");
+            entity.Property(file => file.FileFormat).HasColumnName("file_format");
+            entity.Property(file => file.DpiX).HasColumnName("dpi_x");
+            entity.Property(file => file.DpiY).HasColumnName("dpi_y");
+            entity.Property(file => file.HasOcr).HasColumnName("has_ocr");
+            entity.Property(file => file.DpiApprovedByUserId).HasColumnName("dpi_approved_by_user_id");
+            entity.Property(file => file.DpiApprovedAtUtc).HasColumnName("dpi_approved_at_utc");
+            entity.Property(file => file.DpiApprovalReason).HasColumnName("dpi_approval_reason").HasMaxLength(500);
         });
 
         modelBuilder.Entity<AuditResultItem>(entity =>
@@ -201,6 +210,8 @@ public sealed class ProductionDbContext(DbContextOptions<ProductionDbContext> op
             entity.Property(record => record.ImportBatchId).HasColumnName("import_batch_id");
             entity.Property(record => record.AssignedAt).HasColumnName("assigned_at");
             entity.Property(record => record.WorkStartedAt).HasColumnName("work_started_at");
+            entity.Property(record => record.WorkOpenedAt).HasColumnName("work_opened_at");
+            entity.Property(record => record.WorkOpenedByUserId).HasColumnName("work_opened_by_user_id");
             entity.Property(record => record.WorkCompletedAt).HasColumnName("work_completed_at");
             entity.Property(record => record.WorkCompletedByUserId).HasColumnName("work_completed_by_user_id");
             entity.Property(record => record.ConcurrencyToken).HasColumnName("concurrency_token");
@@ -210,6 +221,24 @@ public sealed class ProductionDbContext(DbContextOptions<ProductionDbContext> op
             entity.HasIndex(record => record.WorkCompletedAt);
             entity.HasIndex(record => record.ReceptionDate);
             entity.HasOne<ProductionImport>().WithMany().HasForeignKey(record => record.ImportBatchId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<ProductionAssignmentChange>(entity =>
+        {
+            entity.ToTable("production_assignment_history", "dbo");
+            entity.HasKey(change => change.Id);
+            entity.Property(change => change.Id).HasColumnName("id");
+            entity.Property(change => change.EmpresaId).HasColumnName("empresa_id");
+            entity.Property(change => change.ProductionRecordId).HasColumnName("production_record_id").HasMaxLength(250);
+            entity.Property(change => change.ChangedByUserId).HasColumnName("changed_by_user_id");
+            entity.Property(change => change.PreviousAssignedUserId).HasColumnName("previous_assigned_user_id");
+            entity.Property(change => change.PreviousAssignedAt).HasColumnName("previous_assigned_at");
+            entity.Property(change => change.NewAssignedUserId).HasColumnName("new_assigned_user_id");
+            entity.Property(change => change.ChangedAtUtc).HasColumnName("changed_at_utc");
+            entity.Property(change => change.Observation).HasColumnName("observation").HasMaxLength(500);
+            entity.HasOne<ProductionEntry>().WithMany().HasForeignKey(change => new { change.EmpresaId, change.ProductionRecordId })
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasQueryFilter(change => CurrentEmpresaId < 0 || CurrentEmpresaId > 0 && change.EmpresaId == CurrentEmpresaId);
         });
 
         modelBuilder.Entity<ProductionNote>(entity =>
@@ -267,7 +296,7 @@ public sealed class ProductionDbContext(DbContextOptions<ProductionDbContext> op
     private void StampAndValidateTenantRows()
     {
         if (CurrentEmpresaId < 0) return;
-        foreach (var entry in ChangeTracker.Entries().Where(entry => entry.Entity is ManagerUser or ProductionImport or ProductionEntry or ProductionNote or LeaderUserMapping or AuditResult or AuditResultFile or AuditResultItem or AuditResultStatus or AuditResultPrediction or AuditResultDuplicate))
+        foreach (var entry in ChangeTracker.Entries().Where(entry => entry.Entity is ManagerUser or ProductionImport or ProductionAssignmentChange or ProductionEntry or ProductionNote or LeaderUserMapping or AuditResult or AuditResultFile or AuditResultItem or AuditResultStatus or AuditResultPrediction or AuditResultDuplicate))
         {
             var property = entry.Property("EmpresaId");
             if (entry.State == EntityState.Added && (int)property.CurrentValue! == 0)

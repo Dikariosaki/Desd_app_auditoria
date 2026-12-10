@@ -69,7 +69,7 @@ public sealed class ProductionServiceTests
         var result = new ProductionSpreadsheetReader().ReadInventory(stream);
 
         Assert.Empty(result.Rows);
-        Assert.Contains(result.Errors, error => error.Message.Contains("fórmulas", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(result.Errors, error => error.Message.Contains("No se admiten", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -97,6 +97,64 @@ public sealed class ProductionServiceTests
     }
 
     [Fact]
+    public void AssignmentSpreadsheet_AcceptsCajaAliasOptionalIdAndNormalizedHeaders()
+    {
+        using var workbook = new XLWorkbook();
+        var sheet = workbook.Worksheets.Add("Asignaciones");
+        sheet.Cell(1, 1).Value = "caja";
+        sheet.Cell(1, 2).Value = "usuario";
+        sheet.Cell(1, 3).Value = "observación";
+        sheet.Cell(2, 1).Value = " Caja 07 ";
+        sheet.Cell(2, 2).Value = "analista";
+        sheet.Cell(2, 3).Value = "Revisar permisos";
+
+        var result = new AssignmentSpreadsheetReader().ReadAssignments(workbook);
+
+        Assert.Empty(result.Errors);
+        var row = Assert.Single(result.Rows);
+        Assert.Equal("Caja 07", row.Box);
+        Assert.Null(row.Id);
+        Assert.Equal("analista", row.User);
+        Assert.Equal("Revisar permisos", row.Observation);
+    }
+
+    [Fact]
+    public void AssignmentSpreadsheet_TemplateUsesTheSupportedHeaders()
+    {
+        var bytes = new AssignmentSpreadsheetReader().CreateAssignmentTemplate();
+        using var stream = new MemoryStream(bytes);
+        using var workbook = new XLWorkbook(stream);
+
+        var result = new AssignmentSpreadsheetReader().ReadAssignments(workbook);
+
+        Assert.Empty(result.Errors);
+        Assert.Empty(result.Rows);
+    }
+
+    [Fact]
+    public void AssignmentSpreadsheet_RejectsFormulasAndUnknownHeaders()
+    {
+        using var workbook = new XLWorkbook();
+        var sheet = workbook.Worksheets.Add("Asignaciones");
+        sheet.Cell(1, 1).Value = "CAJA PROC";
+        sheet.Cell(1, 2).Value = "USUARIO";
+        sheet.Cell(1, 3).Value = "EXTRA";
+        sheet.Cell(2, 1).Value = "Caja 07";
+        sheet.Cell(2, 2).Value = "analista";
+        sheet.Cell(2, 3).FormulaA1 = "1+1";
+
+        var result = new AssignmentSpreadsheetReader().ReadAssignments(workbook);
+
+        Assert.Contains(result.Errors, error => error.Message.Contains("EXTRA", StringComparison.Ordinal));
+        Assert.Empty(result.Rows);
+
+        sheet.Cell(1, 3).Value = "OBSERVACION";
+        sheet.Cell(2, 3).FormulaA1 = "1+1";
+        var formulaResult = new AssignmentSpreadsheetReader().ReadAssignments(workbook);
+        Assert.True(Assert.Single(formulaResult.Rows).HasFormula);
+    }
+
+    [Fact]
     public async Task ImportInventory_PreservesTextAndDoesNotInventYearForPartialDate()
     {
         await using var db = CreateDb();
@@ -116,6 +174,9 @@ public sealed class ProductionServiceTests
         Assert.Null(record.ReceptionDate);
         Assert.Equal(10, record.AssignedUserId);
         Assert.Equal(Now, record.AssignedAt);
+        Assert.Equal(10, record.ImportedByUserId);
+        Assert.Equal(Now, record.ImportedAt);
+        Assert.Equal(1, await db.AssignmentChanges.CountAsync());
     }
 
     [Fact]
@@ -134,6 +195,77 @@ public sealed class ProductionServiceTests
         Assert.Equal(0, result.AcceptedRows);
         Assert.Equal(1, await db.Entries.CountAsync());
         Assert.Equal(0, await db.Imports.CountAsync());
+    }
+
+    [Fact]
+    public async Task CoordinatorAssignmentsAndQualityReviewPreserveTheTrace()
+    {
+        await using var db = CreateDb();
+        db.Empresas.Add(new Empresa { Id = 1, Nombre = "Proyecto", IsActive = true });
+        db.Users.AddRange(User(10, "coordinator", "admin"), User(20, "quality1"), User(30, "quality2"));
+        db.EmpresaUsuarios.AddRange(
+            new EmpresaUsuario { EmpresaId = 1, UserId = 10, Role = "admin", IsActive = true },
+            new EmpresaUsuario { EmpresaId = 1, UserId = 20, Role = "user", IsActive = true },
+            new EmpresaUsuario { EmpresaId = 1, UserId = 30, Role = "user", IsActive = true });
+        var record = Entry("traced", null);
+        record.EmpresaId = 1;
+        db.Entries.Add(record);
+        await db.SaveChangesAsync();
+        var service = CreateService(db);
+        var coordinator = new Actor(10, "admin", true, 1);
+        var qualityUser = new Actor(30, "user", false, 1);
+        var admin = new Actor(99, "admin", true, 1, true);
+
+        Assert.Equal(403, (await service.AssignEntryAsync(record.Id, 20, admin, default)).StatusCode);
+        Assert.True((await service.AssignEntryAsync(record.Id, 20, coordinator, default)).IsSuccess);
+        Assert.True((await service.AssignEntryAsync(record.Id, 30, coordinator, default)).IsSuccess);
+        Assert.Equal(409, (await service.SaveReviewAsync(record.Id, true, qualityUser, default)).StatusCode);
+        Assert.Equal(404, (await service.SaveReviewAsync(record.Id, false, new Actor(20, "user", false, 1), default)).StatusCode);
+        Assert.True((await service.SaveReviewAsync(record.Id, false, qualityUser, default)).IsSuccess);
+        Assert.Equal(409, (await service.AssignEntryAsync(record.Id, 20, coordinator, default)).StatusCode);
+        Assert.True((await service.SaveReviewAsync(record.Id, true, qualityUser, default)).IsSuccess);
+        Assert.True((await service.SaveReviewAsync(record.Id, true, qualityUser, default)).IsSuccess);
+
+        var history = (await service.GetProductionHistoryAsync(record.Id, coordinator, default)).Value!;
+        Assert.Equal(new[] { "imported", "assigned", "reassigned", "review-started", "review-completed" },
+            history.Events.Select(item => item.Kind).ToArray());
+        Assert.Equal((10, 20, 30), (history.Events[2].ActorId, history.Events[2].PreviousUserId, history.Events[2].AssignedUserId));
+        Assert.Equal(30, history.Events[4].ActorId);
+        Assert.Equal(403, (await service.GetProductionHistoryAsync(record.Id, qualityUser, default)).StatusCode);
+    }
+
+    [Fact]
+    public async Task QualityBoxOpenStartAndCompleteAreIdempotentAndUpdateAllAssignedRecords()
+    {
+        await using var db = CreateDb();
+        db.Empresas.Add(new Empresa { Id = 1, Nombre = "Proyecto", IsActive = true });
+        db.Users.Add(User(20, "quality"));
+        db.EmpresaUsuarios.Add(new EmpresaUsuario { EmpresaId = 1, UserId = 20, Role = "user", IsActive = true });
+        var first = Entry("box-record-1", 20); first.EmpresaId = 1; first.ProcessingBox = "BOX-1";
+        var second = Entry("box-record-2", 20); second.EmpresaId = 1; second.ProcessingBox = "BOX-1";
+        db.Entries.AddRange(first, second);
+        await db.SaveChangesAsync();
+        var service = CreateService(db);
+        var quality = new Actor(20, "user", false, 1);
+
+        Assert.True((await service.RecordQualityBoxOpenAsync("BOX-1", quality, default)).IsSuccess);
+        Assert.True((await service.RecordQualityBoxOpenAsync("BOX-1", quality, default)).IsSuccess);
+        Assert.All(await db.Entries.ToListAsync(), record => Assert.NotNull(record.WorkOpenedAt));
+        Assert.True((await service.SaveQualityBoxReviewAsync("BOX-1", false, quality, default)).IsSuccess);
+        Assert.True((await service.SaveQualityBoxReviewAsync("BOX-1", true, quality, default)).IsSuccess);
+        Assert.All(await db.Entries.ToListAsync(), record =>
+        {
+            Assert.NotNull(record.WorkStartedAt);
+            Assert.NotNull(record.WorkCompletedAt);
+            Assert.Equal(20, record.WorkCompletedByUserId);
+        });
+
+        var boxes = (await service.GetQualityBoxesAsync(null, "all", null, null, quality, default)).Value!;
+        var summary = Assert.Single(boxes);
+        Assert.Equal("BOX-1", summary.BoxCode);
+        Assert.Equal(2, summary.RecordCount);
+        Assert.Equal("completed", summary.State);
+        Assert.True(summary.CanClose);
     }
 
     [Fact]
