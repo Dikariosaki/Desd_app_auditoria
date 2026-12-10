@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { AuthService } from '../../core/auth.service';
 import { ApiService } from '../../core/api.service';
-import { LeaderMapping, LeaderMappingImpact, UserAccount } from '../../core/models';
+import { LeaderMapping, UserAccount } from '../../core/models';
 
 @Component({
   selector: 'app-admin-panel',
@@ -55,8 +55,6 @@ export class AdminPanelComponent {
   readonly editMessage = signal('');
   editPassword = '';
   readonly mappingBusy = signal(false);
-  readonly mappingImpact = signal<LeaderMappingImpact | null>(null);
-  readonly mappingPreviewKey = signal('');
   readonly teamBusy = signal(false);
   readonly error = signal('');
   readonly message = signal('');
@@ -180,32 +178,14 @@ export class AdminPanelComponent {
     this.editError.set('');
     this.editMessage.set('');
   }
-  private saveMappingImmediately(): void {
+  saveMapping(): void {
     if (!this.leader.trim() || !this.leaderUserId || this.mappingBusy()) return;
     this.mappingBusy.set(true);
     this.api.saveLeaderMapping(this.leader, Number(this.leaderUserId)).subscribe({
-      next: saved => { this.mappingBusy.set(false); this.leader = ''; this.leaderUserId = ''; this.clearMappingPreview(); this.mappings.update(rows => [...rows.filter(row => row.leaderKey !== saved.leaderKey), saved].sort((a, b) => a.leaderName.localeCompare(b.leaderName))); this.message.set('Mapeo guardado; solo se asignaron registros pendientes.'); },
+      next: saved => { this.mappingBusy.set(false); this.leader = ''; this.leaderUserId = ''; this.mappings.update(rows => [...rows.filter(row => row.leaderKey !== saved.leaderKey), saved].sort((a, b) => a.leaderName.localeCompare(b.leaderName))); this.message.set('Referencia de líder guardada.'); },
       error: error => { this.mappingBusy.set(false); this.fail(error); },
     });
   }
-
-  previewMapping(): void {
-    if (!this.leader.trim() || !this.leaderUserId || this.mappingBusy()) return;
-    this.mappingBusy.set(true);
-    const key = `${this.leader.trim().toLocaleUpperCase()}|${this.leaderUserId}`;
-    this.api.previewLeaderMapping(this.leader, Number(this.leaderUserId)).subscribe({
-      next: impact => { this.mappingBusy.set(false); this.mappingImpact.set(impact); this.mappingPreviewKey.set(key); },
-      error: error => { this.mappingBusy.set(false); this.fail(error); },
-    });
-  }
-
-  saveMapping(): void {
-    const key = `${this.leader.trim().toLocaleUpperCase()}|${this.leaderUserId}`;
-    if (!this.mappingImpact() || this.mappingPreviewKey() !== key) { this.previewMapping(); return; }
-    this.saveMappingImmediately();
-  }
-
-  clearMappingPreview(): void { this.mappingImpact.set(null); this.mappingPreviewKey.set(''); }
 
   loadTeam(): void {
     if (!this.managerId) { this.teamUserIds.set([]); this.teamLoading.set(false); return; }

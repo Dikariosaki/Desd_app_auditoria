@@ -39,6 +39,12 @@
             required min="0" max="100" step="1" aria-describedby="company-confidence-hint">
           <p id="company-confidence-hint" class="hint">Número entero entre 0 y 100.</p>
         </div>
+        <div class="field">
+          <label for="company-min-dpi">DPI mínimo permitido</label>
+          <input id="company-min-dpi" name="minDpi" type="number" [(ngModel)]="minDpi"
+            min="0" step="1" aria-describedby="company-min-dpi-hint">
+          <p id="company-min-dpi-hint" class="hint">Cero o vacío desactiva la validación.</p>
+        </div>
         <label class="checkbox"><input name="active" type="checkbox" [(ngModel)]="active"> Empresa activa</label>
       </fieldset>
 
@@ -70,6 +76,7 @@
       <dl class="company-details">
         <div><dt>Producto</dt><dd>{{ company.nombreProducto || 'Sin producto' }}</dd></div>
         <div><dt>Confianza</dt><dd>{{ company.nivelConfianza }}%</dd></div>
+        <div><dt>DPI mínimo</dt><dd>{{ company.minDpi || 'Sin validar' }}</dd></div>
         <div class="description" *ngIf="company.descripcion"><dt>Descripción</dt><dd>{{ company.descripcion }}</dd></div>
       </dl>
       <div class="company-actions">

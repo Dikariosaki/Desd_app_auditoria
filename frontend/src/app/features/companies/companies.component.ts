@@ -29,6 +29,7 @@ export class CompaniesComponent {
   productName = '';
   description = '';
   confidence: number | null = 60;
+  minDpi: number | null = null;
   active = true;
 
   constructor() { this.load(); }
@@ -49,6 +50,7 @@ export class CompaniesComponent {
     this.productName = company.nombreProducto ?? '';
     this.description = company.descripcion ?? '';
     this.confidence = company.nivelConfianza;
+    this.minDpi = company.minDpi;
     this.active = company.isActive;
     this.error.set('');
     this.message.set('');
@@ -60,6 +62,7 @@ export class CompaniesComponent {
     this.productName = '';
     this.description = '';
     this.confidence = 60;
+    this.minDpi = null;
     this.active = true;
     this.error.set('');
   }
@@ -75,6 +78,7 @@ export class CompaniesComponent {
       nombreProducto: this.productName.trim() || null,
       descripcion: this.description.trim() || null,
       nivelConfianza,
+      minDpi: this.minDpi === null || this.minDpi === 0 ? null : this.minDpi,
       isActive: this.active,
     };
     this.saving.set(true);

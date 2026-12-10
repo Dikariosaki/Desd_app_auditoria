@@ -1,42 +1,81 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { vi } from 'vitest';
 import { DashboardComponent } from './dashboard.component';
 
-describe('Filtros de las tarjetas del dashboard', () => {
-  it('consulta los pendientes con los filtros aplicados y permite borrar la selección', () => {
-    TestBed.configureTestingModule({
-      imports: [DashboardComponent], providers: [provideHttpClient(), provideHttpClientTesting()],
-    });
-    const fixture = TestBed.createComponent(DashboardComponent);
+const unlinkedUrl = '/api/dashboard/results/unlinked-files';
+const emptyUnlinked = { items: [], page: 1, pageSize: 25, total: 0 };
+const overviewUrl = '/api/dashboard/production';
+const inventoryUrl = '/api/production/inventory';
+const overview = {
+  collections: 0, activeCollections: 0, failedCollections: 0, files: 0, filesProcessed: 0,
+  items: 0, itemsProcessed: 0, predictedPages: 0, duplicateItems: 0, peopleTotal: 0, people: [], recent: [],
+};
+const inventory = {
+  page: 1, pageSize: 25, total: 100, totalFiles: 100, processedFiles: 20, completedBoxes: 20, unassignedFiles: 0,
+  pendingFiles: 2, pendingPages: 3, unknownPageFiles: 0, items: [],
+};
+
+describe('Consulta del dashboard de producción', () => {
+  beforeEach(() => TestBed.configureTestingModule({
+    imports: [DashboardComponent], providers: [provideHttpClient(), provideHttpClientTesting()],
+  }));
+
+  it('cancela ambas consultas y aplica el mismo filtro tras la espera de búsqueda', async () => {
     const http = TestBed.inject(HttpTestingController);
-    const metrics = { total: 3, completed: 1, pending: 2, inProgress: 1, loads: 1, timeline: [], byPerson: [] };
-    fixture.componentInstance.from = '2026-12-01';
+    const fixture = TestBed.createComponent(DashboardComponent);
     fixture.detectChanges();
-    http.expectOne('/api/dashboard/results').flush({ recent: [] });
-    http.expectOne(req => req.url === '/api/dashboard').flush(metrics);
-    fixture.detectChanges();
+    http.expectOne(req => req.url === unlinkedUrl).flush(emptyUnlinked);
+    const initial = http.match(request => [overviewUrl, inventoryUrl].includes(request.url));
+    expect(initial).toHaveLength(2);
+    vi.useFakeTimers();
+    try {
+      const dashboard = fixture.componentInstance;
+      dashboard.query = 'CA';
+      dashboard.load(true);
+      expect(initial.every(request => request.cancelled)).toBe(true);
+      await vi.advanceTimersByTimeAsync(200);
+      dashboard.query = 'CAJA';
+      dashboard.loadStatus = 'NOT_COMPLETED';
+      dashboard.boxState = 'pending';
+      dashboard.load(true);
+      await vi.advanceTimersByTimeAsync(349);
+      http.expectNone(request => [overviewUrl, inventoryUrl].includes(request.url));
+      await vi.advanceTimersByTimeAsync(1);
+      http.expectOne(req => req.url === unlinkedUrl).flush(emptyUnlinked);
+      const queries = http.match(request => [overviewUrl, inventoryUrl].includes(request.url));
+      expect(queries).toHaveLength(2);
+      for (const request of queries) {
+        expect(request.request.params.get('query')).toBe('CAJA');
+        expect(request.request.params.get('loadStatus')).toBe('NOT_COMPLETED');
+        expect(request.request.params.get('boxState')).toBe('pending');
+        request.flush(request.request.url === overviewUrl ? overview : inventory);
+      }
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain('No hay colecciones vinculadas');
+      http.verify();
+    } finally { vi.useRealTimers(); }
+  });
 
-    const pending = fixture.nativeElement.querySelectorAll('.production-summary button')[3] as HTMLButtonElement;
-    pending.click();
-    const filtered = http.expectOne(req => req.url === '/api/dashboard' && req.params.get('status') === 'pending');
-    expect(filtered.request.params.get('from')).toBe('2026-12-01');
-    filtered.flush({ ...metrics, records: { total: 2, page: 1, pageSize: 25, items: [
-      { reference: '0001', processingBox: 'C1', status: 'Intento fallido', uploadedBy: 'Luis',
-        progress: { filesProcessed: 3, totalFiles: 7, pagesProcessed: 50, totalPages: 100, pagesSucceeded: 40 } },
-    ] } });
+  it('pide el siguiente lote al llegar al final y reemplaza las cajas anteriores', () => {
+    const http = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(DashboardComponent);
+    const dashboard = fixture.componentInstance;
     fixture.detectChanges();
-    expect(pending.getAttribute('aria-pressed')).toBe('true');
-    expect(fixture.nativeElement.textContent).toContain('Intento fallido');
-    expect(fixture.nativeElement.textContent).toContain('3 / 7');
-    expect(fixture.nativeElement.textContent).toContain('50 / 100');
-    expect(fixture.nativeElement.textContent).toContain('40 / 100');
-
-    pending.click();
-    http.expectOne(req => req.url === '/api/dashboard' && !req.params.has('status')).flush(metrics);
+    http.expectOne(request => request.url === unlinkedUrl).flush(emptyUnlinked);
+    http.expectOne(request => request.url === overviewUrl).flush(overview);
+    http.expectOne(request => request.url === inventoryUrl).flush(inventory);
     fixture.detectChanges();
-    expect(pending.getAttribute('aria-pressed')).toBe('false');
-    expect(fixture.nativeElement.querySelector('#dashboard-records-title')).toBeNull();
+    const list = fixture.nativeElement.querySelector('.box-list') as HTMLElement;
+    Object.defineProperties(list, {
+      scrollHeight: { value: 900 }, clientHeight: { value: 400 }, scrollTop: { value: 500, writable: true },
+    });
+    list.dispatchEvent(new Event('scroll'));
+    http.expectOne(request => request.url === inventoryUrl && request.params.get('page') === '2')
+      .flush({ ...inventory, page: 2, items: [{ processingBox: 'C26', fileCount: 2, pendingFiles: 1 }] });
+    expect(dashboard.inventory()?.items.map(box => box.processingBox)).toEqual(['C26']);
+    http.expectNone(request => request.url === overviewUrl);
     http.verify();
   });
 });

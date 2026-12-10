@@ -21,6 +21,8 @@ export class App {
   readonly isAdmin = this.auth.isAdmin;
   readonly isSuperAdmin = this.auth.isSuperAdmin;
   readonly isGlobalAdmin = this.auth.isGlobalAdmin;
+  readonly isQualityCoordinator = this.auth.isQualityCoordinator;
+  readonly isQualityUser = this.auth.isQualityUser;
   readonly canImport = this.auth.canImport;
   readonly sidebarCollapsed = signal(false);
   readonly mobileNavigationOpen = signal(false);
@@ -28,6 +30,7 @@ export class App {
   readonly sectionTitle = toSignal(this.navigated.pipe(map(() => this.route.firstChild?.snapshot.title)), {
     initialValue: this.route.snapshot.firstChild?.title,
   });
+  readonly customHeading = toSignal(this.navigated.pipe(map(() => this.route.firstChild?.snapshot.data['customHeading'] === true)));
 
   constructor() {
     this.navigated.pipe(takeUntilDestroyed()).subscribe(() => this.closeMobileNavigation());

@@ -4,12 +4,13 @@ import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
+import { ProductionTrackingComponent } from './production-tracking.component';
 import { Person, ProductionRecord, RecordLookup, ProductionInventoryBoxPage, ProductionInventoryFilePage, ProductionInventoryFileDetail } from '../../core/models';
 
 @Component({
   selector: 'app-record-search',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, ProductionTrackingComponent],
   templateUrl: './record-search.component.html',
   styleUrl: './record-search.component.scss',
 })

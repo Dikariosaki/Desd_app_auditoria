@@ -1,9 +1,11 @@
 <article class="upload-card">
-  <header><div><h2>Cargar archivo Excel</h2><p>Importa inventario o registra faltantes y observaciones.</p></div>
-    <div class="templates"><button class="secondary" (click)="downloadTemplate('inventory')" [disabled]="inventoryTemplateLoading()">Plantilla de inventario</button>
-    <button class="secondary" (click)="downloadTemplate('observations')" [disabled]="notesTemplateLoading()">Plantilla de observaciones</button></div>
+  <header><div><h2>{{ kind() === 'inventory' ? 'Cargar inventario' : 'Cargar observaciones' }}</h2>
+    <p>{{ kind() === 'inventory' ? 'Los registros nuevos quedarán sin asignar.' : 'Registra faltantes y observaciones desde un Excel.' }}</p></div>
+    <div class="templates"><button *ngIf="kind() === 'inventory'" class="secondary" (click)="downloadTemplate('inventory')" [disabled]="inventoryTemplateLoading()">Plantilla de inventario</button>
+    <button *ngIf="kind() === 'observations'" class="secondary" (click)="downloadTemplate('observations')" [disabled]="notesTemplateLoading()">Plantilla de observaciones</button></div>
   </header>
-  <details><summary>Requisitos del archivo</summary><p>Usa los encabezados de una sola plantilla y conserva los códigos con ceros iniciales como texto. En la plantilla de observaciones, los IDs que no estén en el inventario de esta empresa se registrarán como faltantes.</p></details>
+  <details><summary>Requisitos del archivo</summary><p>Usa los encabezados de la plantilla y conserva los códigos con ceros iniciales como texto.
+    <span *ngIf="kind() === 'observations'">Los IDs fuera del inventario del proyecto se registrarán como faltantes.</span></p></details>
   <div class="file-label"><strong>Libro Excel</strong><span>.xlsx · Máx. 10 MB</span></div>
   <label class="dropzone" (dragover)="$event.preventDefault()" (drop)="drop($event)">
     <span class="sheet-icon" aria-hidden="true">▦</span>

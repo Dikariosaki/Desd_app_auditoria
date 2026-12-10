@@ -10,6 +10,24 @@
     <ul><li *ngFor="let result of outcomes()"><code>{{ result.id }}</code><span>{{ resultLabel(result.status) }}</span></li></ul>
   </section>
 
+  <section class="batch-tools" aria-labelledby="excel-assignment-title">
+    <h3 id="excel-assignment-title">Asignar o reasignar desde Excel</h3>
+    <p class="hint">ID vacío asigna toda la caja; si indicas un ID, asigna solo ese expediente. USUARIO admite username o ID numérico de cuenta. Columnas: CAJA PROC (o CAJA), ID opcional, USUARIO y OBSERVACION opcional.</p>
+    <button class="secondary" type="button" (click)="downloadTemplate()" [disabled]="controlsDisabled() || downloadingTemplate()">
+      {{ downloadingTemplate() ? 'Preparando plantilla…' : 'Descargar plantilla' }}
+    </button>
+    <label>Archivo .xlsx
+      <input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        (change)="importFile($event)" [disabled]="controlsDisabled()">
+    </label>
+    <p *ngIf="importing()" role="status">Validando y aplicando asignaciones…</p>
+  </section>
+  <section *ngIf="importResult() as result" class="batch-results" aria-labelledby="excel-result-title" aria-live="polite">
+    <h3 id="excel-result-title">Resultado de importación</h3>
+    <p>{{ result.acceptedRows }} filas aceptadas · {{ result.rejectedRows }} rechazadas</p>
+    <ul><li *ngFor="let issue of result.errors">Fila {{ issue.rowNumber }}<span *ngIf="issue.id"> · ID {{ issue.id }}</span>: {{ issue.message }}</li></ul>
+  </section>
+
   <form class="filters" aria-label="Filtros de registros" (ngSubmit)="search()">
     <fieldset class="filter-fields" [disabled]="controlsDisabled()">
       <legend>Buscar registros</legend>
@@ -31,7 +49,7 @@
   </form>
 
   <section class="batch-tools" aria-label="Asignación múltiple">
-    <label>Asignar a<select name="target" [(ngModel)]="target" (ngModelChange)="clearSelection()" [disabled]="controlsDisabled()"><option value="">Selecciona usuario activo</option><option *ngFor="let user of users()" [value]="user.id">{{ user.username }}</option></select></label>
+    <label>Asignar a<select name="target" [(ngModel)]="target" (ngModelChange)="clearSelection()" [disabled]="controlsDisabled()"><option value="">Selecciona usuario de calidad</option><option *ngFor="let user of recipients()" [value]="user.id">{{ user.username }}</option></select></label>
     <button *ngIf="hasRange()" class="secondary" type="button" (click)="selectRange()" [disabled]="!target || controlsDisabled()">{{ selectingRange() ? 'Buscando elegibles…' : 'Seleccionar todo el rango' }}</button>
     <button class="secondary" type="button" (click)="toggleEligible()" [disabled]="!target || controlsDisabled()">Seleccionar esta página</button>
     <span class="selection-count" role="status">{{ selected().length }} / {{ selectionLimit }} seleccionados</span>

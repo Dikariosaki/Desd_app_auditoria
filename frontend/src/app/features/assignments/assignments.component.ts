@@ -1,8 +1,8 @@
 import { CommonModule } from '@angular/common';
-import { Component, DestroyRef, inject, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../../core/api.service';
-import { AssignmentOutcome, AssignmentRow, AuditResultFile, UserAccount } from '../../core/models';
+import { AssignmentImportSummary, AssignmentOutcome, AssignmentRow, AuditResultFile, UserAccount } from '../../core/models';
 
 @Component({
   selector: 'app-assignments', standalone: true, imports: [CommonModule, FormsModule],
@@ -12,14 +12,18 @@ export class AssignmentsComponent {
   private readonly api = inject(ApiService);
   readonly rows = signal<AssignmentRow[]>([]);
   readonly users = signal<UserAccount[]>([]);
+  readonly recipients = computed(() => this.users().filter(user => !user.isSuperAdmin && user.role === 'user'));
   readonly selected = signal<string[]>([]);
   readonly outcomes = signal<AssignmentOutcome[]>([]);
+  readonly importResult = signal<AssignmentImportSummary | null>(null);
   readonly resultId = signal<number | null>(null);
   readonly files = signal<AuditResultFile[] | null>(null);
   readonly total = signal(0);
   readonly loading = signal(false);
   readonly selectingRange = signal(false);
   readonly busy = signal(false);
+  readonly importing = signal(false);
+  readonly downloadingTemplate = signal(false);
   readonly error = signal('');
   readonly message = signal('');
   readonly selectionNotice = signal('');
@@ -104,7 +108,7 @@ export class AssignmentsComponent {
   }
   hasRange(): boolean { return this.filters.idFrom !== undefined; }
   appliedRange(): string { return `${this.filters.idFrom}–${this.filters.idTo}`; }
-  controlsDisabled(): boolean { return this.loading() || this.selectingRange() || this.busy(); }
+  controlsDisabled(): boolean { return this.loading() || this.selectingRange() || this.busy() || this.importing(); }
   clearSelection(): void {
     this.selected.set([]);
     this.selectionNotice.set('');
@@ -157,6 +161,46 @@ export class AssignmentsComponent {
         this.busy.set(false); this.load(true);
       },
       error: error => { this.busy.set(false); this.fail(error); },
+    });
+  }
+
+  downloadTemplate(): void {
+    if (this.controlsDisabled() || this.downloadingTemplate()) return;
+    this.downloadingTemplate.set(true);
+    this.api.assignmentTemplate().subscribe({
+      next: blob => {
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url; link.download = 'plantilla-asignaciones.xlsx'; link.click();
+        URL.revokeObjectURL(url);
+        this.downloadingTemplate.set(false);
+      },
+      error: error => { this.downloadingTemplate.set(false); this.fail(error); },
+    });
+  }
+
+  importFile(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file || this.controlsDisabled()) return;
+    if (!file.name.toLowerCase().endsWith('.xlsx') || file.size > 10 * 1024 * 1024) {
+      this.error.set('Selecciona un archivo .xlsx de hasta 10 MB.');
+      return;
+    }
+    this.importing.set(true); this.error.set(''); this.message.set('');
+    this.api.uploadAssignments(file).subscribe({
+      next: result => {
+        this.importResult.set(result); this.importing.set(false);
+        this.message.set(`Filas aceptadas: ${result.acceptedRows}. Rechazadas: ${result.rejectedRows}.`);
+        this.clearSelection(); this.load(true);
+      },
+      error: error => {
+        this.importing.set(false);
+        const result = error?.error as AssignmentImportSummary | undefined;
+        if (result && Array.isArray(result.errors)) this.importResult.set(result);
+        this.fail(error);
+      },
     });
   }
 

@@ -53,7 +53,8 @@ export class LoginComponent {
           const requested = this.route.snapshot.queryParamMap.get('volver') ?? '';
           const target = result.empresa === null
             ? '/plataforma'
-            : /^\/(produccion|inventario|importaciones|administracion|asignaciones)(?:[?#]|$)/.test(requested) ? requested : '/produccion';
+            : /^\/(produccion|mi-trabajo|inventario|importaciones|administracion|asignaciones)(?:[?#]|$)/.test(requested)
+              || /^\/calidad\/cajas\/[^/?#]+(?:[?#]|$)/.test(requested) ? requested : '/produccion';
           void this.router.navigateByUrl(target, { replaceUrl: true });
           return;
         }

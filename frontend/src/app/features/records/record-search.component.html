@@ -46,11 +46,13 @@
         <div *ngIf="record.evidence as evidence"><dt>Registrado por</dt><dd>{{ evidence.username || ('Cuenta ' + evidence.userId) }} Â· {{ formatTimestamp(evidence.recordedAt) }}</dd></div>
         <div><dt>Estado</dt><dd>{{ record.status }}</dd></div>
         <div><dt>Asignado a</dt><dd>{{ personName(record.assignedUserId) }}</dd></div>
-        <div><dt>Inicio manual histÃ³rico</dt><dd>{{ formatTimestamp(record.workStartedAt) }}</dd></div>
-        <div><dt>FinalizaciÃ³n manual histÃ³rica</dt><dd>{{ formatTimestamp(record.workCompletedAt) }}</dd></div>
-        <div><dt>DuraciÃ³n manual histÃ³rica</dt><dd>{{ formatDuration(record.processingMinutes) }}</dd></div>
+        <div *ngIf="record.processingMinutes !== null"><dt>Duración de la revisión</dt><dd>{{ formatDuration(record.processingMinutes) }}</dd></div>
       </dl>
     </details>
+
+    @if (result.record; as record) {
+      <app-production-tracking [recordId]="record.id" />
+    }
 
     <form class="note-form" (ngSubmit)="saveNote()" aria-labelledby="note-form-title">
       <fieldset>

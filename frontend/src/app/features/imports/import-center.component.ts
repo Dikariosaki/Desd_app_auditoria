@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ApiService } from '../../core/api.service';
@@ -14,6 +14,8 @@ import { ImportSummary } from '../../core/models';
 })
 export class ImportCenterComponent {
   private readonly api = inject(ApiService);
+  readonly kind = input<'inventory' | 'observations'>('observations');
+  readonly imported = output<void>();
   readonly file = signal<File | null>(null);
   readonly result = signal<ImportSummary | null>(null);
   readonly error = signal('');
@@ -45,11 +47,12 @@ export class ImportCenterComponent {
     this.busy.set(true);
     this.error.set('');
     this.result.set(null);
-    this.api.upload('auto', file).subscribe({
+    this.api.upload(this.kind(), file).subscribe({
       next: summary => {
         this.result.set(summary);
         this.file.set(null);
         this.busy.set(false);
+        if (summary.succeeded) this.imported.emit();
       },
       error: (response: HttpErrorResponse) => {
         this.busy.set(false);

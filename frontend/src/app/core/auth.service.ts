@@ -28,8 +28,9 @@ export class AuthService implements OnDestroy {
   readonly isAdmin = computed(() => this.user()?.isAdmin === true || ['admin', 'encargado', 'manager'].includes(this.user()?.role.toLowerCase() ?? ''));
   readonly isSuperAdmin = computed(() => this.user()?.isSuperAdmin === true);
   readonly isGlobalAdmin = computed(() => this.isSuperAdmin() && this.empresa() === null);
-  readonly canImport = computed(() => !this.user()?.isSuperAdmin
-    && (this.isAdmin() || ['encargado', 'manager'].includes(this.user()?.role.toLowerCase() ?? '')));
+  readonly canImport = computed(() => this.isSuperAdmin() && (this.empresa()?.id ?? 0) > 0);
+  readonly isQualityCoordinator = computed(() => this.isAdmin() && !this.isSuperAdmin() && (this.empresa()?.id ?? 0) > 0);
+  readonly isQualityUser = computed(() => this.user()?.role === 'user' && !this.isAdmin() && (this.empresa()?.id ?? 0) > 0);
   readonly expired = signal(false);
 
   constructor(private readonly http: HttpClient) {

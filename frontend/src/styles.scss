@@ -78,3 +78,11 @@ summary:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 3p
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+app-quality-work .dpi-alert { margin: .55rem .85rem; padding: .55rem .7rem; border-inline-start: 3px solid #a97832; background: #fff8e9; color: #65460d; font-size: .84rem; }
+app-quality-work .validation-list { display: grid; gap: .4rem; margin: .6rem .85rem; padding: 0; list-style: none; }
+app-quality-work .validation-list li { display: grid; gap: .18rem; padding: .5rem .6rem; border: 1px solid #d7e1e8; border-inline-start: 3px solid #6b8291; overflow-wrap: anywhere; font-size: .8rem; }
+app-quality-work .validation-list .invalid-file { border-inline-start-color: #aa3333; background: #fff1f1; }
+app-quality-work .validation-list .low-dpi-file { border-inline-start-color: #a97832; background: #fff8e9; }
+app-quality-work .validation-list .approved-file { border-inline-start-color: #4b7b65; background: #eef8f0; }
+app-quality-work .trace-title { margin: .7rem .85rem .3rem; font-size: .9rem; }
+app-quality-work .quality-trace { display: grid; gap: .3rem; margin: .2rem .85rem .7rem; padding-inline-start: 1.25rem; font-size: .8rem; }
