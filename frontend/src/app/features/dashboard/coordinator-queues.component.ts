@@ -8,17 +8,16 @@ import { errorText, formatDateTime, formatNumber, percent } from '../../shared/f
 import { SkeletonComponent } from '../../shared/skeleton.component';
 import { StatusBadgeComponent } from '../../shared/status-badge.component';
 
-export type CoordinatorQueue = 'leader' | 'mine' | 'by-user';
+export type CoordinatorQueue = 'assigned' | 'mine' | 'by-user';
 
 export interface CoordinatorQueueFilters {
   query?: string;
   from?: string;
   to?: string;
-  leaderUserId?: number;
   assignedUserId?: number;
 }
 
-/** Coordinator box queues ("Mis cajas como líder", "Cajas a mi nombre", "Asignadas por usuario") with analyst load. */
+/** Coordinator box queues ("Cajas asignadas a mí", "Cajas a mi nombre", "Asignadas por usuario") with analyst load. */
 @Component({
   selector: 'app-coordinator-queues',
   standalone: true,
@@ -48,7 +47,7 @@ export class CoordinatorQueuesComponent {
   readonly dt = formatDateTime;
   readonly pct = percent;
   readonly tabs: { id: CoordinatorQueue; label: string; hint: string }[] = [
-    { id: 'leader', label: 'Mis cajas como líder', hint: 'Cajas cuyo líder del inventario está vinculado a tu cuenta.' },
+    { id: 'assigned', label: 'Cajas asignadas a mí', hint: 'Cajas que el administrador te asignó como coordinador.' },
     { id: 'mine', label: 'Cajas a mi nombre', hint: 'Cajas con expedientes asignados directamente a ti.' },
     { id: 'by-user', label: 'Asignadas por usuario', hint: 'Carga y avance de cada usuario de calidad.' },
   ];
@@ -114,7 +113,7 @@ export class CoordinatorQueuesComponent {
     const filters = this.filters();
     this.analystsRequest?.unsubscribe();
     this.analystsLoading.set(true);
-    this.analystsRequest = this.api.coordinatorAnalysts({ leaderUserId: filters.leaderUserId, from: filters.from, to: filters.to })
+    this.analystsRequest = this.api.coordinatorAnalysts({ from: filters.from, to: filters.to })
       .pipe(catchError(() => of(null)), takeUntilDestroyed(this.destroyRef))
       .subscribe(rows => {
         this.analystsLoading.set(false);

@@ -21,6 +21,8 @@ export class AssignmentExcelDialogComponent {
   private readonly toast = inject(ToastService);
   private readonly destroyRef = inject(DestroyRef);
   readonly open = input(false);
+  /** 'quality' assigns boxes to quality users (coordinator); 'coordinator' assigns boxes to coordinators (administrator). */
+  readonly kind = input<'quality' | 'coordinator'>('quality');
   readonly closed = output<void>();
   readonly imported = output<AssignmentImportSummary>();
   readonly step = signal<1 | 2>(1);
@@ -44,12 +46,13 @@ export class AssignmentExcelDialogComponent {
   downloadTemplate(): void {
     if (this.downloading()) return;
     this.downloading.set(true);
-    this.api.assignmentTemplate().pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.downloading.set(false))).subscribe({
+    const coordinator = this.kind() === 'coordinator';
+    (coordinator ? this.api.coordinatorAssignmentTemplate() : this.api.assignmentTemplate()).pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.downloading.set(false))).subscribe({
       next: blob => {
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
         link.href = url;
-        link.download = 'plantilla-asignaciones.xlsx';
+        link.download = coordinator ? 'plantilla-coordinadores.xlsx' : 'plantilla-asignaciones.xlsx';
         link.click();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
         this.toast.success('Plantilla descargada', 'Complétala y súbela en el paso 2.');
@@ -93,7 +96,7 @@ export class AssignmentExcelDialogComponent {
     if (!file || this.uploading()) return;
     this.uploading.set(true);
     this.result.set(null);
-    this.api.uploadAssignments(file).pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.uploading.set(false))).subscribe({
+    (this.kind() === 'coordinator' ? this.api.uploadCoordinatorAssignments(file) : this.api.uploadAssignments(file)).pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.uploading.set(false))).subscribe({
       next: result => {
         this.result.set(result);
         this.imported.emit(result);

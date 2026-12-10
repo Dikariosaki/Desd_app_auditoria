@@ -16,6 +16,7 @@ const requireAccess: CanActivateFn = (route, state) => {
   if (route.data['superAdmin'] && !auth.isSuperAdmin()) return router.parseUrl('/produccion');
   if (route.data['assignments'] && !auth.isQualityCoordinator()) return router.parseUrl('/produccion');
   if (route.data['imports'] && !auth.canImport()) return router.parseUrl('/produccion');
+  if (route.data['boxCoordination'] && !auth.canImport()) return router.parseUrl('/produccion');
   return true;
 };
 
@@ -48,5 +49,7 @@ export const routes: Routes = [
     loadComponent: () => import('./features/admin/admin-panel.component').then(module => module.AdminPanelComponent) },
   { path: 'asignaciones', canActivate: [requireAccess], title: 'Asignaciones', data: { assignments: true },
     loadComponent: () => import('./features/assignments/assignments.component').then(module => module.AssignmentsComponent) },
+  { path: 'coordinacion', canActivate: [requireAccess], title: 'Coordinadores', data: { boxCoordination: true },
+    loadComponent: () => import('./features/box-coordination/box-coordination.component').then(module => module.BoxCoordinationComponent) },
   { path: '**', redirectTo: 'produccion' },
 ];

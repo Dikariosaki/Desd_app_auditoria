@@ -1,0 +1,11 @@
+:host { display: block; min-inline-size: 0; }
+.box-coordination { display: grid; gap: 1rem; }
+.summary-row { display: flex; flex-wrap: wrap; gap: .75rem; }
+.filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .75rem 1rem; }
+.filters .form-row { min-inline-size: 11rem; }
+.filter-actions { display: flex; gap: .5rem; align-items: center; }
+.assign-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .75rem; }
+.assign-bar .form-row { min-inline-size: 15rem; }
+.outcome-list { margin: .75rem 0 0; padding-inline-start: 1.25rem; }
+tr.is-selected td { background: color-mix(in srgb, var(--primary, #2563eb) 7%, transparent); }
+.muted { color: var(--muted-ink); }

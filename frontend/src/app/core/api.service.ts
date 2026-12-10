@@ -3,6 +3,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { map, Observable } from 'rxjs';
 import {
   ProductionFileMetadata, UnlinkedAuditFilePage, ProductionDashboardQuery, ProductionDashboardOverview, AssignmentBatchResult, AssignmentImportSummary, AssignmentPage, AuditResultFile, AuditResultPage, AuditResultsDashboard, Company, DashboardMetrics, DashboardStatus, ImportSummary, LeaderMapping, LeaderMappingImpact, LoginResponse, Person, ProductionNote, ProductionHistory,
+  BoxAssignmentBatchResult, CoordinatorBoxAssignment, CoordinatorOption,
   CompanyQualitySettings, CompanySettings, CoordinatorAnalystLoad, CoordinatorBoxSummary, CoordinatorDashboardMetrics, ProductionInventoryBoxPage, ProductionInventoryFileDetail, ProductionInventoryFilePage, ProductionRecord, ProjectUser, QualityBoxSummary, QualityRecordValidation, QualityWorkPage, QualityWorkQuery, RecordLookup, UserAccount,
 } from './models';
 
@@ -79,12 +80,12 @@ export class ApiService {
   qualityBoxReview(box: string, action: 'start' | 'complete'): Observable<void> {
     return this.http.post<void>(`/api/production/quality/boxes/${encodeURIComponent(box)}/${action}`, null);
   }
-  coordinatorDashboard(filters: { leaderUserId?: number; assignedUserId?: number; from?: string; to?: string }): Observable<CoordinatorDashboardMetrics> {
+  coordinatorDashboard(filters: { coordinatorUserId?: number; assignedUserId?: number; from?: string; to?: string }): Observable<CoordinatorDashboardMetrics> {
     let params = new HttpParams();
     for (const [key, value] of Object.entries(filters)) if (value !== undefined && value !== '') params = params.set(key, value);
     return this.http.get<CoordinatorDashboardMetrics>('/api/production/coordinator/dashboard', { params });
   }
-  coordinatorBoxes(filters: { queue: 'leader' | 'mine' | 'by-user'; assignedUserId?: number; query?: string; from?: string; to?: string }): Observable<CoordinatorBoxSummary[]> {
+  coordinatorBoxes(filters: { queue: 'assigned' | 'mine' | 'by-user'; assignedUserId?: number; query?: string; from?: string; to?: string }): Observable<CoordinatorBoxSummary[]> {
     let params = new HttpParams().set('queue', filters.queue);
     for (const [key, value] of Object.entries(filters)) {
       if (key !== 'queue' && value !== undefined && value !== '') params = params.set(key, value);
@@ -92,7 +93,7 @@ export class ApiService {
     return this.http.get<CoordinatorBoxSummary[]>('/api/production/coordinator/boxes', { params });
   }
   /** Per-analyst load; field names are normalized because the API may use `username` or `userName`. */
-  coordinatorAnalysts(filters: { leaderUserId?: number; from?: string; to?: string } = {}): Observable<CoordinatorAnalystLoad[]> {
+  coordinatorAnalysts(filters: { coordinatorUserId?: number; from?: string; to?: string } = {}): Observable<CoordinatorAnalystLoad[]> {
     let params = new HttpParams();
     for (const [key, value] of Object.entries(filters)) if (value !== undefined && value !== '') params = params.set(key, value);
     return this.http.get<Record<string, unknown>[]>('/api/production/coordinator/analysts', { params }).pipe(
@@ -184,6 +185,25 @@ export class ApiService {
   }
   assignmentTemplate(): Observable<Blob> {
     return this.http.get('/api/production/assignments/template', { responseType: 'blob' });
+  }
+  coordinatorOptions(): Observable<CoordinatorOption[]> {
+    return this.http.get<CoordinatorOption[]>('/api/production/coordinator-assignments/coordinators');
+  }
+  coordinatorBoxAssignments(filters: { query?: string; state?: string; coordinatorUserId?: number; leader?: string } = {}): Observable<CoordinatorBoxAssignment[]> {
+    let params = new HttpParams();
+    for (const [key, value] of Object.entries(filters)) if (value !== undefined && value !== '') params = params.set(key, String(value));
+    return this.http.get<CoordinatorBoxAssignment[]>('/api/production/coordinator-assignments/boxes', { params });
+  }
+  assignBoxesToCoordinator(boxCodes: string[], coordinatorUserId: number | null): Observable<BoxAssignmentBatchResult> {
+    return this.http.put<BoxAssignmentBatchResult>('/api/production/coordinator-assignments', { boxCodes, coordinatorUserId });
+  }
+  coordinatorAssignmentTemplate(): Observable<Blob> {
+    return this.http.get('/api/production/coordinator-assignments/template', { responseType: 'blob' });
+  }
+  uploadCoordinatorAssignments(file: File): Observable<AssignmentImportSummary> {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    return this.http.post<AssignmentImportSummary>('/api/production/coordinator-assignments/import-excel', form);
   }
   uploadAssignments(file: File): Observable<AssignmentImportSummary> {
     const form = new FormData();

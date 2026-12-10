@@ -1,0 +1,110 @@
+<section class="page box-coordination" aria-labelledby="box-coordination-title">
+  <header class="page-header">
+    <div class="page-title">
+      <h1 id="box-coordination-title">Asignación a coordinadores</h1>
+      <p class="page-sub">Asigna cajas completas a un coordinador de calidad. Cada coordinador solo ve y reparte las cajas que le asignas.</p>
+    </div>
+    <div class="page-actions">
+      <button type="button" class="btn btn-secondary" (click)="excelOpen.set(true)">Asignar desde Excel</button>
+      <button type="button" class="btn btn-ghost" [class.is-loading]="loading()" [disabled]="loading()" (click)="reloadAll()">Actualizar</button>
+    </div>
+  </header>
+
+  @if (boxes(); as list) {
+    <div class="summary-row" role="status" aria-live="polite">
+      <div class="summary-stat"><span>Cajas</span><strong class="num">{{ n(summary().total) }}</strong></div>
+      <div class="summary-stat summary-stat--success"><span>Con coordinador</span><strong class="num">{{ n(summary().assigned) }}</strong></div>
+      <div class="summary-stat" [class.summary-stat--danger]="summary().unassigned > 0"><span>Sin coordinador</span><strong class="num">{{ n(summary().unassigned) }}</strong></div>
+    </div>
+  }
+
+  <section class="card" aria-labelledby="coordination-filters-title">
+    <h2 id="coordination-filters-title" class="visually-hidden">Filtros</h2>
+    <form class="filters" (ngSubmit)="load()">
+      <div class="form-row"><label for="box-query">Caja PROC</label>
+        <input id="box-query" name="query" type="search" [(ngModel)]="query" maxlength="250" placeholder="Buscar caja"></div>
+      <div class="form-row"><label for="box-state">Estado</label>
+        <select id="box-state" name="state" [(ngModel)]="state" (ngModelChange)="load()">
+          <option value="all">Todas</option><option value="unassigned">Sin coordinador</option><option value="assigned">Con coordinador</option>
+        </select></div>
+      <div class="form-row"><label for="box-coordinator">Coordinador</label>
+        <select id="box-coordinator" name="coordinatorFilter" [(ngModel)]="coordinatorFilter" (ngModelChange)="load()">
+          <option value="">Todos</option>
+          @for (coordinator of coordinators(); track coordinator.userId) { <option [value]="coordinator.userId">{{ coordinator.username }}</option> }
+        </select></div>
+      <div class="form-row"><label for="box-leader">Líder (inventario)</label>
+        <select id="box-leader" name="leader" [(ngModel)]="leader" (ngModelChange)="load()">
+          <option value="">Todos</option>
+          @for (name of leaders(); track name) { <option [value]="name">{{ name }}</option> }
+        </select></div>
+      <div class="filter-actions">
+        <button type="submit" class="btn btn-primary btn-sm">Buscar</button>
+        <button type="button" class="btn btn-ghost btn-sm" (click)="clearFilters()">Limpiar</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="card" aria-labelledby="coordination-actions-title">
+    <header class="card-head">
+      <div><h2 id="coordination-actions-title">Asignar selección</h2>
+        <p class="card-sub">{{ n(selected().size) }} de {{ n(limit) }} cajas seleccionadas.</p></div>
+    </header>
+    <div class="assign-bar">
+      <div class="form-row"><label for="box-target">Coordinador</label>
+        <select id="box-target" name="target" [(ngModel)]="target" [disabled]="busy()">
+          <option value="">Selecciona un coordinador</option>
+          @for (coordinator of coordinators(); track coordinator.userId) { <option [value]="coordinator.userId">{{ coordinator.username }}</option> }
+        </select></div>
+      <button type="button" class="btn btn-primary" [class.is-loading]="busy()" [disabled]="!canAssign()" (click)="assign()">Asignar cajas</button>
+      <button type="button" class="btn btn-secondary" [disabled]="selected().size === 0 || busy()" (click)="unassign()">Quitar coordinador</button>
+    </div>
+    @if (coordinators().length === 0) {
+      <p class="callout">No hay coordinadores activos en esta empresa. Crea o activa un usuario con rol Coordinador de calidad.</p>
+    }
+    @if (outcomes().length) {
+      <ul class="inline-alert inline-alert--warning outcome-list" role="alert">
+        @for (item of outcomes(); track item.boxCode) { <li><code>{{ item.boxCode }}</code> · {{ statusText(item.status) }}</li> }
+      </ul>
+    }
+  </section>
+
+  <section class="card" aria-labelledby="coordination-table-title">
+    <h2 id="coordination-table-title" class="visually-hidden">Cajas</h2>
+    @if (error()) {
+      <p class="inline-alert inline-alert--danger" role="alert">{{ error() }}</p>
+    } @else if (loading() && !boxes()) {
+      <app-skeleton [rows]="6" [columns]="6" label="Cargando cajas…" />
+    } @else if (boxes()?.length) {
+      <div class="table-wrapper" role="region" aria-label="Cajas por coordinador" tabindex="0" [class.is-refreshing]="loading()">
+        <table class="data-table">
+          <thead><tr>
+            <th scope="col"><input type="checkbox" [checked]="allSelected()" (change)="toggleAll()" aria-label="Seleccionar todas las cajas"></th>
+            <th scope="col">Caja PROC</th><th scope="col" class="num">Expedientes</th><th scope="col">Líder</th>
+            <th scope="col">Coordinador</th><th scope="col" class="num">Con usuario de calidad</th><th scope="col">Asignada</th>
+          </tr></thead>
+          <tbody>
+            @for (box of boxes(); track box.boxCode) {
+              <tr [class.is-selected]="selected().has(box.boxCode)">
+                <td><input type="checkbox" [checked]="selected().has(box.boxCode)" (change)="toggle(box.boxCode)" [attr.aria-label]="'Seleccionar caja ' + box.boxCode"></td>
+                <td><strong>{{ box.boxCode }}</strong></td>
+                <td class="num">{{ n(box.recordCount) }}</td>
+                <td class="truncate" [attr.title]="box.leaders.join(', ')">{{ box.leaders.join(', ') || '—' }}</td>
+                <td>
+                  @if (box.mixedCoordinators) { <span class="badge" data-tone="warning">Varios coordinadores</span> }
+                  @else if (box.coordinatorUsername) { {{ box.coordinatorUsername }} }
+                  @else { <span class="muted">Sin coordinador</span> }
+                </td>
+                <td class="num">{{ n(box.qualityAssignedRecords) }} / {{ n(box.recordCount) }}</td>
+                <td class="nowrap">{{ box.coordinatorAssignedAt ? dt(box.coordinatorAssignedAt) : '—' }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      <app-empty-state title="No hay cajas con estos filtros" text="Prueba con otra búsqueda o limpia los filtros." />
+    }
+  </section>
+</section>
+
+<app-assignment-excel-dialog kind="coordinator" [open]="excelOpen()" (closed)="excelOpen.set(false)" (imported)="onExcelImported()" />

@@ -55,10 +55,6 @@
           <mat-option value="NOT_COMPLETED">Pendientes</mat-option>
         </mat-select></mat-form-field></div>
       @if (isCoordinator()) {
-        <div class="filter-field filter-select-field"><span>Líder</span><mat-form-field class="filter-select" appearance="outline" subscriptSizing="dynamic"><mat-select appSearchableSelect panelClass="dashboard-filter-panel" aria-label="Líder" name="leaderFilter" [(ngModel)]="leaderFilter" (ngModelChange)="load()">
-            <mat-option value="">Todos</mat-option>
-            @for (leader of leaderMappings(); track leader.leaderKey) { <mat-option [value]="leader.userId.toString()">{{ leader.leaderName }}</mat-option> }
-          </mat-select></mat-form-field></div>
         <div class="filter-field filter-select-field"><span>Responsable de Calidad</span><mat-form-field class="filter-select" appearance="outline" subscriptSizing="dynamic"><mat-select appSearchableSelect panelClass="dashboard-filter-panel" aria-label="Responsable de Calidad" name="assignedFilter" [(ngModel)]="assignedFilter" (ngModelChange)="load()">
             <mat-option value="">Todos</mat-option>
             @for (person of qualityPeople(); track person.id) { <mat-option [value]="person.id.toString()">{{ person.username }}</mat-option> }

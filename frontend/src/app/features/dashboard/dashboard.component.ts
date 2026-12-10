@@ -20,7 +20,7 @@ import { AssignmentExcelDialogComponent } from './assignment-excel-dialog.compon
 import { CoordinatorKpisComponent } from './coordinator-kpis.component';
 import { CoordinatorQueueFilters, CoordinatorQueuesComponent } from './coordinator-queues.component';
 import {
-  CoordinatorDashboardMetrics, LeaderMapping, Person, ProductionDashboardOverview, ProductionDashboardQuery,
+  CoordinatorDashboardMetrics, Person, ProductionDashboardOverview, ProductionDashboardQuery,
   ProductionFileMetadata, ProductionInventoryBoxPage, ProductionInventoryFilePage, QualityFileValidation, QualityRecordValidation,
 } from '../../core/models';
 
@@ -71,7 +71,6 @@ export class DashboardComponent implements OnInit {
   });
   readonly queueFilters = signal<CoordinatorQueueFilters>({});
   readonly queueRefresh = signal(0);
-  readonly leaderMappings = signal<LeaderMapping[]>([]);
   readonly filePage = signal<ProductionInventoryFilePage | null>(null);
   readonly fileDetail = signal<ProductionFileMetadata | null | undefined>(undefined);
   readonly fileValidation = signal<QualityRecordValidation | null>(null);
@@ -97,7 +96,6 @@ export class DashboardComponent implements OnInit {
   boxState = '';
   pageSize = 25;
   assignUserId = '';
-  leaderFilter = '';
   assignedFilter = '';
   metricsFrom = '';
   metricsTo = '';
@@ -109,8 +107,6 @@ export class DashboardComponent implements OnInit {
         error: () => this.toast.error('No fue posible consultar los usuarios de la empresa.'),
       });
     }
-    if (this.isCoordinator()) this.api.leaderMappings().pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({ next: mappings => this.leaderMappings.set(mappings), error: () => this.leaderMappings.set([]) });
     this.destroyRef.onDestroy(() => { this.cancelRequests(); this.metricsRequest?.unsubscribe(); });
     this.load();
   }
@@ -140,7 +136,6 @@ export class DashboardComponent implements OnInit {
       if (this.isCoordinator()) {
         this.queueFilters.set({
           query: query.query, from: this.metricsFrom || undefined, to: this.metricsTo || undefined,
-          leaderUserId: this.leaderFilter ? Number(this.leaderFilter) : undefined,
           assignedUserId: this.assignedFilter ? Number(this.assignedFilter) : undefined,
         });
       }
@@ -166,12 +161,11 @@ export class DashboardComponent implements OnInit {
     this.load();
   }
 
-  /** KPIs use the coordinator endpoint (leader, quality user and date filters); falls back to inventory totals. */
+  /** KPIs use the coordinator endpoint (quality user and date filters; the API scopes a coordinator to their own boxes); falls back to inventory totals. */
   private loadCoordinatorMetrics(): void {
     this.metricsRequest?.unsubscribe();
     this.metricsLoading.set(true);
     this.metricsRequest = this.api.coordinatorDashboard({
-      leaderUserId: this.leaderFilter ? Number(this.leaderFilter) : undefined,
       assignedUserId: this.assignedFilter ? Number(this.assignedFilter) : undefined,
       from: this.metricsFrom || undefined, to: this.metricsTo || undefined,
     }).pipe(catchError(() => of(null)), finalize(() => this.metricsLoading.set(false))).subscribe(metrics => {
@@ -181,13 +175,13 @@ export class DashboardComponent implements OnInit {
   }
 
   activeFilterCount(): number {
-    return [this.query, this.processingBox, this.loadStatus, this.leaderFilter, this.assignedFilter, this.metricsFrom, this.metricsTo]
+    return [this.query, this.processingBox, this.loadStatus, this.assignedFilter, this.metricsFrom, this.metricsTo]
       .filter(value => !!value?.trim()).length;
   }
 
   clearFilters(): void {
     this.query = this.processingBox = this.loadStatus = this.boxState = '';
-    this.leaderFilter = this.assignedFilter = this.metricsFrom = this.metricsTo = '';
+    this.assignedFilter = this.metricsFrom = this.metricsTo = '';
     this.load();
   }
 

@@ -466,3 +466,14 @@ export interface CoordinatorAnalystLoad {
   assignedPages?: number | null;
   processedPages?: number | null;
 }
+
+export interface CoordinatorOption { userId: number; username: string; }
+
+export interface CoordinatorBoxAssignment {
+  boxCode: string; recordCount: number; leaders: string[];
+  coordinatorUserId: number | null; coordinatorUsername: string | null; coordinatorAssignedAt: string | null;
+  qualityAssignedRecords: number; startedRecords: number; mixedCoordinators: boolean;
+}
+
+export interface BoxAssignmentOutcome { boxCode: string; status: 'assigned' | 'unchanged' | 'unavailable' | 'conflict'; }
+export interface BoxAssignmentBatchResult { results: BoxAssignmentOutcome[]; }
