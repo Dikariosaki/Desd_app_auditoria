@@ -82,13 +82,30 @@ public sealed class CoordinatorAndQualityTests
 
         Assert.Equal(new CoordinatorDashboardMetrics(TotalBoxes: 3, CompletedBoxes: 1, PendingBoxes: 2,
             TotalFiles: 3, ProcessedFiles: 2, PendingFiles: 1, ProcessedPages: 15, TotalPages: 22,
-            ExternallyCompletedFiles: 1, TotalRecords: 4, ProcessedRecords: 1, PendingRecords: 3,
-            ExternalProcessedPages: 10), metrics);
+            ExternallyCompletedFiles: 1, TotalRecords: 4, ProcessedRecords: 2, PendingRecords: 2,
+            ExternalProcessedPages: 15), metrics);
 
         var byAssignee = (await CreateService(db).GetCoordinatorDashboardAsync(null, QualityTwoId, null, null, Coordinator, default)).Value!;
         Assert.Equal((1, 0, 1, 0L, 7L), (byAssignee.TotalBoxes, byAssignee.CompletedBoxes, byAssignee.TotalFiles,
             byAssignee.ProcessedPages, byAssignee.TotalPages));
         Assert.Equal(403, (await CreateService(db).GetCoordinatorDashboardAsync(null, null, null, null, QualityOne, default)).StatusCode);
+    }
+
+    [Fact]
+    public void RecordsFinalizedInQualityCountAsProcessedEvenWithoutExternalEvidence()
+    {
+        KpiRecordRow[] records =
+        [
+            new("R1", "B1", 20, T0, T0, T0, 20),                      // Finalizada en Calidad, sin evidencia externa
+            new("R2", "B1", 20, T0, null, null, null, "COMPLETED"),   // cargada por la otra aplicación
+            new("R3", "B1", 20, T0, null, null, null)                 // pendiente
+        ];
+        RecordFileLink[] links = [new("R1", 1, 10), new("R2", 2, 5), new("R3", 3, 7)];
+
+        var metrics = ProductionKpis.BuildCoordinatorMetrics(records, links);
+
+        Assert.Equal((3, 2, 1, 15L, 22L), (metrics.TotalRecords, metrics.ProcessedRecords, metrics.PendingRecords,
+            metrics.ExternalProcessedPages, metrics.TotalPages));
     }
 
     [Fact]
