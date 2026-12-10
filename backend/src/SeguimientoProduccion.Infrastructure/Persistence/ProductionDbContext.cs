@@ -209,6 +209,9 @@ public sealed class ProductionDbContext(DbContextOptions<ProductionDbContext> op
             entity.Property(record => record.ImportedByUserId).HasColumnName("imported_by_user_id");
             entity.Property(record => record.ImportBatchId).HasColumnName("import_batch_id");
             entity.Property(record => record.AssignedAt).HasColumnName("assigned_at");
+            entity.Property(record => record.CoordinatorUserId).HasColumnName("coordinator_user_id");
+            entity.Property(record => record.CoordinatorAssignedAt).HasColumnName("coordinator_assigned_at");
+            entity.Property(record => record.CoordinatorAssignedByUserId).HasColumnName("coordinator_assigned_by_user_id");
             entity.Property(record => record.WorkStartedAt).HasColumnName("work_started_at");
             entity.Property(record => record.WorkOpenedAt).HasColumnName("work_opened_at");
             entity.Property(record => record.WorkOpenedByUserId).HasColumnName("work_opened_by_user_id");
