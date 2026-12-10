@@ -105,6 +105,11 @@ public sealed class ProductionController(ProductionService production) : ApiCont
         [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, CancellationToken cancellationToken) =>
         CoordinatorDashboard(leaderUserId, assignedUserId, from, to, cancellationToken);
 
+    [HttpGet("coordinator/analysts")]
+    public async Task<IActionResult> CoordinatorAnalysts([FromQuery] int? leaderUserId, [FromQuery] DateOnly? from,
+        [FromQuery] DateOnly? to, CancellationToken cancellationToken) =>
+        FromResult(await production.GetCoordinatorAnalystsAsync(leaderUserId, from, to, CurrentActor, cancellationToken));
+
     [HttpGet("coordinator/boxes")]
     public async Task<IActionResult> CoordinatorBoxes([FromQuery] string queue = "by-user",
         [FromQuery] int? assignedUserId = null, [FromQuery] string assignmentState = "all",

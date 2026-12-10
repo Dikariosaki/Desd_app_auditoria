@@ -15,6 +15,8 @@ public interface IProductionRepository
     Task<Empresa> CreateEmpresaAsync(Empresa empresa, CancellationToken cancellationToken);
     Task SaveEmpresaAsync(Empresa empresa, CancellationToken cancellationToken);
     Task<Empresa?> UpdateEmpresaAsync(int id, Empresa empresa, CancellationToken cancellationToken);
+    Task<Empresa?> FindEmpresaAsync(int id, CancellationToken cancellationToken);
+    Task<Empresa?> UpdateEmpresaMinDpiAsync(int id, int? minDpi, CancellationToken cancellationToken);
     Task<IReadOnlyList<AppUser>> GetUsersAsync(CancellationToken cancellationToken);
     Task<IReadOnlyList<AppUser>> GetUsersForEmpresaAsync(int empresaId, CancellationToken cancellationToken);
     Task<IReadOnlyList<ProjectUserRow>> GetProjectUsersAsync(CancellationToken cancellationToken);
@@ -64,6 +66,8 @@ public interface IProductionRepository
     Task<IReadOnlyList<QualityBoxSummary>> GetQualityBoxesAsync(int userId, string? query, string state,
         DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken);
     Task<CoordinatorDashboardMetrics> GetCoordinatorDashboardAsync(int? leaderUserId, int? assignedUserId,
+        DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken);
+    Task<IReadOnlyList<CoordinatorAnalystLoad>> GetCoordinatorAnalystsAsync(int? leaderUserId,
         DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken);
     Task<IReadOnlyList<CoordinatorBoxSummary>> GetCoordinatorBoxesAsync(IReadOnlyCollection<string>? leaderKeys,
         int? assignedUserId, string assignmentState, string? query, DateTimeOffset? fromUtc, DateTimeOffset? toUtc,

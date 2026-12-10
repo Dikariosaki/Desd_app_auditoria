@@ -178,7 +178,8 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
             box.ProcessingBox, box.FileCount, box.UnassignedFiles, box.PendingFiles, box.PendingPages,
             box.UnknownPageFiles, box.Completed)).ToArray(), page, pageSize, total, summary?.TotalFiles ?? 0,
             summary?.TotalUnassignedFiles ?? 0, summary?.TotalPendingFiles ?? 0, summary?.TotalPendingPages ?? 0,
-            summary?.TotalUnknownPageFiles ?? 0, summary?.ProcessedFiles ?? 0, summary?.CompletedBoxes ?? 0));
+            summary?.TotalUnknownPageFiles ?? 0, summary?.ProcessedFiles ?? 0, summary?.CompletedBoxes ?? 0,
+            summary?.TotalPages ?? 0, summary?.ProcessedPages ?? 0));
     }
 
     public async Task<ServiceResult<ProductionInventoryFilePage>> GetInventoryFilesAsync(
@@ -508,8 +509,8 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
         int? leaderUserId, int? assignedUserId, DateOnly? from, DateOnly? to, Actor actor,
         CancellationToken cancellationToken)
     {
-        if (!actor.IsQualityCoordinator)
-            return ServiceResult<CoordinatorDashboardMetrics>.Fail("Solo el coordinador de calidad puede consultar estos indicadores.", 403);
+        if (!actor.CanViewCoordinatorDashboard)
+            return ServiceResult<CoordinatorDashboardMetrics>.Fail("Solo un administrador con empresa activa o un coordinador de calidad puede consultar estos indicadores.", 403);
         if (from > to || to == DateOnly.MaxValue)
             return ServiceResult<CoordinatorDashboardMetrics>.Fail("El rango de fechas no es válido.", 400);
         foreach (var userId in new[] { leaderUserId, assignedUserId }.Where(id => id.HasValue).Select(id => id!.Value))
@@ -520,6 +521,21 @@ public sealed class ProductionService(IProductionRepository repository, TimeProv
         var (fromUtc, toUtc) = DateRange(from, to);
         return ServiceResult<CoordinatorDashboardMetrics>.Ok(await repository.GetCoordinatorDashboardAsync(
             leaderUserId, assignedUserId, fromUtc, toUtc, cancellationToken));
+    }
+
+    public async Task<ServiceResult<IReadOnlyList<CoordinatorAnalystLoad>>> GetCoordinatorAnalystsAsync(
+        int? leaderUserId, DateOnly? from, DateOnly? to, Actor actor, CancellationToken cancellationToken)
+    {
+        if (!actor.IsQualityCoordinator)
+            return ServiceResult<IReadOnlyList<CoordinatorAnalystLoad>>.Fail("Solo el coordinador de calidad puede consultar la carga por analista.", 403);
+        if (from > to || to == DateOnly.MaxValue)
+            return ServiceResult<IReadOnlyList<CoordinatorAnalystLoad>>.Fail("El rango de fechas no es válido.", 400);
+        if (leaderUserId is int leader
+            && await repository.GetEmpresaAccessAsync(leader, actor.EmpresaId, false, cancellationToken) is null)
+            return ServiceResult<IReadOnlyList<CoordinatorAnalystLoad>>.Fail("El usuario no pertenece a la empresa activa.", 400);
+        var (fromUtc, toUtc) = DateRange(from, to);
+        return ServiceResult<IReadOnlyList<CoordinatorAnalystLoad>>.Ok(
+            await repository.GetCoordinatorAnalystsAsync(leaderUserId, fromUtc, toUtc, cancellationToken));
     }
 
     public async Task<ServiceResult<IReadOnlyList<CoordinatorBoxSummary>>> GetCoordinatorBoxesAsync(

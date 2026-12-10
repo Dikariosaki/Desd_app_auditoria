@@ -56,3 +56,4 @@ public sealed record NoteResponse(long Id, string IdReference, string Kind, stri
 
 public sealed record RecordLookupResponse(bool Exists, ProductionRecordResponse? Record, IReadOnlyList<NoteResponse> Notes);
 public sealed record PersonResponse(int Id, string Username, string Role);
+public sealed record CompanySettingsRequest([Range(0, int.MaxValue, ErrorMessage = "El DPI mínimo debe ser mayor o igual a 0.")] int? MinDpi);

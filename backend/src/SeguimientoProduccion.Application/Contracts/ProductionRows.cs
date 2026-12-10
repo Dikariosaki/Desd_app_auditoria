@@ -46,10 +46,10 @@ public sealed record ProductionInventoryBox(string ProcessingBox, int FileCount,
 public sealed record ProductionInventoryBoxAggregate(string ProcessingBox, int FileCount, int UnassignedFiles,
     int PendingFiles, int PendingPages, int UnknownPageFiles, int TotalCount, int TotalFiles,
     int TotalUnassignedFiles, int TotalPendingFiles, int TotalPendingPages, int TotalUnknownPageFiles,
-    bool Completed, int ProcessedFiles, int CompletedBoxes);
+    long TotalPages, long ProcessedPages, bool Completed, int ProcessedFiles, int CompletedBoxes);
 public sealed record ProductionInventoryBoxPage(IReadOnlyList<ProductionInventoryBox> Items, int Page, int PageSize, int Total,
     int TotalFiles, int UnassignedFiles, int PendingFiles, int PendingPages, int UnknownPageFiles,
-    int ProcessedFiles = 0, int CompletedBoxes = 0);
+    int ProcessedFiles = 0, int CompletedBoxes = 0, long TotalPages = 0, long ProcessedPages = 0);
 public sealed record ProductionInventoryFile(string Id, string? FileName, int? TotalPages, string? AuditStatus,
     int? AssignedUserId, string Status, int? PendingPages, bool PendingReview, bool Processed = false);
 public sealed record ProductionInventoryFileQueryRow(string Id, string? FileName, int? TotalPages, string? AuditStatus,
@@ -126,11 +126,14 @@ public sealed record Actor(int UserId, string Role, bool IsAdmin, int EmpresaId 
 {
     public bool CanImportInventory => EmpresaId > 0 && IsSuperAdmin;
     public bool IsQualityCoordinator => EmpresaId > 0 && !IsSuperAdmin && HasCompanyWideAccess;
+    public bool CanViewCoordinatorDashboard => IsQualityCoordinator || CanImportInventory;
     public bool IsQualityUser => EmpresaId > 0 && !IsSuperAdmin && !IsAdministrator && !IsManager && Role == "user";
 
     public bool IsManager => Role.Equals("encargado", StringComparison.OrdinalIgnoreCase)
         || Role.Equals("manager", StringComparison.OrdinalIgnoreCase);
-    public bool IsAdministrator => IsAdmin || Role.Equals("admin", StringComparison.OrdinalIgnoreCase);
+    public bool IsAdministrator => IsAdmin || Role.Equals("admin", StringComparison.OrdinalIgnoreCase)
+        || Role.Equals("coordinador de calidad", StringComparison.OrdinalIgnoreCase)
+        || Role.Equals("coordinator", StringComparison.OrdinalIgnoreCase);
     public bool HasCompanyWideAccess => IsAdministrator && !IsManager;
 }
 
@@ -205,3 +208,18 @@ public sealed record InventoryExportRow(bool BoxCompleted, bool FileProcessed, s
 public sealed record UnlinkedAuditFile(int FileId, int ResultId, string FileName, string CollectionId,
     int Pages, DateTime CreatedAt, int TotalCount);
 public sealed record UnlinkedAuditFilePage(IReadOnlyList<UnlinkedAuditFile> Items, int Page, int PageSize, int Total);
+
+public sealed record CompanySettings(int? MinDpi);
+
+/// <summary>Link between a production record and an audit file (result_file), with its page count.</summary>
+public sealed record RecordFileLink(string RecordId, int FileId, long? Pages);
+
+/// <summary>Production record slice used to compute coordinator/analyst KPIs.</summary>
+public sealed record KpiRecordRow(string RecordId, string BoxCode, int? AssignedUserId, DateTimeOffset? AssignedAt,
+    DateTimeOffset? WorkStartedAt, DateTimeOffset? WorkCompletedAt, int? WorkCompletedByUserId,
+    string? ExternalStatus = null);
+
+/// <summary>Load and progress of one quality analyst (assignee) for the coordinator.</summary>
+public sealed record CoordinatorAnalystLoad(int UserId, string Username, int AssignedBoxes, int CompletedBoxes,
+    int InProgressBoxes, int PendingBoxes, int AssignedRecords, int CompletedRecords, int Files,
+    int ProcessedFiles, long TotalPages, long ProcessedPages);
