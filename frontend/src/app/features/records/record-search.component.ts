@@ -75,7 +75,7 @@ export class RecordSearchComponent implements OnInit {
       to: this.to || undefined, page, pageSize: 100,
       assignmentState: this.assignmentState, reviewState: this.reviewState }).subscribe({
       next: result => this.boxFiles.update(files => ({ ...files, [key]: result })),
-      error: error => this.error.set(this.errorText(error, 'No fue posible cargar los archivos de la caja.')),
+      error: error => this.error.set(this.errorText(error, 'No fue posible cargar los expedientes de la caja.')),
     });
   }
 
@@ -85,7 +85,7 @@ export class RecordSearchComponent implements OnInit {
     if (this.filePages()[id]) return;
     this.api.productionInventoryPages(id, this.reviewState === 'pending').subscribe({
       next: result => this.filePages.update(pages => ({ ...pages, [id]: result })),
-      error: error => this.error.set(this.errorText(error, 'No fue posible cargar las páginas del archivo.')),
+      error: error => this.error.set(this.errorText(error, 'No fue posible cargar las páginas del expediente.')),
     });
   }
 

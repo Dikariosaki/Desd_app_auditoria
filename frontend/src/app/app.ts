@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, ElementRef, ViewChild, effect, inject, signal } from '@angular/core';
+import { Component, ElementRef, computed, ViewChild, effect, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
@@ -25,6 +25,12 @@ export class App {
   readonly isQualityCoordinator = this.auth.isQualityCoordinator;
   readonly isQualityUser = this.auth.isQualityUser;
   readonly canImport = this.auth.canImport;
+  /** Role of the signed-in account, explicit so nobody has to infer it from the menu. */
+  readonly role = computed<{ key: string; label: string; hint: string }>(() => {
+    if (this.isSuperAdmin()) return { key: 'admin', label: 'Administrador', hint: 'Gestiona productos, usuarios y asigna cajas a coordinadores.' };
+    if (this.isQualityCoordinator() || this.isAdmin()) return { key: 'coordinator', label: 'Coordinador de calidad', hint: 'Reparte a usuarios de calidad las cajas que le asignó el administrador.' };
+    return { key: 'quality', label: 'Usuario de calidad', hint: 'Procesa las cajas que le asignó su coordinador.' };
+  });
   readonly sidebarCollapsed = signal(false);
   readonly mobileNavigationOpen = signal(false);
   private readonly navigated = this.router.events.pipe(filter(event => event instanceof NavigationEnd));

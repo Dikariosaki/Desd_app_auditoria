@@ -51,7 +51,7 @@
               <span class="box-row-code code">{{ box.boxCode }}</span>
               <div class="box-row-tags">
                 <span class="chip num">{{ n(box.recordCount) }} {{ box.recordCount === 1 ? 'anexo' : 'anexos' }}</span>
-                <span class="chip num">{{ n(box.fileCount) }} {{ box.fileCount === 1 ? 'archivo' : 'archivos' }} / {{ n(box.totalPages) }} págs</span>
+                <span class="chip num">{{ n(box.fileCount) }} {{ box.fileCount === 1 ? 'expediente' : 'expedientes' }} / {{ n(box.totalPages) }} págs</span>
               </div>
             </div>
             <div class="box-row-meta">
@@ -60,8 +60,8 @@
             </div>
             <div class="box-row-status">
               <app-status-badge [kind]="box.state" />
-              @if (box.hasInvalidFormat) { <app-status-badge kind="tiff" hint="Hay archivos TIFF u otro formato no PDF: bloquean iniciar y finalizar." /> }
-              @if (pendingDpi(box)) { <app-status-badge kind="low-dpi" [label]="'DPI bajo · ' + pendingDpi(box)" hint="Archivos por debajo del DPI mínimo sin excepción aprobada." /> }
+              @if (box.hasInvalidFormat) { <app-status-badge kind="tiff" hint="Hay expedientes TIFF u otro formato no PDF: bloquean iniciar y finalizar." /> }
+              @if (pendingDpi(box)) { <app-status-badge kind="low-dpi" [label]="'DPI bajo · ' + pendingDpi(box)" hint="Expedientes por debajo del DPI mínimo sin excepción aprobada." /> }
               @if (box.approvedDpiOverridesCount) { <app-status-badge kind="dpi-approved" [label]="'DPI aprobado · ' + box.approvedDpiOverridesCount" /> }
             </div>
             <span class="box-row-open" aria-hidden="true">↗</span>

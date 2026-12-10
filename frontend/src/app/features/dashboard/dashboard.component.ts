@@ -104,7 +104,7 @@ export class DashboardComponent implements OnInit {
     if (this.canManageFiles()) {
       this.api.visiblePeople().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
         next: people => this.people.set(people),
-        error: () => this.toast.error('No fue posible consultar los usuarios de la empresa.'),
+        error: () => this.toast.error('No fue posible consultar los usuarios del producto.'),
       });
     }
     this.destroyRef.onDestroy(() => { this.cancelRequests(); this.metricsRequest?.unsubscribe(); });
@@ -275,7 +275,7 @@ export class DashboardComponent implements OnInit {
     if (!this.isCoordinator() || !recordId || !file.hasApprovedDpiOverride || this.dpiOverrideBusy()) return;
     const accepted = await this.toast.confirm({
       title: 'Revocar excepción de DPI',
-      message: `El archivo ${file.fileName} volverá a bloquear el cierre de la caja mientras esté por debajo del mínimo.`,
+      message: `El expediente ${file.fileName} volverá a bloquear el cierre de la caja mientras esté por debajo del mínimo.`,
       confirmLabel: 'Revocar excepción', tone: 'danger',
     });
     if (!accepted) return;
@@ -294,13 +294,13 @@ export class DashboardComponent implements OnInit {
 
   metadataFields(file: ProductionFileMetadata): [string, string | number | null][] {
     return [
-      ['ID de archivo', file.id], ['ID de resultado', file.resultId], ['ID de tarea', file.taskId],
+      ['ID de expediente', file.id], ['ID de resultado', file.resultId], ['ID de tarea', file.taskId],
       ['Nombre', file.fileName], ['Ruta', file.filePath], ['Origen', file.source],
       ['Páginas', file.pages], ['Tamaño (bytes)', file.sizeBytes === null ? null : this.formatNumber(file.sizeBytes)],
       ['Fecha de creación', file.createdAt ? this.formatDateTime(file.createdAt) : null], ['Formato', file.fileFormat],
       ['DPI horizontal', file.dpiX], ['DPI vertical', file.dpiY],
       ['OCR', file.hasOcr === null ? null : file.hasOcr ? 'Sí' : 'No'],
-      ['Compresión', file.compression], ['ID de empresa', file.empresaId],
+      ['Compresión', file.compression], ['ID de producto', file.empresaId],
     ];
   }
 

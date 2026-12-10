@@ -1,7 +1,7 @@
 <section class="assignment-page" aria-labelledby="assignment-title">
   <header class="heading">
     <div><p class="eyebrow">Administración</p><h2 id="assignment-title">Asignaciones de producción</h2>
-      <p>Asigna registros pendientes a usuarios activos de esta empresa.</p></div>
+      <p>Asigna registros pendientes a usuarios activos de este producto.</p></div>
   </header>
   <p *ngIf="error()" class="notice error" role="alert">{{ error() }}</p>
   <p *ngIf="message()" class="notice success" role="status" aria-live="polite">{{ message() }}</p>
@@ -81,13 +81,13 @@
     </table>
   </div>
   <section *ngIf="resultId() as id" aria-live="polite">
-    <h3>Archivos del resultado #{{ id }}</h3>
+    <h3>Expedientes del resultado #{{ id }}</h3>
     <button type="button" class="secondary" (click)="resultId.set(null)">Cerrar detalle</button>
     <ng-container *ngIf="files() as list; else loadingFiles">
       <ul><li *ngFor="let file of list">{{ file.fileName }} · {{ file.pages }} páginas</li></ul>
-      <p *ngIf="!list.length">Sin archivos registrados.</p>
+      <p *ngIf="!list.length">Sin expedientes registrados.</p>
     </ng-container>
-    <ng-template #loadingFiles><p>Cargando archivos…</p></ng-template>
+    <ng-template #loadingFiles><p>Cargando expedientes…</p></ng-template>
   </section>
   <footer class="pagination" *ngIf="total() > 0"><span>Mostrando {{ (page - 1) * pageSize + 1 }}–{{ rangeEnd() }} de {{ total() }}</span>
     <div><button class="secondary" type="button" (click)="changePage(page - 1)" [disabled]="page <= 1 || controlsDisabled()">Anterior</button><span>Página {{ page }} de {{ pageCount() }}</span><button class="secondary" type="button" (click)="changePage(page + 1)" [disabled]="page * pageSize >= total() || controlsDisabled()">Siguiente</button></div>

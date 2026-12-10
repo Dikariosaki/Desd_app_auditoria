@@ -27,20 +27,20 @@ import { SkeletonComponent } from '../../shared/skeleton.component';
         </section>
         <section class="kpi-block" aria-labelledby="kpi-files-title">
           <header class="kpi-block-head">
-            <h2 id="kpi-files-title">Archivos y páginas</h2>
+            <h2 id="kpi-files-title">Expedientes y páginas</h2>
             <span class="kpi-percent num">{{ filesPercent() }} %</span>
           </header>
-          <div class="progress-bar" role="progressbar" aria-label="Avance de archivos" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="filesPercent()">
+          <div class="progress-bar" role="progressbar" aria-label="Avance de expedientes" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="filesPercent()">
             <span [style.width.%]="filesPercent()"></span>
           </div>
           <dl class="kpi-row">
-            <div><dt>Archivos</dt><dd class="num">{{ n(m.totalFiles) }}</dd></div>
+            <div><dt>Expedientes</dt><dd class="num">{{ n(m.totalFiles) }}</dd></div>
             <div class="kpi--success"><dt>Procesados</dt><dd class="num">{{ n(m.processedFiles) }}</dd></div>
             <div class="kpi--warning"><dt>Pendientes</dt><dd class="num">{{ n(m.pendingFiles) }}</dd></div>
             <div><dt>Páginas proc. / total</dt><dd class="num">{{ n(m.processedPages) }}<small> / {{ n(m.totalPages) }}</small></dd></div>
           </dl>
           @if (m.externallyCompletedFiles) {
-            <p class="kpi-note">{{ n(m.externallyCompletedFiles) }} archivos se completaron fuera del flujo de calidad.</p>
+            <p class="kpi-note">{{ n(m.externallyCompletedFiles) }} expedientes se completaron fuera del flujo de calidad.</p>
           }
         </section>
       </div>

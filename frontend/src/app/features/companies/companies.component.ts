@@ -92,7 +92,7 @@ export class CompaniesComponent {
         this.companies.update(rows => [...rows.filter(row => row.id !== company.id), company]
           .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')));
         this.reset();
-        this.toast.success(editing ? `Cambios guardados para ${company.nombre}.` : `Empresa ${company.nombre} creada.`);
+        this.toast.success(editing ? `Cambios guardados para ${company.nombre}.` : `Producto ${company.nombre} creado.`);
         this.saving.set(false);
       },
       error: error => { this.saving.set(false); this.fail(error); },
@@ -105,7 +105,7 @@ export class CompaniesComponent {
     this.api.updateCompany(company.id, { ...company, isActive: !company.isActive }).subscribe({
       next: saved => {
         this.companies.update(rows => rows.map(row => row.id === saved.id ? saved : row));
-        this.toast.success(`Empresa ${saved.isActive ? 'activada' : 'desactivada'}.`);
+        this.toast.success(`Producto ${saved.isActive ? 'activado' : 'desactivado'}.`);
         this.busyCompanyId.set(null);
       },
       error: error => { this.busyCompanyId.set(null); this.fail(error); },

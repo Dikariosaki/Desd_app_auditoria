@@ -34,9 +34,9 @@
   @if (metrics(); as data) {
     <dl class="kpi-cards" aria-label="Indicadores del periodo" [class.is-refreshing]="metricsLoading()">
       <div class="kpi-card kpi-card--primary"><dt>Cajas asignadas</dt><dd class="num">{{ n(data.assignedBoxes) }}</dd></div>
-      <div class="kpi-card kpi-card--primary"><dt>Archivos asignados</dt><dd class="num">{{ n(data.assignedFiles) }}</dd></div>
+      <div class="kpi-card kpi-card--primary"><dt>Expedientes asignados</dt><dd class="num">{{ n(data.assignedFiles) }}</dd></div>
       <div class="kpi-card kpi-card--success"><dt>Cajas procesadas</dt><dd class="num">{{ n(data.processedBoxes) }}</dd></div>
-      <div class="kpi-card kpi-card--success"><dt>Archivos procesados</dt><dd class="num">{{ n(data.processedFiles) }}</dd></div>
+      <div class="kpi-card kpi-card--success"><dt>Expedientes procesados</dt><dd class="num">{{ n(data.processedFiles) }}</dd></div>
       <div class="kpi-card kpi-card--success"><dt>Imágenes procesadas</dt><dd class="num">{{ n(data.processedImages) }}</dd></div>
     </dl>
   } @else if (metricsLoading()) {

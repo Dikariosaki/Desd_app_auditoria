@@ -14,7 +14,7 @@
 
     <section class="login-card" aria-labelledby="login-form-title">
       <div class="login-card-heading">
-        <h2 id="login-form-title">{{ tenantSelection() ? 'Elige un proyecto' : 'Inicia sesión' }}</h2>
+        <h2 id="login-form-title">{{ tenantSelection() ? 'Elige un producto' : 'Inicia sesión' }}</h2>
         <p class="muted" *ngIf="!tenantSelection()">Ingresa con tu cuenta del sistema.</p>
       </div>
       <p *ngIf="expired()" class="hint" role="status">Tu sesión venció. Ingresa de nuevo para continuar.</p>
@@ -31,9 +31,9 @@
         </ng-container>
 
         <ng-template #empresaPicker>
-          <label for="login-empresa">Proyecto</label>
+          <label for="login-empresa">Producto</label>
           <select id="login-empresa" name="empresaId" [(ngModel)]="selectedEmpresaId" required>
-            <option value="" disabled>Selecciona un proyecto</option>
+            <option value="" disabled>Selecciona un producto</option>
             <option *ngFor="let empresa of tenantSelection()?.empresas" [value]="empresa.id">
               {{ empresa.nombreProducto ? empresa.nombreProducto + ' · ' + empresa.nombre : empresa.nombre }}
             </option>

@@ -36,7 +36,7 @@
       <div class="box-summary">
         <dl class="box-facts">
           <div><dt>Expedientes</dt><dd class="num">{{ n(rows().length || box.recordCount) }}</dd></div>
-          <div><dt>Archivos</dt><dd class="num">{{ n(totals().files) }}</dd></div>
+          <div><dt>Expedientes</dt><dd class="num">{{ n(totals().files) }}</dd></div>
           <div><dt>Páginas</dt><dd class="num">{{ n(totals().pages) }}</dd></div>
           <div><dt>Responsable</dt><dd>{{ assignees() || 'Sin asignar' }}</dd></div>
         </dl>
@@ -46,8 +46,8 @@
 
     @if (blockingFiles().length) {
       <section class="banner banner--danger" role="alert" aria-labelledby="blocking-title">
-        <h2 id="blocking-title">{{ blockingFiles().length }} {{ blockingFiles().length === 1 ? 'archivo bloquea' : 'archivos bloquean' }} la caja</h2>
-        <p>Solo se aceptan archivos PDF. Mientras existan estos archivos no se puede iniciar ni finalizar el procesamiento; pide que se reemplacen por PDF.</p>
+        <h2 id="blocking-title">{{ blockingFiles().length }} {{ blockingFiles().length === 1 ? 'expediente bloquea' : 'expedientes bloquean' }} la caja</h2>
+        <p>Solo se aceptan expedientes PDF. Mientras existan estos expedientes no se puede iniciar ni finalizar el procesamiento; pide que se reemplacen por PDF.</p>
         <ul>
           @for (alert of blockingFiles(); track alert.file.fileId) {
             <li><app-status-badge [kind]="isTiff(alert.file.normalizedFormat) ? 'tiff' : 'blocked'" [label]="blockedLabel(alert.file.normalizedFormat)" />
@@ -59,9 +59,9 @@
 
     @if (lowDpiFiles().length) {
       <section class="banner banner--warning" role="status" aria-labelledby="dpi-title">
-        <h2 id="dpi-title">{{ lowDpiFiles().length }} {{ lowDpiFiles().length === 1 ? 'archivo' : 'archivos' }} por debajo del DPI mínimo
+        <h2 id="dpi-title">{{ lowDpiFiles().length }} {{ lowDpiFiles().length === 1 ? 'expediente' : 'expedientes' }} por debajo del DPI mínimo
           @if (pendingDpi()) { <span class="small">· {{ pendingDpi() }} sin excepción</span> }</h2>
-        <p>{{ pendingDpi() ? 'Los archivos sin excepción aprobada por el coordinador bloquean la finalización de la caja.' : 'Todos tienen excepción aprobada; no bloquean el cierre.' }}</p>
+        <p>{{ pendingDpi() ? 'Los expedientes sin excepción aprobada por el coordinador bloquean la finalización de la caja.' : 'Todos tienen excepción aprobada; no bloquean el cierre.' }}</p>
         <ul>
           @for (alert of lowDpiFiles(); track alert.file.fileId) {
             <li>

@@ -70,7 +70,7 @@ export class TenantUsersComponent {
   constructor() {
     if (this.empresaId !== null && (!Number.isInteger(this.empresaId) || this.empresaId <= 0)) {
       this.loading.set(false);
-      this.error.set('La empresa seleccionada no es válida.');
+      this.error.set('El producto seleccionado no es válido.');
       return;
     }
     this.load();
@@ -97,7 +97,7 @@ export class TenantUsersComponent {
           this.usersLoaded.set(true);
         }
         this.loading.set(false);
-        if (empresaId !== null && !this.company()) this.error.set('No se encontró la empresa.');
+        if (empresaId !== null && !this.company()) this.error.set('No se encontró el producto.');
       },
       error: error => { this.loading.set(false); this.fail(error); },
     });
@@ -117,7 +117,7 @@ export class TenantUsersComponent {
         this.username = '';
         this.password = '';
         this.role = 'user';
-        this.toast.success('Usuario creado y vinculado a la empresa.');
+        this.toast.success('Usuario creado y vinculado al producto.');
         this.saving.set(false);
       },
       error: error => { this.saving.set(false); this.fail(error); },

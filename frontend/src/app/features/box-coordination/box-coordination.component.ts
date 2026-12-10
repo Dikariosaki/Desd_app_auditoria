@@ -140,6 +140,6 @@ export class BoxCoordinationComponent {
   }
 
   statusText(status: BoxAssignmentOutcome['status']): string {
-    return status === 'unavailable' ? 'La caja no existe en esta empresa.' : 'La caja cambió mientras se guardaba; vuelve a intentarlo.';
+    return status === 'unavailable' ? 'La caja no existe en este producto.' : 'La caja cambió mientras se guardaba; vuelve a intentarlo.';
   }
 }

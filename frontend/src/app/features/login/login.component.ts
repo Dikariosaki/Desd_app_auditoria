@@ -58,7 +58,7 @@ export class LoginComponent {
           return;
         }
         if (result.empresas.length === 0) {
-          this.error.set('Tu cuenta no tiene empresas activas asignadas. Contacta al administrador.');
+          this.error.set('Tu cuenta no tiene productos activos asignados. Contacta al administrador.');
           return;
         }
         this.tenantSelection.set(result);

@@ -24,7 +24,7 @@ import { ToastService } from '../../shared/toast.service';
       <header class="card-head">
         <div>
           <h3 id="company-settings-title">Configuración de calidad</h3>
-          <p class="card-sub">Aplica a todas las cajas de {{ companyName() || 'la empresa activa' }}.</p>
+          <p class="card-sub">Aplica a todas las cajas de {{ companyName() || 'el producto activo' }}.</p>
         </div>
       </header>
       @if (loading()) {
@@ -44,7 +44,7 @@ import { ToastService } from '../../shared/toast.service';
             </div>
             <p id="settings-min-dpi-help" class="field-help" [class.field-help--error]="invalid()">
               @if (invalid()) { Escribe un número entero entre 0 y 2400. }
-              @else { En Calidad, una caja no se puede finalizar si alguno de sus archivos tiene una resolución menor a este valor, salvo que el coordinador apruebe una excepción. Vacío o 0 desactiva la validación. }
+              @else { En Calidad, una caja no se puede finalizar si alguno de sus expedientes tiene una resolución menor a este valor, salvo que el coordinador apruebe una excepción. Vacío o 0 desactiva la validación. }
             </p>
           </div>
         </form>
@@ -71,7 +71,7 @@ export class CompanySettingsComponent implements OnInit {
     this.loadError.set('');
     this.api.companyQualitySettings().pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.loading.set(false))).subscribe({
       next: settings => { this.saved = settings?.minDpi ?? null; this.minDpi = this.saved; },
-      error: error => this.loadError.set(errorText(error, 'No fue posible consultar la configuración de la empresa.')),
+      error: error => this.loadError.set(errorText(error, 'No fue posible consultar la configuración del producto.')),
     });
   }
 

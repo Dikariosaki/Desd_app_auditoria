@@ -30,7 +30,7 @@
                   @if (file.hasInvalidFormat) {
                     <app-status-badge [kind]="isTiff(file.normalizedFormat) ? 'tiff' : 'blocked'" [label]="blockedLabel(file.normalizedFormat)" [hint]="file.fileName" />
                   } @else { <span [attr.title]="file.fileName">{{ format(file) }}</span> }
-                } @empty { <span class="muted">Sin archivo</span> }
+                } @empty { <span class="muted">Sin expediente</span> }
               </div>
             </td>
             <td>
@@ -61,7 +61,7 @@
             <td colspan="16">
               <div class="row-detail-grid">
                 <div>
-                  <h4>Archivos</h4>
+                  <h4>Expedientes</h4>
                   @for (file of files(row); track file.fileId) {
                     <dl class="file-facts">
                       <div><dt>Nombre</dt><dd class="code">{{ file.fileName }}</dd></div>
@@ -70,7 +70,7 @@
                       <div><dt>Tamaño</dt><dd class="num">{{ file.sizeBytes === null ? '—' : n(file.sizeBytes) + ' bytes' }}</dd></div>
                       <div><dt>Compresión</dt><dd>{{ file.compression || '—' }}</dd></div>
                     </dl>
-                  } @empty { <p class="muted small">Sin archivos vinculados.</p> }
+                  } @empty { <p class="muted small">Sin expedientes vinculados.</p> }
                 </div>
                 <div>
                   <h4>Páginas y hallazgos <span class="muted small">{{ coverage(row) }}</span></h4>

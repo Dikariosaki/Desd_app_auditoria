@@ -89,7 +89,7 @@ export class QualityBoxDetailComponent implements OnInit {
     if (header.state === 'completed') return 'La caja ya está finalizada.';
     if (header.state === 'in-progress') return 'El procesamiento ya está iniciado.';
     if (!this.recordsLoaded()) return 'Espera a que terminen de cargar las validaciones.';
-    if (this.blockingFiles().length) return `Hay ${this.blockingFiles().length} archivo(s) TIFF o no PDF que bloquean la caja.`;
+    if (this.blockingFiles().length) return `Hay ${this.blockingFiles().length} expediente(s) TIFF o no PDF que bloquean la caja.`;
     return '';
   });
 
@@ -100,8 +100,8 @@ export class QualityBoxDetailComponent implements OnInit {
     if (header.state === 'completed') return 'La caja ya está finalizada.';
     if (header.state !== 'in-progress') return 'Primero inicia el procesamiento.';
     if (!this.recordsLoaded()) return 'Espera a que terminen de cargar las validaciones.';
-    if (this.blockingFiles().length) return `Hay ${this.blockingFiles().length} archivo(s) TIFF o no PDF que bloquean el cierre.`;
-    if (this.pendingDpi()) return `${this.pendingDpi()} archivo(s) con DPI bajo necesitan una excepción del coordinador.`;
+    if (this.blockingFiles().length) return `Hay ${this.blockingFiles().length} expediente(s) TIFF o no PDF que bloquean el cierre.`;
+    if (this.pendingDpi()) return `${this.pendingDpi()} expediente(s) con DPI bajo necesitan una excepción del coordinador.`;
     if (header.canClose === false) return 'La caja no cumple las validaciones para finalizar.';
     return '';
   });
@@ -187,7 +187,7 @@ export class QualityBoxDetailComponent implements OnInit {
       catchError(() => of(null)),
     );
     return forkJoin({ ids: ids$, summary: summary$ }).pipe(map(({ ids, summary }) => {
-      if (!ids.length && !summary) throw { error: { error: 'La caja no existe o no está disponible en la empresa activa.' } };
+      if (!ids.length && !summary) throw { error: { error: 'La caja no existe o no está disponible en el producto activo.' } };
       const state: BoxState = summary ? (summary.state === 'pending' && summary.firstOpenedAt ? 'open' : summary.state) : 'pending';
       return {
         ids,

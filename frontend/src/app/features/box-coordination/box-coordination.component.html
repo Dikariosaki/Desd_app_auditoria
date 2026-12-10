@@ -19,9 +19,8 @@
     </div>
   }
 
-  <section class="card" aria-labelledby="coordination-filters-title">
-    <h2 id="coordination-filters-title" class="visually-hidden">Filtros</h2>
-    <form class="filters" (ngSubmit)="load()">
+  <div class="toolbar">
+    <form class="filters" (ngSubmit)="load()" aria-label="Filtros de cajas">
       <div class="form-row"><label for="box-query">Caja PROC</label>
         <input id="box-query" name="query" type="search" [(ngModel)]="query" maxlength="250" placeholder="Buscar caja"></div>
       <div class="form-row"><label for="box-state">Estado</label>
@@ -43,33 +42,28 @@
         <button type="button" class="btn btn-ghost btn-sm" (click)="clearFilters()">Limpiar</button>
       </div>
     </form>
-  </section>
-
-  <section class="card" aria-labelledby="coordination-actions-title">
-    <header class="card-head">
-      <div><h2 id="coordination-actions-title">Asignar selección</h2>
-        <p class="card-sub">{{ n(selected().size) }} de {{ n(limit) }} cajas seleccionadas.</p></div>
-    </header>
-    <div class="assign-bar">
-      <div class="form-row"><label for="box-target">Coordinador</label>
+    <div class="assign-bar" role="group" aria-label="Asignar selección">
+      <div class="form-row"><label for="box-target">Asignar {{ n(selected().size) }} seleccionadas a</label>
         <select id="box-target" name="target" [(ngModel)]="target" [disabled]="busy()">
           <option value="">Selecciona un coordinador</option>
           @for (coordinator of coordinators(); track coordinator.userId) { <option [value]="coordinator.userId">{{ coordinator.username }}</option> }
         </select></div>
-      <button type="button" class="btn btn-primary" [class.is-loading]="busy()" [disabled]="!canAssign()" (click)="assign()">Asignar cajas</button>
+      <button type="button" class="btn btn-primary" [class.is-loading]="busy()" [disabled]="!canAssign()" (click)="assign()">Asignar</button>
       <button type="button" class="btn btn-secondary" [disabled]="selected().size === 0 || busy()" (click)="unassign()">Quitar coordinador</button>
     </div>
     @if (coordinators().length === 0) {
-      <p class="callout">No hay coordinadores activos en esta empresa. Crea o activa un usuario con rol Coordinador de calidad.</p>
+      <p class="callout selection-note">No hay coordinadores activos en este producto. Crea o activa un usuario con rol Coordinador de calidad.</p>
+    } @else {
+      <p class="selection-note">Máximo {{ n(limit) }} cajas por operación.</p>
     }
     @if (outcomes().length) {
-      <ul class="inline-alert inline-alert--warning outcome-list" role="alert">
+      <ul class="inline-alert inline-alert--warning outcome-list selection-note" role="alert">
         @for (item of outcomes(); track item.boxCode) { <li><code>{{ item.boxCode }}</code> · {{ statusText(item.status) }}</li> }
       </ul>
     }
-  </section>
+  </div>
 
-  <section class="card" aria-labelledby="coordination-table-title">
+  <section aria-labelledby="coordination-table-title">
     <h2 id="coordination-table-title" class="visually-hidden">Cajas</h2>
     @if (error()) {
       <p class="inline-alert inline-alert--danger" role="alert">{{ error() }}</p>

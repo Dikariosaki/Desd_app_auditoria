@@ -5,7 +5,7 @@
       <h2 id="tenant-users-title">{{ company()?.nombre ?? 'Directorio de usuarios' }}</h2>
     </div>
     <span *ngIf="company() as selectedCompany" class="status-chip" [class.inactive]="!selectedCompany.isActive">
-      {{ selectedCompany.isActive ? 'Empresa activa' : 'Empresa inactiva' }}
+      {{ selectedCompany.isActive ? 'Producto activo' : 'Producto inactivo' }}
     </span>
   </header>
 
@@ -32,7 +32,7 @@
           required minlength="12" autocomplete="new-password" aria-describedby="new-password-length"
           [attr.aria-invalid]="password.length > 0 && password.length < 12 ? 'true' : null">
       </div>
-      <div class="field"><label for="new-tenant-role">Rol en la empresa</label><select id="new-tenant-role" name="role" [(ngModel)]="role"><option value="admin">Coordinador de calidad</option><option value="user">Usuario de calidad</option></select></div>
+      <div class="field"><label for="new-tenant-role">Rol en el producto</label><select id="new-tenant-role" name="role" [(ngModel)]="role"><option value="admin">Coordinador de calidad</option><option value="user">Usuario de calidad</option></select></div>
       <button class="primary" type="submit" [disabled]="saving() || loading() || createForm.invalid || !username.trim() || (empresaId !== null && !company()?.isActive)">
         {{ saving() ? 'Creando…' : 'Crear usuario' }}
       </button>
@@ -87,7 +87,7 @@
                   <h4>Editar {{ user.username }}</h4>
                   <div class="field"><label for="edit-username">Usuario</label><input id="edit-username" name="editUsername" [(ngModel)]="editUsername" required maxlength="250" autocomplete="username"></div>
                   <div class="field"><label for="edit-password">Nueva contraseña</label><input id="edit-password" name="editPassword" type="password" [(ngModel)]="editPassword" minlength="12" autocomplete="new-password" aria-describedby="edit-password-hint"><span id="edit-password-hint" class="hint">Mín. 12 caracteres. Déjala vacía para conservar la actual.</span></div>
-                  <div class="field"><label for="edit-role">Rol en la empresa</label><select id="edit-role" name="editRole" [(ngModel)]="editRole"><option value="admin">Coordinador de calidad</option><option value="user">Usuario de calidad</option></select></div>
+                  <div class="field"><label for="edit-role">Rol en el producto</label><select id="edit-role" name="editRole" [(ngModel)]="editRole"><option value="admin">Coordinador de calidad</option><option value="user">Usuario de calidad</option></select></div>
                   <label class="active-toggle"><input type="checkbox" name="editActive" [(ngModel)]="editIsActive"> Cuenta activa</label>
                   <div class="user-actions">
                     <button class="primary" type="submit" [disabled]="updating() || editForm.invalid || !editUsername.trim()">Guardar</button>

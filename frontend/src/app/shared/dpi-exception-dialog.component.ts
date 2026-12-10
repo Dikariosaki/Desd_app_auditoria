@@ -15,12 +15,12 @@ import { ToastService } from './toast.service';
   imports: [FormsModule, ModalComponent],
   template: `
     <app-modal [open]="!!file()" title="Aprobar excepción de DPI" [busy]="busy()" (closed)="close()"
-      subtitle="La excepción permite finalizar la caja aunque el archivo esté por debajo del mínimo.">
+      subtitle="La excepción permite finalizar la caja aunque el expediente esté por debajo del mínimo.">
       @if (file(); as current) {
-        <p class="modal-file"><span class="muted">Archivo</span><strong>{{ current.fileName }}</strong><span class="muted">Expediente {{ recordId() }}</span></p>
+        <p class="modal-file"><span class="muted">Expediente</span><strong>{{ current.fileName }}</strong><span class="muted">ID {{ recordId() }}</span></p>
         <div class="dpi-compare">
           <div class="dpi-compare-item dpi-compare-item--warning"><span>DPI detectado</span><strong class="num">{{ dpi(current) }}</strong></div>
-          <div class="dpi-compare-item"><span>Mínimo de la empresa</span><strong class="num">{{ current.requiredMinDpi ?? 'Sin mínimo' }}</strong></div>
+          <div class="dpi-compare-item"><span>Mínimo del producto</span><strong class="num">{{ current.requiredMinDpi ?? 'Sin mínimo' }}</strong></div>
         </div>
         <form id="dpi-exception-form" (ngSubmit)="save()">
           <label for="dpi-reason">Motivo de la excepción <span class="required" aria-hidden="true">*</span></label>

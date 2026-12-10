@@ -37,9 +37,9 @@
             <table class="data-table data-table--interactive">
               <thead><tr><th scope="col">Usuario</th>
                 @if (!analystsFromOverview()) { <th scope="col" class="num">Cajas</th> }
-                <th scope="col" class="num">Archivos</th>
+                <th scope="col" class="num">Expedientes</th>
                 @if (!analystsFromOverview()) { <th scope="col" class="num">Páginas</th> }
-                <th scope="col" class="col-progress">Avance de archivos</th></tr></thead>
+                <th scope="col" class="col-progress">Avance de expedientes</th></tr></thead>
               <tbody>
                 @for (analyst of analysts(); track analyst.userId) {
                   <tr [class.is-selected]="selectedAnalyst() === analyst.userId" (click)="chooseAnalyst(analyst.userId)">

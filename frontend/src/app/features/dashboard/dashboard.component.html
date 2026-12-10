@@ -5,7 +5,7 @@
       <p class="page-sub">
         @if (lastUpdated(); as updated) { Actualizado {{ formatDateTime(updated) }} }
         @else if (pending().dashboard) { Consultando producción… }
-        @else { Seguimiento de cajas, archivos y calidad }
+        @else { Seguimiento de cajas, expedientes y calidad }
       </p>
     </div>
     <div class="page-actions">
@@ -50,7 +50,7 @@
         <span>Caja</span>
         <input name="processingBox" type="search" [(ngModel)]="processingBox" (ngModelChange)="load(true)" maxlength="250" placeholder="Código PROC o PYS">
       </label>
-      <div class="filter-field filter-select-field"><span>Estado del archivo</span><mat-form-field class="filter-select" appearance="outline" subscriptSizing="dynamic"><mat-select panelClass="dashboard-filter-panel" aria-label="Estado del archivo" name="loadStatus" [(ngModel)]="loadStatus" (ngModelChange)="load()">
+      <div class="filter-field filter-select-field"><span>Estado del expediente</span><mat-form-field class="filter-select" appearance="outline" subscriptSizing="dynamic"><mat-select panelClass="dashboard-filter-panel" aria-label="Estado del expediente" name="loadStatus" [(ngModel)]="loadStatus" (ngModelChange)="load()">
           <mat-option value="">Todos</mat-option><mat-option value="COMPLETED">Procesados</mat-option>
           <mat-option value="NOT_COMPLETED">Pendientes</mat-option>
         </mat-select></mat-form-field></div>
@@ -64,7 +64,7 @@
       }
     </div>
     <div class="filter-footer">
-      <p>Una caja está realizada cuando todos sus archivos visibles tienen la carga completada.</p>
+      <p>Una caja está realizada cuando todos sus expedientes visibles tienen la carga completada.</p>
       <div class="filter-actions">
         <button class="btn btn-ghost btn-sm" type="button" (click)="clearFilters()" [disabled]="!activeFilterCount() && !boxState">Limpiar filtros</button>
         <button class="btn btn-primary btn-sm" type="submit" [class.is-loading]="pending().dashboard" [disabled]="pending().dashboard">Aplicar filtros</button>
@@ -98,7 +98,7 @@
               @for (person of data.people; track person.userId) {
                 <tr><th scope="row">{{ person.person }}</th><td class="num">{{ formatNumber(person.assignedFiles) }}</td>
                   <td class="num">{{ formatNumber(person.attendedFiles) }}</td><td class="num">{{ formatNumber(person.pendingFiles) }}</td>
-                  <td class="num">{{ formatNumber(person.pendingPages) }} <small *ngIf="person.unknownPageFiles">{{ person.unknownPageFiles }} archivos sin total</small></td>
+                  <td class="num">{{ formatNumber(person.pendingPages) }} <small *ngIf="person.unknownPageFiles">{{ person.unknownPageFiles }} expedientes sin total</small></td>
                   <td class="num">{{ formatNumber(person.loads) }}</td></tr>
               } @empty { <tr><td colspan="6" class="table-empty">No hay asignaciones para estos filtros.</td></tr> }
             </tbody>
@@ -114,8 +114,8 @@
       <section class="card audit-panel" aria-labelledby="audit-heading">
         <header class="card-head"><h2 id="audit-heading">Avance de auditoría</h2></header>
         <div class="progress-row">
-          <div class="progress-label"><span>Archivos con todas sus páginas procesadas</span><strong class="num">{{ formatNumber(data.filesProcessed) }} / {{ formatNumber(data.files) }}</strong></div>
-          <div class="progress-bar" role="progressbar" aria-label="Archivos procesados" [attr.aria-valuenow]="data.filesProcessed" aria-valuemin="0" [attr.aria-valuemax]="data.files">
+          <div class="progress-label"><span>Expedientes con todas sus páginas procesadas</span><strong class="num">{{ formatNumber(data.filesProcessed) }} / {{ formatNumber(data.files) }}</strong></div>
+          <div class="progress-bar" role="progressbar" aria-label="Expedientes procesados" [attr.aria-valuenow]="data.filesProcessed" aria-valuemin="0" [attr.aria-valuemax]="data.files">
             <span [style.width.%]="data.files ? data.filesProcessed / data.files * 100 : 0"></span></div>
         </div>
         <div class="progress-row">
@@ -137,7 +137,7 @@
            (scroll)="advanceOnScroll($event, !!pending().activity || !!errors().activity, activityPage() * overviewBatchSize < data.collections, nextActivity)">
         <table class="data-table">
           <thead><tr><th scope="col">Colección</th><th scope="col">Responsable</th><th scope="col">Fecha de creación</th>
-            <th scope="col">Estado</th><th scope="col" class="num">Archivos proc. / total</th><th scope="col" class="num">Páginas proc. / total</th>
+            <th scope="col">Estado</th><th scope="col" class="num">Expedientes proc. / total</th><th scope="col" class="num">Páginas proc. / total</th>
             <th scope="col" class="num">Con predicción</th><th scope="col" class="num">Duplicados</th></tr></thead>
           <tbody>
             @for (result of data.recent; track result.resultId) {
@@ -198,7 +198,7 @@
               <button class="box-toggle" type="button" (click)="toggleBox(box.processingBox)" [attr.aria-expanded]="expandedBox() === box.processingBox">
                 <strong class="code">{{ box.processingBox }}</strong>
                 <app-status-badge [kind]="box.completed ? 'completed' : 'pending'" [label]="box.completed ? 'Realizada' : 'Pendiente'" />
-                <small class="num">{{ formatNumber(box.fileCount) }} archivos<span *ngIf="isCoordinator() && box.unassignedFiles"> · {{ formatNumber(box.unassignedFiles) }} sin asignar</span></small>
+                <small class="num">{{ formatNumber(box.fileCount) }} expedientes<span *ngIf="isCoordinator() && box.unassignedFiles"> · {{ formatNumber(box.unassignedFiles) }} sin asignar</span></small>
               </button>
             } @empty {
               <app-empty-state title="No hay cajas para estos filtros" text="Ajusta la búsqueda o el estado de la caja." actionLabel="Limpiar filtros" (action)="clearFilters()" />
@@ -234,29 +234,29 @@
                 <button class="btn btn-ghost btn-sm" type="button" (click)="clearSelection()" [disabled]="assigning()">Limpiar</button>
               </div>
             }
-            @if (pending().files && !filePage()) { <app-skeleton [rows]="5" [columns]="6" label="Cargando archivos…" /> }
+            @if (pending().files && !filePage()) { <app-skeleton [rows]="5" [columns]="6" label="Cargando expedientes…" /> }
             <ng-container *ngTemplateOutlet="batchStatus; context: { $implicit: 'files', skipLoading: true }"></ng-container>
             @if (filePage(); as files) {
               <div class="table-wrapper scroll-batch" tabindex="0" role="region" aria-labelledby="selected-box"
                    (scroll)="advanceOnScroll($event, !!pending().files || !!errors().files, files.page * files.pageSize < files.total, nextFiles)">
                 <table class="data-table file-table">
-                  <thead><tr><th scope="col" *ngIf="isCoordinator()"><span class="visually-hidden">Selección</span></th><th scope="col">ID</th><th scope="col">Archivo</th>
+                  <thead><tr><th scope="col" *ngIf="isCoordinator()"><span class="visually-hidden">Selección</span></th><th scope="col">ID</th><th scope="col">Expediente</th>
                     <th scope="col">Responsable</th><th scope="col" class="num">Páginas</th><th scope="col">Estado</th><th scope="col"><span class="visually-hidden">Detalle</span></th></tr></thead>
                   <tbody>
                     @for (file of files.items; track file.id) {
                       <tr [class.is-selected]="expandedFileId() === file.id"><td *ngIf="isCoordinator()"><input type="checkbox" [checked]="selectedIds().has(file.id)"
                           [disabled]="assigning() || (selectedIds().size >= 100 && !selectedIds().has(file.id))"
                           (change)="toggleSelected(file.id, $any($event.target).checked)" [attr.aria-label]="'Seleccionar ' + file.id"></td>
-                        <th scope="row"><span class="code">{{ file.id }}</span></th><td class="truncate" [attr.title]="file.fileName">{{ file.fileName || 'Sin archivo vinculado' }}</td>
+                        <th scope="row"><span class="code">{{ file.id }}</span></th><td class="truncate" [attr.title]="file.fileName">{{ file.fileName || 'Sin expediente vinculado' }}</td>
                         <td>{{ personName(file.assignedUserId) }}</td><td class="num">{{ file.totalPages ?? '—' }}</td>
                         <td><app-status-badge [kind]="file.processed ? 'completed' : 'pending'" [label]="file.processed ? 'Procesado' : 'Pendiente'" /></td>
                         <td><button type="button" class="link-btn" [attr.aria-expanded]="expandedFileId() === file.id" (click)="toggleFile(file.id)">
                           {{ expandedFileId() === file.id ? 'Ocultar' : 'Ver detalle' }}</button></td></tr>
-                    } @empty { <tr><td [attr.colspan]="isCoordinator() ? 7 : 6" class="table-empty">No hay archivos para estos filtros.</td></tr> }
+                    } @empty { <tr><td [attr.colspan]="isCoordinator() ? 7 : 6" class="table-empty">No hay expedientes para estos filtros.</td></tr> }
                   </tbody>
                 </table>
               </div>
-              <nav class="pagination" aria-label="Páginas de archivos" *ngIf="files.total > files.pageSize">
+              <nav class="pagination" aria-label="Páginas de expedientes" *ngIf="files.total > files.pageSize">
                 <button type="button" class="btn btn-secondary btn-sm" [disabled]="files.page <= 1 || pending().files" (click)="loadBox(files.page - 1)">Anterior</button>
                 <span class="num">Página {{ files.page }} de {{ totalPages(files.total, files.pageSize) }}</span>
                 <button type="button" class="btn btn-secondary btn-sm" [disabled]="files.page * files.pageSize >= files.total || pending().files" (click)="nextFiles()">Siguiente</button>
@@ -272,7 +272,7 @@
                 <h4>Metadatos de {{ detail.fileName || expandedFileId() }}</h4>
                 @if (isBlockedFormat(detail.fileFormat)) {
                   <app-status-badge [kind]="isTiff(detail.fileFormat) ? 'tiff' : 'blocked'" [label]="blockedFormatLabel(detail.fileFormat)"
-                    hint="Solo se aceptan PDF: este archivo bloquea iniciar y finalizar la caja." />
+                    hint="Solo se aceptan PDF: este expediente bloquea iniciar y finalizar la caja." />
                 }
               </div>
               <dl class="metadata-grid">
@@ -313,10 +313,10 @@
                 </section>
               }
             } @else if (fileDetail() === null) {
-              <app-empty-state title="Sin archivo vinculado" text="Este ID aún no tiene un archivo de auditoría vinculado." />
+              <app-empty-state title="Sin expediente vinculado" text="Este ID aún no tiene un expediente de auditoría vinculado." />
             }
           } @else {
-            <app-empty-state icon="▤" title="Selecciona una caja" text="Elige una caja de la lista para consultar sus archivos y validaciones." />
+            <app-empty-state icon="▤" title="Selecciona una caja" text="Elige una caja de la lista para consultar sus expedientes y validaciones." />
           }
         </div>
       </div>

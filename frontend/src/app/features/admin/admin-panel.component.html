@@ -1,6 +1,6 @@
 <ng-template #profileFacts let-account>
   <span class="profile-facts">
-    <span *ngIf="empresa() as company">Empresa · {{ company.nombre }}</span>
+    <span *ngIf="empresa() as company">Producto · {{ company.nombre }}</span>
     <span *ngIf="account.isSuperAdmin">Administrador</span>
     <span>Creación · {{ (account.createdAt | date:'dd/MM/yyyy HH:mm':'-0500') || 'Sin fecha' }}</span>
     <span>Actualización · {{ (account.updatedAt | date:'dd/MM/yyyy HH:mm':'-0500') || 'Sin fecha' }}</span>
@@ -19,7 +19,7 @@
       <article class="overview-tile overview-total"><span class="overview-mark" aria-hidden="true">◎</span><div><span class="overview-label">Cuentas totales</span><strong>{{ users().length }}</strong></div><span class="overview-footnote">En el sistema</span></article>
       <article class="overview-tile overview-active"><span class="overview-mark" aria-hidden="true">✓</span><div><span class="overview-label">Activas</span><strong>{{ activeUsers() }}</strong></div><span class="overview-footnote">Con acceso habilitado</span></article>
       <article class="overview-tile overview-inactive"><span class="overview-mark" aria-hidden="true">Ⅱ</span><div><span class="overview-label">Inactivas</span><strong>{{ inactiveUsers() }}</strong></div><span class="overview-footnote">Pausadas temporalmente</span></article>
-      <article class="overview-tile overview-admin"><span class="overview-mark" aria-hidden="true">✳</span><div><span class="overview-label">Coordinadores de calidad</span><strong>{{ adminUsers() }}</strong></div><span class="overview-footnote">Gestión de la empresa</span></article>
+      <article class="overview-tile overview-admin"><span class="overview-mark" aria-hidden="true">✳</span><div><span class="overview-label">Coordinadores de calidad</span><strong>{{ adminUsers() }}</strong></div><span class="overview-footnote">Gestión del producto</span></article>
     </section>
 
     @if ((empresa()?.id ?? 0) > 0) { <app-company-settings /> }
@@ -117,7 +117,7 @@
             <div class="account-name-field"><label for="edit-username">Nombre de usuario</label><input id="edit-username" name="username" type="text" [(ngModel)]="draft.username" required maxlength="250" autocomplete="username"></div>
             <fieldset class="role-options"><legend>Rol del usuario</legend>
               <label class="role-option"><input #editRole type="radio" name="role" value="user" [(ngModel)]="draft.role"><span class="role-option-copy"><strong>Usuario de calidad</strong><small>Consulta y trabaja en sus tareas asignadas.</small></span><span class="role-radio-mark" aria-hidden="true"></span></label>
-              <label class="role-option"><input type="radio" name="role" value="admin" [(ngModel)]="draft.role"><span class="role-option-copy"><strong>Coordinador de calidad</strong><small>Gestiona usuarios y configuración de la empresa.</small></span><span class="role-radio-mark" aria-hidden="true"></span></label>
+              <label class="role-option"><input type="radio" name="role" value="admin" [(ngModel)]="draft.role"><span class="role-option-copy"><strong>Coordinador de calidad</strong><small>Gestiona usuarios y configuración del producto.</small></span><span class="role-radio-mark" aria-hidden="true"></span></label>
             </fieldset>
             <label class="account-status-control"><input name="active" type="checkbox" [(ngModel)]="draft.isActive"><span class="status-toggle-copy"><strong>Cuenta activa</strong><small>{{ draft.isActive ? 'Puede iniciar sesión y usar el sistema.' : 'No podrá iniciar sesión mientras esté desactivada.' }}</small></span><span class="status-toggle" aria-hidden="true"></span></label>
           </section>
