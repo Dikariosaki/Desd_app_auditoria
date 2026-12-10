@@ -37,9 +37,21 @@ WITH Fuentes AS
     SELECT f.empresa_id, f.result_id, f.filename COLLATE Latin1_General_100_BIN2, 1, 0
     FROM dbo.result_file f
     UNION ALL
+    -- Rendimiento: result_item guarda una fila por prediccion de pagina (cientos por archivo) y todas
+    -- comparten nombre_archivo/production_record_id. Se interpreta el JSON de un solo item por
+    -- (result_id, result_file_id) usando ix_result_item_file, y de todos los items sin archivo
+    -- (que si pueden traer nombres distintos). Ver 12_optimizar_vista_evidencia.sql.
     SELECT DISTINCT i.empresa_id, COALESCE(i.result_id, f.result_id),
            v.valor COLLATE Latin1_General_100_BIN2, 1 - v.explicito, v.explicito
-    FROM dbo.result_item i
+    FROM (
+        SELECT it.empresa_id, it.result_id, it.result_file_id, it.[data]
+        FROM (SELECT result_id, result_file_id, MIN(id) AS id FROM dbo.result_item
+              WHERE result_file_id IS NOT NULL GROUP BY result_id, result_file_id) first_item
+        JOIN dbo.result_item it ON it.id = first_item.id
+        UNION ALL
+        SELECT it.empresa_id, it.result_id, it.result_file_id, it.[data]
+        FROM dbo.result_item it WHERE it.result_file_id IS NULL
+    ) i
     LEFT JOIN dbo.result_file f ON f.empresa_id = i.empresa_id AND f.id = i.result_file_id
     CROSS APPLY OPENJSON(CASE WHEN ISJSON(i.[data]) = 1 THEN i.[data] ELSE N'{}' END)
         WITH (filename nvarchar(4000), nombre_archivo nvarchar(4000), production_record_id nvarchar(4000)) j

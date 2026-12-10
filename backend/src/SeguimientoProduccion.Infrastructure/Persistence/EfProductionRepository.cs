@@ -477,31 +477,40 @@ public sealed class EfProductionRepository(ProductionDbContext db) : IProduction
             return ProductionKpis.BuildQualityWorkMetrics(records.Select(item => item.Record).ToArray(), files, userId, fromUtc, toUtc);
         }
         var metricsSql = $"""
-            WITH Records AS
-            (
-                SELECT p.empresa_id, p.id, p.processing_box, p.assigned_user_id, p.assigned_at, p.work_completed_at,
-                       p.work_completed_by_user_id, e.ResultId
-                FROM dbo.production_record p
-                LEFT JOIN dbo.production_load_evidence e ON e.EmpresaId = p.empresa_id AND e.RecordId = p.id
-                WHERE p.empresa_id = @empresaId
-                  AND (p.assigned_user_id = @userId OR p.work_completed_by_user_id = @userId)
-            ), Files AS
-            (
-                SELECT record.id AS RecordId, record.assigned_user_id, record.assigned_at, record.work_completed_at,
-                       record.work_completed_by_user_id, f.id AS FileId, TRY_CONVERT(bigint, f.pages) AS Pages
-                FROM Records record
-                JOIN dbo.production_file_link link ON link.empresa_id = record.empresa_id AND link.production_record_id = record.id
-                JOIN dbo.result_file f ON f.empresa_id = link.empresa_id AND f.id = link.result_file_id
-                UNION ALL
-                SELECT record.id, record.assigned_user_id, record.assigned_at, record.work_completed_at,
-                       record.work_completed_by_user_id, f.id, TRY_CONVERT(bigint, f.pages)
-                FROM Records record
-                JOIN dbo.result_file f ON f.empresa_id = record.empresa_id AND f.result_id = record.ResultId
-                {AuditFileKeySql}
-                WHERE TRIM(fileKey.Value) COLLATE Latin1_General_100_CI_AS = record.id COLLATE Latin1_General_100_CI_AS
-                  AND NOT EXISTS (SELECT 1 FROM dbo.production_file_link link
-                      WHERE link.empresa_id = f.empresa_id AND link.result_file_id = f.id)
-            ), BoxCompletion AS
+            SELECT p.empresa_id, p.id, p.processing_box, p.assigned_user_id, p.assigned_at, p.work_completed_at,
+                   p.work_completed_by_user_id, e.ResultId
+            INTO #own_records
+            FROM dbo.production_record p
+            LEFT JOIN dbo.production_load_evidence e ON e.EmpresaId = p.empresa_id AND e.RecordId = p.id
+            WHERE p.empresa_id = @empresaId
+              AND (p.assigned_user_id = @userId OR p.work_completed_by_user_id = @userId);
+
+            SELECT DISTINCT ResultId INTO #own_results FROM #own_records WHERE ResultId IS NOT NULL;
+
+            -- La clave de archivo se calcula una sola vez por archivo (no por pareja registro-archivo).
+            SELECT f.id AS FileId, f.result_id AS ResultId, TRY_CONVERT(bigint, f.pages) AS Pages,
+                   TRIM(fileKey.Value) COLLATE Latin1_General_100_CI_AS AS FileKey,
+                   CASE WHEN EXISTS (SELECT 1 FROM dbo.production_file_link link
+                       WHERE link.empresa_id = f.empresa_id AND link.result_file_id = f.id) THEN 1 ELSE 0 END AS HasLink
+            INTO #result_files
+            FROM dbo.result_file f
+            {AuditFileKeySql}
+            WHERE f.empresa_id = @empresaId AND f.result_id IN (SELECT ResultId FROM #own_results);
+
+            SELECT record.id AS RecordId, record.assigned_user_id, record.assigned_at, record.work_completed_at,
+                   record.work_completed_by_user_id, f.id AS FileId, TRY_CONVERT(bigint, f.pages) AS Pages
+            INTO #own_files
+            FROM #own_records record
+            JOIN dbo.production_file_link link ON link.empresa_id = record.empresa_id AND link.production_record_id = record.id
+            JOIN dbo.result_file f ON f.empresa_id = link.empresa_id AND f.id = link.result_file_id
+            UNION ALL
+            SELECT record.id, record.assigned_user_id, record.assigned_at, record.work_completed_at,
+                   record.work_completed_by_user_id, rf.FileId, rf.Pages
+            FROM #own_records record
+            JOIN #result_files rf ON rf.ResultId = record.ResultId
+            WHERE rf.HasLink = 0 AND rf.FileKey = record.id COLLATE Latin1_General_100_CI_AS;
+
+            WITH BoxCompletion AS
             (
                 SELECT TRIM(processing_box) AS BoxCode, COUNT(*) AS RecordCount,
                        SUM(CASE WHEN work_completed_at IS NULL THEN 1 ELSE 0 END) AS PendingCount,
@@ -518,20 +527,22 @@ public sealed class EfProductionRepository(ProductionDbContext db) : IProduction
                 WHERE empresa_id = @empresaId AND work_completed_at IS NOT NULL AND TRIM(processing_box) <> N''
             )
             SELECT
-                (SELECT COUNT(DISTINCT NULLIF(TRIM(processing_box), N'')) FROM Records
+                (SELECT COUNT(DISTINCT NULLIF(TRIM(processing_box), N'')) FROM #own_records
                  WHERE assigned_user_id = @userId AND assigned_at IS NOT NULL AND
                    (@fromDate IS NULL OR assigned_at >= @fromDate) AND (@toDate IS NULL OR assigned_at < @toDate)) AS AssignedBoxes,
-                (SELECT COUNT(DISTINCT FileId) FROM Files WHERE assigned_user_id = @userId AND assigned_at IS NOT NULL AND
+                (SELECT COUNT(DISTINCT FileId) FROM #own_files WHERE assigned_user_id = @userId AND assigned_at IS NOT NULL AND
                    (@fromDate IS NULL OR assigned_at >= @fromDate) AND (@toDate IS NULL OR assigned_at < @toDate)) AS AssignedFiles,
                 (SELECT COUNT(*) FROM BoxCompletion box
                  JOIN LastBoxActor actor ON actor.BoxCode = box.BoxCode AND actor.Position = 1
                  WHERE box.PendingCount = 0 AND actor.work_completed_by_user_id = @userId
                    AND (@fromDate IS NULL OR box.CompletedAt >= @fromDate) AND (@toDate IS NULL OR box.CompletedAt < @toDate)) AS ProcessedBoxes,
-                (SELECT COUNT(DISTINCT FileId) FROM Files WHERE work_completed_by_user_id = @userId
+                (SELECT COUNT(DISTINCT FileId) FROM #own_files WHERE work_completed_by_user_id = @userId
                    AND (@fromDate IS NULL OR work_completed_at >= @fromDate) AND (@toDate IS NULL OR work_completed_at < @toDate)) AS ProcessedFiles,
-                (SELECT COALESCE(SUM(Pages), 0) FROM (SELECT FileId, MAX(Pages) AS Pages FROM Files
+                (SELECT COALESCE(SUM(Pages), 0) FROM (SELECT FileId, MAX(Pages) AS Pages FROM #own_files
                    WHERE work_completed_by_user_id = @userId AND (@fromDate IS NULL OR work_completed_at >= @fromDate)
-                     AND (@toDate IS NULL OR work_completed_at < @toDate) GROUP BY FileId) processed) AS ProcessedImages
+                     AND (@toDate IS NULL OR work_completed_at < @toDate) GROUP BY FileId) processed) AS ProcessedImages;
+
+            DROP TABLE #own_records, #own_results, #result_files, #own_files;
             """;
         var rows = await db.Database.SqlQueryRaw<QualityWorkMetrics>(metricsSql,
             new SqlParameter("@empresaId", SqlDbType.Int) { Value = db.CurrentEmpresaId },
@@ -714,11 +725,17 @@ public sealed class EfProductionRepository(ProductionDbContext db) : IProduction
             {AuditFileKeySql}
             WHERE f.empresa_id = @empresaId;
             CREATE INDEX IX_CoordinatorFiles_Record ON #CoordinatorFiles(empresaId, ResultId, RecordKey) INCLUDE(FileId, Pages);
+            -- La vista de evidencia se evalua una sola vez; unirla directamente la volvia a evaluar dentro del plan.
+            SELECT RecordId, ResultId, [Status]
+            INTO #CoordinatorEvidence
+            FROM dbo.production_load_evidence
+            WHERE EmpresaId = @empresaId;
+            CREATE UNIQUE CLUSTERED INDEX IX_CoordinatorEvidence ON #CoordinatorEvidence (RecordId);
             SELECT p.empresa_id, p.id, TRIM(p.processing_box) AS BoxCode, p.assigned_user_id,
                    p.work_completed_at, e.ResultId, e.[Status] AS ExternalStatus
             INTO #CoordinatorRecords
             FROM dbo.production_record p
-            LEFT JOIN dbo.production_load_evidence e ON e.EmpresaId = p.empresa_id AND e.RecordId = p.id
+            LEFT JOIN #CoordinatorEvidence e ON e.RecordId = p.id
             WHERE p.empresa_id = @empresaId
               AND (@assignedUserId IS NULL OR p.assigned_user_id = @assignedUserId)
               AND (@fromUtc IS NULL OR p.assigned_at >= @fromUtc)
@@ -761,7 +778,7 @@ public sealed class EfProductionRepository(ProductionDbContext db) : IProduction
                    COALESCE((SELECT SUM(Pages) FROM #CoordinatorUniqueFiles WHERE Processed = 1), 0) AS ProcessedPages,
                    COALESCE((SELECT SUM(Pages) FROM #CoordinatorUniqueFiles), 0) AS TotalPages,
                    (SELECT COUNT(*) FROM #CoordinatorUniqueFiles WHERE ExternallyCompleted = 1) AS ExternallyCompletedFiles;
-            DROP TABLE #CoordinatorFiles, #CoordinatorRecords, #CoordinatorFileRows, #CoordinatorUniqueFiles, #CoordinatorBoxStates;
+            DROP TABLE #CoordinatorEvidence, #CoordinatorFiles, #CoordinatorRecords, #CoordinatorFileRows, #CoordinatorUniqueFiles, #CoordinatorBoxStates;
             """;
         var rows = await db.Database.SqlQueryRaw<CoordinatorDashboardMetrics>(sql,
             new SqlParameter("@empresaId", SqlDbType.Int) { Value = db.CurrentEmpresaId },

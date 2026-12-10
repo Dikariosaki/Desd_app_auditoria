@@ -38,3 +38,4 @@
 - [x] 5.4 Eliminar el N+1 de la bandeja de Calidad y cubrir con pruebas KPI, Mi Trabajo, Excel, trazabilidad, PDF/DPI y excepciones.
 - [x] 5.5 Mantener la sesión en `localStorage` con sincronización entre pestañas y permitir al coordinador abrir el detalle de caja en lectura con aprobación de DPI.
 - [x] 5.6 Rediseñar la interfaz: toasts, insignias de estado/alerta, esqueletos, modal de Excel en dos pasos, modal de excepción DPI, línea de tiempo y bandejas filtrables.
+- [x] 5.7 Optimizar consultas: la vista `production_load_evidence` interpreta un item de `result_item` por archivo (migración 12) en vez de 284 mil con OPENJSON, y el dashboard del coordinador materializa la evidencia una vez. Vista de ~3,8 s a ~0,45 s con resultado idéntico; Mi Trabajo ~0,5 s por consulta y dashboard ~0,6 s.
