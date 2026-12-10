@@ -1,4 +1,4 @@
-import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, input, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { finalize, forkJoin } from 'rxjs';
@@ -24,6 +24,8 @@ export class BoxCoordinationComponent {
   private readonly api = inject(ApiService);
   private readonly toast = inject(ToastService);
   private readonly destroyRef = inject(DestroyRef);
+  /** Inside the admin panel the page heading becomes a section heading. */
+  readonly embedded = input(false);
   readonly boxes = signal<CoordinatorBoxAssignment[] | null>(null);
   readonly coordinators = signal<CoordinatorOption[]>([]);
   readonly selected = signal<ReadonlySet<string>>(new Set());

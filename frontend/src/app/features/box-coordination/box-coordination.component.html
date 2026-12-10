@@ -1,7 +1,8 @@
-<section class="page box-coordination" aria-labelledby="box-coordination-title">
+<section class="box-coordination" [class.page]="!embedded()" aria-labelledby="box-coordination-title">
   <header class="page-header">
     <div class="page-title">
-      <h1 id="box-coordination-title">Asignación a coordinadores</h1>
+      @if (embedded()) { <h3 id="box-coordination-title">Asignación de cajas a coordinadores</h3> }
+      @else { <h1 id="box-coordination-title">Asignación a coordinadores</h1> }
       <p class="page-sub">Asigna cajas completas a un coordinador de calidad. Cada coordinador solo ve y reparte las cajas que le asignas.</p>
     </div>
     <div class="page-actions">

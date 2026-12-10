@@ -23,6 +23,7 @@
     </section>
 
     @if ((empresa()?.id ?? 0) > 0) { <app-company-settings /> }
+    @if (canAssignCoordinators()) { <app-box-coordination [embedded]="true" /> }
 
     <section class="admin-section users-card bento-card" aria-labelledby="users-title">
       <div class="section-head"><div><p class="eyebrow">Directorio</p><h3 id="users-title">Cuentas de usuario</h3><p class="section-description">Selecciona una tarjeta para consultar o modificar la cuenta.</p></div><div class="section-actions"><button type="button" class="secondary refresh-button" [disabled]="usersLoading() || mappingsLoading()" (click)="reload()">Actualizar</button><button type="button" class="primary create-user-button" aria-haspopup="dialog" aria-controls="create-user-form" (click)="openCreateUser(createUserDialog)">Crear usuario</button></div></div>
