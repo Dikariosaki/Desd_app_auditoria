@@ -3,7 +3,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { map, Observable } from 'rxjs';
 import {
   ProductionFileMetadata, UnlinkedAuditFilePage, ProductionDashboardQuery, ProductionDashboardOverview, AssignmentBatchResult, AssignmentImportSummary, AssignmentPage, AuditResultFile, AuditResultPage, AuditResultsDashboard, Company, DashboardMetrics, DashboardStatus, ImportSummary, LeaderMapping, LeaderMappingImpact, LoginResponse, Person, ProductionNote, ProductionHistory,
-  BoxAssignmentBatchResult, CoordinatorBoxAssignment, CoordinatorOption,
+  BoxAssignmentBatchResult, BoxQualityBatchResult, CoordinatorBoxAssignment, CoordinatorOption,
   CompanyQualitySettings, CompanySettings, CoordinatorAnalystLoad, CoordinatorBoxSummary, CoordinatorDashboardMetrics, ProductionInventoryBoxPage, ProductionInventoryFileDetail, ProductionInventoryFilePage, ProductionRecord, ProjectUser, QualityBoxSummary, QualityRecordValidation, QualityWorkPage, QualityWorkQuery, RecordLookup, UserAccount,
 } from './models';
 
@@ -245,6 +245,9 @@ export class ApiService {
     let params = new HttpParams();
     for (const [key, value] of Object.entries(filters)) if (value !== undefined && value !== '') params = params.set(key, value);
     return this.http.get<AssignmentPage>('/api/admin/assignments', { params });
+  }
+  assignBoxesToQuality(boxCodes: string[], userId: number): Observable<BoxQualityBatchResult> {
+    return this.http.put<BoxQualityBatchResult>('/api/production/assignments/boxes', { boxCodes, userId });
   }
   assignRecords(recordIds: string[], userId: number): Observable<AssignmentBatchResult> {
     return this.http.put<AssignmentBatchResult>('/api/admin/production/assignments', { recordIds, userId });

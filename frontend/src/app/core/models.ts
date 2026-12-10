@@ -384,6 +384,8 @@ export interface AssignmentPage {
 }
 export interface AssignmentOutcome { id: string; status: 'assigned' | 'unchanged' | 'locked' | 'conflict' | 'unavailable'; }
 export interface AssignmentBatchResult { results: AssignmentOutcome[]; }
+export interface BoxQualityOutcome { boxCode: string; status: 'assigned' | 'unchanged' | 'locked' | 'conflict' | 'unavailable' | 'forbidden'; changed: number; locked: number; }
+export interface BoxQualityBatchResult { results: BoxQualityOutcome[]; }
 export interface LeaderMappingImpact { eligibleRecords: number; protectedRecords: number; }
 
 export interface ProductionDashboardQuery {

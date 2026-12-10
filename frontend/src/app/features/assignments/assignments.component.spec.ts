@@ -1,38 +1,61 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { vi } from 'vitest';
 import { AssignmentsComponent } from './assignments.component';
 
-describe('Seguimiento de asignaciones', () => {
-  it('actualiza la carga y su autor cada minuto y detiene la consulta al salir', () => {
-    vi.useFakeTimers();
-    try {
-      TestBed.configureTestingModule({
-        imports: [AssignmentsComponent], providers: [provideHttpClient(), provideHttpClientTesting()],
-      });
-      const fixture = TestBed.createComponent(AssignmentsComponent);
-      const http = TestBed.inject(HttpTestingController);
-      const row = { id: '001', processingBox: 'C1', assignedUserId: 10, assignedUsername: 'Ana', status: 'Pendiente' };
-      const page = { items: [row], totalCount: 1, page: 1, pageSize: 50 };
-      const initial = http.match(() => true);
-      expect(initial).toHaveLength(2);
-      for (const req of initial) req.flush(req.request.url.endsWith('/assignments') ? page : []);
-      fixture.componentInstance.toggle('001');
-      vi.advanceTimersByTime(60_000);
-      http.expectOne(req => req.url.endsWith('/assignments')).flush({
-        ...page, items: [{ ...row, status: 'Cargada', evidence: { resultId: 7, username: 'Luis',
-          recordedAt: '2026-12-02T10:00:00Z', status: 'COMPLETED', matchType: 'Caja PROC' } }],
-      });
-      fixture.detectChanges();
-      const text = fixture.nativeElement.querySelector('tbody').textContent;
-      expect(text).toContain('Cargada');
-      expect(text).toContain('Ana');
-      expect(text).toContain('Luis');
-      expect(fixture.componentInstance.selected()).toEqual(['001']);
-      fixture.destroy();
-      vi.advanceTimersByTime(60_000);
-      http.verify();
-    } finally { vi.useRealTimers(); }
+const box = (code: string, unassigned: number, users: number[] = []) => ({
+  boxCode: code, recordCount: 5, completedRecords: 0, pendingRecords: 5, unassignedRecords: unassigned,
+  assignedUserIds: users, leaders: ['Lider A'], assignedAt: null, firstOpenedAt: null,
+  processingStartedAt: null, completedAt: null, state: 'pending',
+});
+const user = (id: number, name: string) => ({ id, username: name, role: 'user', isActive: true, isSuperAdmin: false, isAdmin: false });
+
+describe('Asignación de cajas del coordinador', () => {
+  function setup() {
+    TestBed.configureTestingModule({ imports: [AssignmentsComponent], providers: [provideHttpClient(), provideHttpClientTesting()] });
+    const fixture = TestBed.createComponent(AssignmentsComponent);
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne(req => req.url.endsWith('/admin/users')).flush([user(20, 'ana'), user(30, 'luis')]);
+    http.expectOne(req => req.url.endsWith('/coordinator/boxes')).flush([box('BOX-A', 5), box('BOX-B', 0, [20])]);
+    fixture.detectChanges();
+    return { fixture, http, component: fixture.componentInstance };
+  }
+
+  it('lista las cajas del coordinador y cuenta las pendientes de asignar', () => {
+    const { component } = setup();
+    expect(component.summary()).toEqual({ total: 2, pending: 1, done: 1 });
+    expect(component.responsibles(component.boxes()![1])).toBe('ana');
+  });
+
+  it('asigna cajas completas, no expedientes sueltos', () => {
+    const { component, http } = setup();
+    component.toggle('BOX-A');
+    component.target = '30';
+    component.assign();
+    const put = http.expectOne(req => req.method === 'PUT' && req.url.endsWith('/assignments/boxes'));
+    expect(put.request.body).toEqual({ boxCodes: ['BOX-A'], userId: 30 });
+    put.flush({ results: [{ boxCode: 'BOX-A', status: 'assigned', changed: 5, locked: 0 }] });
+    http.expectOne(req => req.url.endsWith('/coordinator/boxes')).flush([box('BOX-A', 0, [30]), box('BOX-B', 0, [20])]);
+    expect(component.selected().size).toBe(0);
+    expect(component.summary().pending).toBe(0);
+  });
+
+  it('informa las cajas que ya no se pudieron asignar', () => {
+    const { component, http } = setup();
+    component.toggle('BOX-A');
+    component.target = '20';
+    component.assign();
+    http.expectOne(req => req.method === 'PUT').flush({ results: [{ boxCode: 'BOX-A', status: 'forbidden', changed: 0, locked: 0 }] });
+    http.expectOne(req => req.url.endsWith('/coordinator/boxes')).flush([]);
+    expect(component.problem(component.problems()[0])).toContain('ya no está asignada');
+  });
+
+  it('filtra por responsable y estado de asignación', () => {
+    const { component } = setup();
+    component.state.set('unassigned');
+    expect(component.visible().map(item => item.boxCode)).toEqual(['BOX-A']);
+    component.state.set('all');
+    component.responsible.set('20');
+    expect(component.visible().map(item => item.boxCode)).toEqual(['BOX-B']);
   });
 });
