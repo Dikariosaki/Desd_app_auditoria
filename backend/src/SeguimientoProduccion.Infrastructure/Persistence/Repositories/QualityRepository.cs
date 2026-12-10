@@ -63,7 +63,7 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
     }
 
     /// <summary>
-    /// "Mi Trabajo" KPIs. Assigned boxes/files are scoped to records assigned to <paramref name="userId"/>
+    /// "Mi Trabajo" KPIs. Assigned boxes and expedientes (production records, i.e. what the boxes bring) are scoped to records assigned to <paramref name="userId"/>
     /// (always within the active empresa); processed images are summed once per file (DISTINCT FileId).
     /// </summary>
     public async Task<QualityWorkMetrics> GetQualityWorkMetricsAsync(int userId, DateOnly? from, DateOnly? to,
@@ -132,7 +132,7 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
                 (SELECT COUNT(DISTINCT NULLIF(TRIM(processing_box), N'')) FROM #own_records
                  WHERE assigned_user_id = @userId AND assigned_at IS NOT NULL AND
                    (@fromDate IS NULL OR assigned_at >= @fromDate) AND (@toDate IS NULL OR assigned_at < @toDate)) AS AssignedBoxes,
-                (SELECT COUNT(DISTINCT FileId) FROM #own_files WHERE assigned_user_id = @userId AND assigned_at IS NOT NULL AND
+                (SELECT COUNT(DISTINCT id) FROM #own_records WHERE assigned_user_id = @userId AND assigned_at IS NOT NULL AND
                    (@fromDate IS NULL OR assigned_at >= @fromDate) AND (@toDate IS NULL OR assigned_at < @toDate)) AS AssignedFiles,
                 (SELECT COUNT(*) FROM BoxCompletion box
                  JOIN LastBoxActor actor ON actor.BoxCode = box.BoxCode AND actor.Position = 1

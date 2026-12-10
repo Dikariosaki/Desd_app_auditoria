@@ -87,7 +87,8 @@ public static class ProductionKpis
         return new QualityWorkMetrics(
             assigned.Select(record => BoxKey(record.BoxCode)).Where(box => box.Length > 0)
                 .Distinct(StringComparer.OrdinalIgnoreCase).Count(),
-            assigned.SelectMany(record => filesByRecord[record.RecordId]).Select(file => file.FileId).Distinct().Count(),
+            // Expedientes asignados = los expedientes que traen las cajas asignadas (registros), no los archivos de auditoría.
+            assigned.Select(record => record.RecordId).Distinct(StringComparer.OrdinalIgnoreCase).Count(),
             processedBoxes,
             processedFiles.Select(file => file.FileId).Distinct().Count(),
             TotalPages(processedFiles));

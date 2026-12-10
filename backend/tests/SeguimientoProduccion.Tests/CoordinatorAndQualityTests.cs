@@ -116,6 +116,23 @@ public sealed class CoordinatorAndQualityTests
     }
 
     [Fact]
+    public void AssignedExpedientesCountTheRecordsOfTheAssignedBoxesRegardlessOfFiles()
+    {
+        KpiRecordRow[] records =
+        [
+            new("R1", "B1", 20, T0, null, null, null),
+            new("R2", "B1", 20, T0, null, null, null),
+            new("R3", "B1", 20, T0, null, null, null),   // sin archivo de auditoría
+            new("R4", "B2", 30, T0, null, null, null)
+        ];
+        RecordFileLink[] links = [new("R1", 1, 10), new("R1", 2, 4)];   // dos archivos para un mismo expediente
+
+        var work = ProductionKpis.BuildQualityWorkMetrics(records, links, 20, null, null);
+
+        Assert.Equal((1, 3), (work.AssignedBoxes, work.AssignedFiles));
+    }
+
+    [Fact]
     public async Task CoordinatorAnalystsSummarizeLoadAndProgressPerAssignee()
     {
         await using var db = await SeedProductionAsync();
