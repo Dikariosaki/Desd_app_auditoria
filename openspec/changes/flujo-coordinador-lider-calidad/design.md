@@ -27,7 +27,9 @@ Entregar el flujo Administrador → Coordinador/Líder → Usuario de Calidad, c
 
 **Cajas con varios responsables.** Calidad ve y cambia sus expedientes asignados. El detalle global y las cifras de coordinación respetan su ámbito autorizado. Una acción de Calidad nunca cambia expedientes ajenos y una caja completa solo se reconoce al cerrar el último expediente de toda la caja.
 
-**Métricas.** Contar cajas no vacías por código normalizado y archivos efectivos distintos por `result_file.id`. Cuando hay filtros, la selección de cajas respeta su ámbito y el estado de caja completa se calcula con todos sus expedientes. Para cierres de «Mi Trabajo» aplicar filtros de fecha a las fechas de cierre, y para asignaciones actuales a la fecha de asignación. Guardar fechas en UTC y mostrar la hora local en la interfaz.
+**Importación Excel.** Las filas inválidas (usuario o caja desconocidos, expediente iniciado o cerrado, solapamientos) se rechazan por fila con número y motivo y el resto se aplica. Un conflicto de `concurrency_token` revierte todo el lote y conserva al responsable actual.
+
+**Métricas.** Contar cajas no vacías por código normalizado y archivos efectivos distintos por `result_file.id`. Cuando hay filtros, la selección de cajas respeta su ámbito y el estado de caja completa se calcula con todos sus expedientes. Para cierres de «Mi Trabajo» aplicar filtros de fecha a las fechas de cierre, y para asignaciones actuales a la fecha de asignación. Las páginas procesadas suman `result_file.pages` una vez por archivo cuando algún expediente vinculado está cerrado. Guardar fechas en UTC y mostrar la hora local en la interfaz.
 
 ## Migration Plan
 

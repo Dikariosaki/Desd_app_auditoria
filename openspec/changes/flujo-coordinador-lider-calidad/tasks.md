@@ -27,5 +27,14 @@
 
 - [x] 4.1 Ejecutar `dotnet build` y `dotnet test`. Cubrir PDF/no PDF, DPI bajo y excepción, Excel con historial, apertura/inicio/cierre y exactitud de KPI.
 - [x] 4.2 Ejecutar `npm run build` en `frontend/` y verificar la ruta de nueva pestaña, recuperación de sesión y componentes.
-- [x] 4.3 Comprobar endpoints y escenarios de aislamiento, permisos, concurrencia y trazabilidad contra `Desd_app_Pruebas`.
+- [ ] 4.3 Comprobar endpoints y escenarios de aislamiento, permisos, concurrencia y trazabilidad contra `Desd_app_Pruebas`. Pendiente de repetir: en la auditoría del 2026-12-10 SQL Server (`localhost:11431`) no estaba disponible, por lo que la migración 11 y las consultas SQL nuevas solo se compilaron.
 - [x] 4.4 Entregar un resumen de archivos, migración aplicada y resultados de compilación, pruebas y verificación.
+
+## 5. Auditoría y cierre de brechas
+
+- [x] 5.1 Corregir «Mi Trabajo»: cajas y archivos asignados se limitan al usuario actual y a su empresa.
+- [x] 5.2 Persistir `minDpi` al actualizar empresas y permitir que el Admin de la empresa activa lo edite con `GET/PUT api/admin/company/settings`.
+- [x] 5.3 Unificar «páginas procesadas» (suma de `result_file.pages` por archivo distinto en registros cerrados) y añadir `GET api/production/coordinator/analysts` con carga y avance por analista.
+- [x] 5.4 Eliminar el N+1 de la bandeja de Calidad y cubrir con pruebas KPI, Mi Trabajo, Excel, trazabilidad, PDF/DPI y excepciones.
+- [x] 5.5 Mantener la sesión en `localStorage` con sincronización entre pestañas y permitir al coordinador abrir el detalle de caja en lectura con aprobación de DPI.
+- [x] 5.6 Rediseñar la interfaz: toasts, insignias de estado/alerta, esqueletos, modal de Excel en dos pasos, modal de excepción DPI, línea de tiempo y bandejas filtrables.
