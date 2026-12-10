@@ -75,6 +75,11 @@ public sealed record AssignmentOutcome(string Id, string Status);
 
 public sealed record AssignmentBatchResult(IReadOnlyList<AssignmentOutcome> Results);
 
+/// <summary>Result of assigning a whole box to a quality user. Locked records (started or finished) are skipped.</summary>
+public sealed record BoxQualityOutcome(string BoxCode, string Status, int Changed, int Locked);
+
+public sealed record BoxQualityBatchResult(IReadOnlyList<BoxQualityOutcome> Results);
+
 public sealed record CoordinatorBoxAssignmentQuery(string? Query, string State, int? CoordinatorUserId, string? Leader);
 
 /// <summary>A box with the coordinator currently responsible for it (null when none or when records disagree).</summary>

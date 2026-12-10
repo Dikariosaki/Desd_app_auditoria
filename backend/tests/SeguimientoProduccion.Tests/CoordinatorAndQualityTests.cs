@@ -264,6 +264,33 @@ public sealed class CoordinatorAndQualityTests
     }
 
     [Fact]
+    public async Task CoordinatorAssignsWholeBoxesToQualityAndSkipsStartedRecords()
+    {
+        await using var db = await SeedProductionAsync();
+        await ClearCoordinatorsAsync(db);
+        var service = CreateService(db);
+        await service.AssignBoxesToCoordinatorAsync(["BOX-A", "BOX-B", "BOX-C"], CoordinatorId, Administrator, default);
+        await service.AssignBoxesToCoordinatorAsync(["BOX-C"], OtherCoordinatorId, Administrator, default);
+
+        var result = (await service.AssignBoxesToQualityAsync(["BOX-A", "BOX-B", "BOX-C", "BOX-Z"], QualityTwoId, Coordinator, default)).Value!;
+
+        var byBox = result.Results.ToDictionary(item => item.BoxCode);
+        Assert.Equal("forbidden", byBox["BOX-C"].Status);   // ahora es de otro coordinador
+        Assert.Equal("unavailable", byBox["BOX-Z"].Status);
+        Assert.Equal("assigned", byBox["BOX-A"].Status);
+        Assert.Equal(QualityTwoId, (await db.Entries.AsNoTracking().SingleAsync(entry => entry.Id == "A1")).AssignedUserId);
+        Assert.Equal(QualityTwoId, (await db.Entries.AsNoTracking().SingleAsync(entry => entry.Id == "A2")).AssignedUserId);
+        Assert.All(db.AssignmentChanges.AsNoTracking().Where(change => change.NewAssignedUserId == QualityTwoId),
+            change => Assert.Equal(CoordinatorId, change.ChangedByUserId));
+
+        var again = (await service.AssignBoxesToQualityAsync(["BOX-A"], QualityTwoId, Coordinator, default)).Value!;
+        Assert.Equal("unchanged", Assert.Single(again.Results).Status);
+        Assert.Equal(403, (await service.AssignBoxesToQualityAsync(["BOX-A"], QualityTwoId, Administrator, default)).StatusCode);
+        Assert.Equal(404, (await service.AssignBoxesToQualityAsync(["BOX-A"], CoordinatorId, Coordinator, default)).StatusCode);
+        Assert.Equal(400, (await service.AssignBoxesToQualityAsync(["BOX-A", "box-a"], QualityTwoId, Coordinator, default)).StatusCode);
+    }
+
+    [Fact]
     public async Task OnlyTheAdministratorAssignsBoxesAndCoordinatorsMustBeValid()
     {
         await using var db = await SeedProductionAsync();

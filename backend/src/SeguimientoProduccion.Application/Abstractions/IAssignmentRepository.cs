@@ -10,6 +10,8 @@ public interface IAssignmentRepository
     Task<ProductionAssignmentPage> GetAssignmentsAsync(ProductionAssignmentQuery query, CancellationToken cancellationToken);
     Task<AssignmentBatchResult> AssignEntriesAsync(IReadOnlyList<string> ids, int userId, int changedByUserId,
         DateTimeOffset now, CancellationToken cancellationToken, int? coordinatorScope = null);
+    Task<BoxQualityBatchResult> AssignBoxesToQualityAsync(IReadOnlyList<string> boxCodes, int userId, int changedByUserId,
+        DateTimeOffset now, CancellationToken cancellationToken, int? coordinatorScope = null);
     Task<AssignmentImportSummary> ImportAssignmentsAsync(string fileName, IReadOnlyList<AssignmentSpreadsheetRow> rows,
         int changedByUserId, DateTimeOffset now, CancellationToken cancellationToken, int? coordinatorScope = null);
     Task<IReadOnlyList<CoordinatorBoxAssignment>> GetCoordinatorBoxAssignmentsAsync(

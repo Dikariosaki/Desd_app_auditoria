@@ -426,6 +426,25 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
             normalized, userId, actor.UserId, clock.GetUtcNow(), cancellationToken, actor.UserId));
     }
 
+    /// <summary>The coordinator assigns whole boxes (only those assigned to them) to a quality user.</summary>
+    public async Task<ServiceResult<BoxQualityBatchResult>> AssignBoxesToQualityAsync(
+        IReadOnlyList<string> boxCodes, int userId, Actor actor, CancellationToken cancellationToken)
+    {
+        if (!actor.IsQualityCoordinator)
+            return ServiceResult<BoxQualityBatchResult>.Fail("Solo el coordinador de calidad puede gestionar asignaciones.", 403);
+        if (boxCodes.Count is < 1 or > 100 || boxCodes.Any(code => string.IsNullOrWhiteSpace(code) || code.Trim().Length > MaximumTextLength))
+            return ServiceResult<BoxQualityBatchResult>.Fail("Selecciona entre 1 y 100 cajas válidas.", 400);
+        var normalized = boxCodes.Select(code => code.Trim()).ToArray();
+        if (normalized.Distinct(StringComparer.OrdinalIgnoreCase).Count() != normalized.Length)
+            return ServiceResult<BoxQualityBatchResult>.Fail("Las cajas no deben repetirse.", 400);
+        var destination = await empresaRepository.GetEmpresaAccessAsync(userId, actor.EmpresaId, false, cancellationToken);
+        var user = destination?.Role == "user" ? await userRepository.FindGlobalUserByIdAsync(userId, cancellationToken) : null;
+        if (user is not { IsActive: true, IsSuperAdmin: false })
+            return ServiceResult<BoxQualityBatchResult>.Fail("Selecciona un usuario de calidad activo de este producto.", 404);
+        return ServiceResult<BoxQualityBatchResult>.Ok(await assignmentRepository.AssignBoxesToQualityAsync(
+            normalized, userId, actor.UserId, clock.GetUtcNow(), cancellationToken, actor.UserId));
+    }
+
     public async Task<ServiceResult<AssignmentImportSummary>> ImportAssignmentsAsync(string fileName,
         IReadOnlyList<AssignmentSpreadsheetRow> rows, Actor actor, CancellationToken cancellationToken)
     {

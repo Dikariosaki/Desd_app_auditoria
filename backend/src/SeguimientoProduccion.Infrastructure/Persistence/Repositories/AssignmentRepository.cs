@@ -101,6 +101,53 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
         return new AssignmentBatchResult(result);
     }
 
+    public async Task<BoxQualityBatchResult> AssignBoxesToQualityAsync(IReadOnlyList<string> boxCodes, int userId,
+        int changedByUserId, DateTimeOffset now, CancellationToken cancellationToken, int? coordinatorScope = null)
+    {
+        var results = new List<BoxQualityOutcome>(boxCodes.Count);
+        foreach (var code in boxCodes)
+        {
+            var box = code.Trim();
+            var entries = await db.Entries.Where(entry => entry.ProcessingBox.Trim() == box).ToListAsync(cancellationToken);
+            if (entries.Count == 0) { results.Add(new(code, "unavailable", 0, 0)); continue; }
+            var owned = coordinatorScope is int scope ? entries.Where(entry => entry.CoordinatorUserId == scope).ToList() : entries;
+            if (owned.Count == 0) { results.Add(new(code, "forbidden", 0, 0)); continue; }
+
+            var locked = owned.Count(entry => entry.WorkStartedAt is not null || entry.WorkCompletedAt is not null);
+            var changes = new List<ProductionAssignmentChange>();
+            foreach (var entry in owned.Where(entry => entry.WorkStartedAt is null && entry.WorkCompletedAt is null
+                && entry.AssignedUserId != userId))
+            {
+                var change = new ProductionAssignmentChange
+                {
+                    EmpresaId = entry.EmpresaId, ProductionRecordId = entry.Id, ChangedByUserId = changedByUserId,
+                    PreviousAssignedUserId = entry.AssignedUserId, PreviousAssignedAt = entry.AssignedAt,
+                    NewAssignedUserId = userId, ChangedAtUtc = now
+                };
+                entry.AssignedUserId = userId;
+                entry.AssignedAt = now;
+                changes.Add(change);
+            }
+            db.AssignmentChanges.AddRange(changes);
+            try
+            {
+                await db.SaveChangesAsync(cancellationToken);
+                var status = changes.Count > 0 ? "assigned" : locked == owned.Count ? "locked" : "unchanged";
+                results.Add(new(code, status, changes.Count, locked));
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                foreach (var change in changes) db.Entry(change).State = EntityState.Detached;
+                results.Add(new(code, "conflict", 0, locked));
+            }
+            finally
+            {
+                foreach (var entry in entries) db.Entry(entry).State = EntityState.Detached;
+            }
+        }
+        return new BoxQualityBatchResult(results);
+    }
+
     public async Task<AssignmentImportSummary> ImportAssignmentsAsync(string fileName,
         IReadOnlyList<AssignmentSpreadsheetRow> rows, int changedByUserId, DateTimeOffset now,
         CancellationToken cancellationToken, int? coordinatorScope = null)
