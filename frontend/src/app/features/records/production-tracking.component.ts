@@ -1,3 +1,4 @@
+import { ToastService } from '../../shared/toast.service';
 import { Component, DestroyRef, inject, input, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize, switchMap } from 'rxjs';
@@ -40,6 +41,7 @@ import { ProductionHistory, ProductionHistoryEvent, ProductionRecord } from '../
 })
 export class ProductionTrackingComponent {
   private readonly api = inject(ApiService);
+  private readonly toast = inject(ToastService);
   private readonly auth = inject(AuthService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly dates = new Intl.DateTimeFormat('es-CO', {
@@ -87,7 +89,7 @@ export class ProductionTrackingComponent {
     ).subscribe({
       next: data => {
         this.record.set(data.record);
-        this.message.set(action === 'start' ? 'Revisión iniciada.' : 'Revisión completada.');
+        this.toast.success(action === 'start' ? 'Revisión iniciada.' : 'Revisión completada.');
       },
       error: error => this.fail(error),
     });

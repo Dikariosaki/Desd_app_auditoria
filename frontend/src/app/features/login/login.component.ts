@@ -12,7 +12,6 @@ import { AuthenticationResponse, TenantSelectionResponse } from '../../core/mode
   standalone: true,
   imports: [CommonModule, FormsModule],
   templateUrl: './login.component.html',
-  styleUrl: './login.component.scss',
 })
 export class LoginComponent {
   private readonly router = inject(Router);

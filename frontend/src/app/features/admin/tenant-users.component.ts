@@ -1,3 +1,4 @@
+import { ToastService } from '../../shared/toast.service';
 import { CommonModule } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -23,6 +24,7 @@ const roleLabels = {
 })
 export class TenantUsersComponent {
   private readonly api = inject(ApiService);
+  private readonly toast = inject(ToastService);
   private readonly route = inject(ActivatedRoute);
   private readonly routeEmpresaId = this.route.snapshot.paramMap.get('empresaId');
   readonly empresaId = this.routeEmpresaId === null ? null : Number(this.routeEmpresaId);
@@ -115,7 +117,7 @@ export class TenantUsersComponent {
         this.username = '';
         this.password = '';
         this.role = 'user';
-        this.message.set('Usuario creado y vinculado a la empresa.');
+        this.toast.success('Usuario creado y vinculado a la empresa.');
         this.saving.set(false);
       },
       error: error => { this.saving.set(false); this.fail(error); },
@@ -146,7 +148,7 @@ export class TenantUsersComponent {
       next: () => {
         this.editingUser.set(null);
         this.editPassword = '';
-        this.message.set('Usuario actualizado.');
+        this.toast.success('Usuario actualizado.');
         this.updating.set(false);
         this.load();
       },

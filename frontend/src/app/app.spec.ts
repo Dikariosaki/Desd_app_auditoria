@@ -8,6 +8,7 @@ import { AuthService } from './core/auth.service';
 
 describe('Navegación por sección', () => {
   beforeEach(() => {
+    localStorage.removeItem('desd.session.v2');
     sessionStorage.removeItem('desd.session.v2');
     TestBed.configureTestingModule({
       imports: [App],

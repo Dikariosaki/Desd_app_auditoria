@@ -1,9 +1,9 @@
 import { Injectable } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
-import { Observable } from 'rxjs';
+import { map, Observable } from 'rxjs';
 import {
   ProductionFileMetadata, UnlinkedAuditFilePage, ProductionDashboardQuery, ProductionDashboardOverview, AssignmentBatchResult, AssignmentImportSummary, AssignmentPage, AuditResultFile, AuditResultPage, AuditResultsDashboard, Company, DashboardMetrics, DashboardStatus, ImportSummary, LeaderMapping, LeaderMappingImpact, LoginResponse, Person, ProductionNote, ProductionHistory,
-  CompanySettings, CoordinatorBoxSummary, CoordinatorDashboardMetrics, ProductionInventoryBoxPage, ProductionInventoryFileDetail, ProductionInventoryFilePage, ProductionRecord, ProjectUser, QualityBoxSummary, QualityRecordValidation, QualityWorkPage, QualityWorkQuery, RecordLookup, UserAccount,
+  CompanyQualitySettings, CompanySettings, CoordinatorAnalystLoad, CoordinatorBoxSummary, CoordinatorDashboardMetrics, ProductionInventoryBoxPage, ProductionInventoryFileDetail, ProductionInventoryFilePage, ProductionRecord, ProjectUser, QualityBoxSummary, QualityRecordValidation, QualityWorkPage, QualityWorkQuery, RecordLookup, UserAccount,
 } from './models';
 
 @Injectable({ providedIn: 'root' })
@@ -90,6 +90,40 @@ export class ApiService {
       if (key !== 'queue' && value !== undefined && value !== '') params = params.set(key, value);
     }
     return this.http.get<CoordinatorBoxSummary[]>('/api/production/coordinator/boxes', { params });
+  }
+  /** Per-analyst load; field names are normalized because the API may use `username` or `userName`. */
+  coordinatorAnalysts(filters: { leaderUserId?: number; from?: string; to?: string } = {}): Observable<CoordinatorAnalystLoad[]> {
+    let params = new HttpParams();
+    for (const [key, value] of Object.entries(filters)) if (value !== undefined && value !== '') params = params.set(key, value);
+    return this.http.get<Record<string, unknown>[]>('/api/production/coordinator/analysts', { params }).pipe(
+      map(rows => (Array.isArray(rows) ? rows : []).map(row => {
+        const pick = (...keys: string[]) => {
+          for (const key of keys) if (row[key] !== undefined && row[key] !== null) return row[key];
+          return null;
+        };
+        const count = (...keys: string[]) => Number(pick(...keys) ?? 0) || 0;
+        const optional = (...keys: string[]) => {
+          const value = pick(...keys);
+          return value === null ? null : Number(value) || 0;
+        };
+        return {
+          userId: count('userId', 'id'),
+          userName: String(pick('userName', 'username', 'user', 'name') ?? ''),
+          assignedBoxes: count('assignedBoxes', 'totalBoxes', 'boxes'),
+          finishedBoxes: count('finishedBoxes', 'completedBoxes', 'processedBoxes'),
+          assignedFiles: count('assignedFiles', 'totalFiles', 'files'),
+          processedFiles: count('processedFiles', 'completedFiles', 'finishedFiles'),
+          assignedPages: optional('assignedPages', 'totalPages'),
+          processedPages: optional('processedPages', 'completedPages'),
+        } satisfies CoordinatorAnalystLoad;
+      })),
+    );
+  }
+  companyQualitySettings(): Observable<CompanyQualitySettings> {
+    return this.http.get<CompanyQualitySettings>('/api/admin/company/settings');
+  }
+  saveCompanyQualitySettings(settings: CompanyQualitySettings): Observable<CompanyQualitySettings> {
+    return this.http.put<CompanyQualitySettings>('/api/admin/company/settings', settings);
   }
   qualityValidation(id: string): Observable<QualityRecordValidation> {
     return this.http.get<QualityRecordValidation>(`/api/production/${encodeURIComponent(id)}/quality-validation`);

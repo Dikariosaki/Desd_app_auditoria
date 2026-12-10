@@ -1,0 +1,108 @@
+<section class="page box-detail-page" aria-labelledby="box-title">
+  <header class="box-sticky-header">
+    <div class="box-sticky-main">
+      <button type="button" class="btn btn-ghost btn-sm" (click)="close()" title="Cierra esta pestaña o vuelve a tu bandeja">← Cerrar</button>
+      <div class="box-title-group">
+        <p class="page-eyebrow">Caja PROC</p>
+        <h1 id="box-title" class="code">{{ header()?.boxCode || boxCode }}</h1>
+      </div>
+      @if (header(); as box) { <app-status-badge [kind]="box.state" /> }
+      @if (readMode()) { <span class="chip" title="Solo el usuario de calidad asignado puede iniciar o finalizar la caja">Modo lectura</span> }
+    </div>
+    <div class="box-sticky-actions">
+      @if (!readMode()) {
+        <span class="action-wrap" [attr.title]="startBlocker() || 'Registra el inicio del procesamiento de toda la caja'">
+          <button type="button" class="btn btn-secondary" [class.is-loading]="saving() === 'start'" [disabled]="!!startBlocker() || !!saving()"
+            [attr.aria-describedby]="startBlocker() ? 'start-blocker' : null" (click)="review('start')">Iniciar procesamiento</button>
+        </span>
+        <span class="action-wrap" [attr.title]="closeBlocker() || 'Registra el cierre de la caja'">
+          <button type="button" class="btn btn-primary" [class.is-loading]="saving() === 'complete'" [disabled]="!!closeBlocker() || !!saving()"
+            [attr.aria-describedby]="closeBlocker() ? 'close-blocker' : null" (click)="review('complete')">Finalizar caja</button>
+        </span>
+        <span id="start-blocker" class="visually-hidden">{{ startBlocker() }}</span>
+        <span id="close-blocker" class="visually-hidden">{{ closeBlocker() }}</span>
+      }
+      <button type="button" class="btn btn-ghost btn-sm" [class.is-loading]="loading()" [disabled]="loading()" (click)="load()" title="Volver a consultar la caja">Actualizar</button>
+    </div>
+  </header>
+
+  @if (error()) {
+    <div class="inline-alert inline-alert--danger" role="alert"><span>{{ error() }}</span>
+      <button type="button" class="btn btn-secondary btn-sm" (click)="load()">Reintentar</button></div>
+  }
+
+  @if (header(); as box) {
+    <section class="card" aria-label="Resumen de la caja">
+      <div class="box-summary">
+        <dl class="box-facts">
+          <div><dt>Expedientes</dt><dd class="num">{{ n(rows().length || box.recordCount) }}</dd></div>
+          <div><dt>Archivos</dt><dd class="num">{{ n(totals().files) }}</dd></div>
+          <div><dt>Páginas</dt><dd class="num">{{ n(totals().pages) }}</dd></div>
+          <div><dt>Responsable</dt><dd>{{ assignees() || 'Sin asignar' }}</dd></div>
+        </dl>
+        <app-box-timeline [steps]="timeline()" />
+      </div>
+    </section>
+
+    @if (blockingFiles().length) {
+      <section class="banner banner--danger" role="alert" aria-labelledby="blocking-title">
+        <h2 id="blocking-title">{{ blockingFiles().length }} {{ blockingFiles().length === 1 ? 'archivo bloquea' : 'archivos bloquean' }} la caja</h2>
+        <p>Solo se aceptan archivos PDF. Mientras existan estos archivos no se puede iniciar ni finalizar el procesamiento; pide que se reemplacen por PDF.</p>
+        <ul>
+          @for (alert of blockingFiles(); track alert.file.fileId) {
+            <li><app-status-badge [kind]="isTiff(alert.file.normalizedFormat) ? 'tiff' : 'blocked'" [label]="blockedLabel(alert.file.normalizedFormat)" />
+              <span class="code">{{ alert.file.fileName }}</span><span class="muted small">Expediente {{ alert.recordId }}</span></li>
+          }
+        </ul>
+      </section>
+    }
+
+    @if (lowDpiFiles().length) {
+      <section class="banner banner--warning" role="status" aria-labelledby="dpi-title">
+        <h2 id="dpi-title">{{ lowDpiFiles().length }} {{ lowDpiFiles().length === 1 ? 'archivo' : 'archivos' }} por debajo del DPI mínimo
+          @if (pendingDpi()) { <span class="small">· {{ pendingDpi() }} sin excepción</span> }</h2>
+        <p>{{ pendingDpi() ? 'Los archivos sin excepción aprobada por el coordinador bloquean la finalización de la caja.' : 'Todos tienen excepción aprobada; no bloquean el cierre.' }}</p>
+        <ul>
+          @for (alert of lowDpiFiles(); track alert.file.fileId) {
+            <li>
+              <span class="code">{{ alert.file.fileName }}</span>
+              <span class="num">Actual <strong>{{ dpi(alert.file) }}</strong> · requerido <strong>{{ alert.file.requiredMinDpi ?? '—' }}</strong></span>
+              @if (alert.file.hasApprovedDpiOverride) { <app-status-badge kind="dpi-approved" label="Excepción aprobada" /> }
+              @else { <app-status-badge kind="low-dpi" label="Sin excepción" /> }
+              @if (canApproveDpi()) {
+                @if (alert.file.hasApprovedDpiOverride) {
+                  <button type="button" class="btn btn-ghost btn-sm" [class.is-loading]="revoking() === alert.file.fileId" [disabled]="revoking() !== null" (click)="revoke(alert)">Revocar</button>
+                } @else {
+                  <button type="button" class="btn btn-secondary btn-sm" (click)="dpiFile.set(alert)">Aprobar excepción</button>
+                }
+              }
+            </li>
+          }
+        </ul>
+      </section>
+    }
+
+    <section class="card" aria-labelledby="records-title">
+      <header class="card-head">
+        <div>
+          <h2 id="records-title">Expedientes de la caja</h2>
+          <p class="card-sub">Datos del inventario, metadatos del archivo y hallazgos de la IA (páginas con cada predicción).</p>
+        </div>
+        @if (!recordsLoaded() && rows().length) { <span class="loading-note"><span class="spinner" aria-hidden="true"></span> Cargando validaciones…</span> }
+      </header>
+      @if (rows().length) {
+        <app-box-records-table [rows]="rows()" />
+      } @else {
+        <app-empty-state title="La caja no tiene expedientes visibles" text="Puede que se haya reasignado. Actualiza o vuelve a tu bandeja." actionLabel="Actualizar" (action)="load()" />
+      }
+    </section>
+  } @else if (loading()) {
+    <div class="card"><app-skeleton variant="lines" [rows]="3" [columns]="4" label="Cargando caja…" /></div>
+    <div class="card"><app-skeleton [rows]="6" [columns]="8" label="Cargando expedientes…" /></div>
+  }
+</section>
+
+@if (canApproveDpi()) {
+  <app-dpi-exception-dialog [file]="dpiFile()?.file ?? null" [recordId]="dpiFile()?.recordId ?? ''"
+    (closed)="dpiFile.set(null)" (saved)="refreshRecord(dpiFile()?.recordId ?? '')" />
+}

@@ -4,8 +4,6 @@ import { TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
 import { DashboardComponent } from './dashboard.component';
 
-const unlinkedUrl = '/api/dashboard/results/unlinked-files';
-const emptyUnlinked = { items: [], page: 1, pageSize: 25, total: 0 };
 const overviewUrl = '/api/dashboard/production';
 const inventoryUrl = '/api/production/inventory';
 const overview = {
@@ -26,7 +24,6 @@ describe('Consulta del dashboard de producción', () => {
     const http = TestBed.inject(HttpTestingController);
     const fixture = TestBed.createComponent(DashboardComponent);
     fixture.detectChanges();
-    http.expectOne(req => req.url === unlinkedUrl).flush(emptyUnlinked);
     const initial = http.match(request => [overviewUrl, inventoryUrl].includes(request.url));
     expect(initial).toHaveLength(2);
     vi.useFakeTimers();
@@ -43,7 +40,6 @@ describe('Consulta del dashboard de producción', () => {
       await vi.advanceTimersByTimeAsync(349);
       http.expectNone(request => [overviewUrl, inventoryUrl].includes(request.url));
       await vi.advanceTimersByTimeAsync(1);
-      http.expectOne(req => req.url === unlinkedUrl).flush(emptyUnlinked);
       const queries = http.match(request => [overviewUrl, inventoryUrl].includes(request.url));
       expect(queries).toHaveLength(2);
       for (const request of queries) {
@@ -63,7 +59,6 @@ describe('Consulta del dashboard de producción', () => {
     const fixture = TestBed.createComponent(DashboardComponent);
     const dashboard = fixture.componentInstance;
     fixture.detectChanges();
-    http.expectOne(request => request.url === unlinkedUrl).flush(emptyUnlinked);
     http.expectOne(request => request.url === overviewUrl).flush(overview);
     http.expectOne(request => request.url === inventoryUrl).flush(inventory);
     fixture.detectChanges();

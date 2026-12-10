@@ -12,7 +12,6 @@ import { Person, ProductionRecord, RecordLookup, ProductionInventoryBoxPage, Pro
   standalone: true,
   imports: [CommonModule, FormsModule, ProductionTrackingComponent],
   templateUrl: './record-search.component.html',
-  styleUrl: './record-search.component.scss',
 })
 export class RecordSearchComponent implements OnInit {
   private readonly api = inject(ApiService);

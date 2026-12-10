@@ -1,270 +1,84 @@
-<section class="work" aria-labelledby="work-title">
-  <header class="heading">
-    <div>
-      <p>{{ company()?.nombre }}</p>
-      <h1 id="work-title">Mis cajas y expedientes</h1>
+<section class="page quality-page" aria-labelledby="work-title">
+  <header class="page-header">
+    <div class="page-title">
+      <p class="page-eyebrow">{{ company()?.nombre }}</p>
+      <h1 id="work-title">Mi trabajo</h1>
+      <p class="page-sub">Tus cajas asignadas, su avance y la trazabilidad de lo que ya trabajaste.</p>
+    </div>
+    <div class="page-actions">
+      <button type="button" class="btn btn-secondary" [class.is-loading]="metricsLoading() || boxesLoading()" [disabled]="metricsLoading() || boxesLoading()" (click)="reload()">Actualizar</button>
     </div>
   </header>
 
-  <form class="panel filters" (ngSubmit)="apply()" aria-label="Filtrar expedientes">
-    <label class="search">Buscar expediente
-      <input name="search" type="search" [(ngModel)]="search" maxlength="250" placeholder="Caja, ID o nombre del archivo">
-    </label>
-    <label>Estado de revisión
-      <select name="state" [(ngModel)]="state">
-        <option value="all">Todos</option>
-        <option value="pending">Pendiente</option>
-        <option value="in-progress">En revisión</option>
-        <option value="completed">Revisado</option>
-      </select>
-    </label>
-    <label>Lote de auditoría
-      <input name="collection" type="search" [(ngModel)]="collection" maxlength="250" placeholder="ID de colección">
-    </label>
-      <label>Asignación/cierre desde
-      <input name="from" type="date" [(ngModel)]="from" [max]="to || '9999-12-30'">
-    </label>
-      <label>Asignación/cierre hasta
-      <input name="to" type="date" [(ngModel)]="to" [min]="from || '0001-01-01'" max="9999-12-30">
-    </label>
-    <div class="controls">
-      <button class="action" type="submit" [disabled]="loading() || saving()">Aplicar</button>
-      <button class="secondary" type="button" (click)="clear()" [disabled]="saving()">Limpiar</button>
+  <form class="card date-filter" aria-label="Periodo" (ngSubmit)="reload()">
+    <div class="segmented" role="group" aria-label="Periodos rápidos">
+      <button type="button" [attr.aria-pressed]="preset() === 'today'" (click)="applyPreset('today')">Hoy</button>
+      <button type="button" [attr.aria-pressed]="preset() === 'week'" (click)="applyPreset('week')">Esta semana</button>
+      <button type="button" [attr.aria-pressed]="preset() === 'month'" (click)="applyPreset('month')">Este mes</button>
     </div>
+    <label class="date-field">Desde
+      <input name="from" type="date" [(ngModel)]="from" [max]="to || '9999-12-30'" (change)="onDateChange()">
+    </label>
+    <label class="date-field">Hasta
+      <input name="to" type="date" [(ngModel)]="to" [min]="from || '0001-01-01'" max="9999-12-30" (change)="onDateChange()">
+    </label>
+    <span class="chip num" [class.chip--active]="!!from || !!to">{{ rangeLabel() }}</span>
+    @if (from || to) { <button type="button" class="btn btn-ghost btn-sm" (click)="clearDates()">Quitar periodo</button> }
+    @if (from && to && from > to) { <span class="field-help field-help--error" role="alert">La fecha inicial debe ser anterior a la final.</span> }
   </form>
 
-  @if (results(); as data) {
-    <section aria-labelledby="quality-summary">
-      <h2 id="quality-summary">Mi trabajo</h2>
-      <dl class="metrics">
-        <div><dt>Cajas asignadas</dt><dd>{{ number(data.assignedBoxes) }}</dd></div>
-        <div><dt>Archivos asignados</dt><dd>{{ number(data.assignedFiles) }}</dd></div>
-        <div class="complete"><dt>Cajas procesadas</dt><dd>{{ number(data.processedBoxes) }}</dd></div>
-        <div class="complete"><dt>Archivos procesados</dt><dd>{{ number(data.processedFiles) }}</dd></div>
-        <div class="complete"><dt>Imágenes procesadas</dt><dd>{{ number(data.processedImages) }}</dd></div>
-      </dl>
-      <p class="hint">En la bandeja: {{ number(data.pending) }} expedientes pendientes o en revisión · {{ number(data.pendingPages) }} páginas sin predecir.</p>
-    </section>
+  @if (metricsError()) {
+    <div class="inline-alert inline-alert--danger" role="alert"><span>{{ metricsError() }}</span>
+      <button type="button" class="btn btn-secondary btn-sm" (click)="loadMetrics()">Reintentar</button></div>
+  }
+  @if (metrics(); as data) {
+    <dl class="kpi-cards" aria-label="Indicadores del periodo" [class.is-refreshing]="metricsLoading()">
+      <div class="kpi-card kpi-card--primary"><dt>Cajas asignadas</dt><dd class="num">{{ n(data.assignedBoxes) }}</dd></div>
+      <div class="kpi-card kpi-card--primary"><dt>Archivos asignados</dt><dd class="num">{{ n(data.assignedFiles) }}</dd></div>
+      <div class="kpi-card kpi-card--success"><dt>Cajas procesadas</dt><dd class="num">{{ n(data.processedBoxes) }}</dd></div>
+      <div class="kpi-card kpi-card--success"><dt>Archivos procesados</dt><dd class="num">{{ n(data.processedFiles) }}</dd></div>
+      <div class="kpi-card kpi-card--success"><dt>Imágenes procesadas</dt><dd class="num">{{ n(data.processedImages) }}</dd></div>
+    </dl>
+  } @else if (metricsLoading()) {
+    <app-skeleton variant="cards" [rows]="1" [columns]="5" label="Cargando indicadores…" />
   }
 
-  <section class="panel" aria-labelledby="quality-boxes-title">
-    <header class="section-heading"><h2 id="quality-boxes-title">Cajas asignadas</h2><span>{{ number(boxes().length) }}</span></header>
-    @if (boxes().length) {
-      <div class="table-wrap" tabindex="0" role="region" aria-label="Cajas de Calidad">
-        <table><thead><tr><th scope="col">Caja PROC</th><th scope="col">Expedientes</th><th scope="col">Archivos</th>
-          <th scope="col">Páginas</th><th scope="col">Asignación</th><th scope="col">Apertura</th><th scope="col">Inicio</th>
-          <th scope="col">Cierre</th><th scope="col">Estado y alertas</th><th scope="col">Detalle</th></tr></thead>
-          <tbody>@for (box of boxes(); track box.boxCode) {
-            <tr><th scope="row">{{ box.boxCode }}</th><td>{{ number(box.recordCount) }}</td><td>{{ number(box.fileCount) }}</td>
-              <td>{{ number(box.totalPages) }}</td><td>{{ dateTime(box.assignedAt) }}</td>
-              <td>{{ dateTime(box.firstOpenedAt) }}</td><td>{{ dateTime(box.processingStartedAt) }}</td><td>{{ dateTime(box.completedAt) }}</td>
-              <td><span class="state" [attr.data-state]="box.state">{{ states[box.state === 'open' ? 'pending' : box.state] }}</span>
-                @if (box.hasInvalidFormat) { <span class="error">Formato no PDF</span> }
-                @if (box.lowDpiCount) { <span class="dpi-alert">DPI bajo: {{ box.lowDpiCount }}</span> }
-                @if (box.approvedDpiOverridesCount) { <span class="hint">Excepciones: {{ box.approvedDpiOverridesCount }}</span> }
-              </td><td><button #boxButton type="button" class="action" (click)="openBox(box, boxButton)">Abrir caja</button></td></tr>
-          }</tbody>
+  <app-quality-box-list [boxes]="boxes()" [loading]="boxesLoading()" [error]="boxesError()"
+    (filtersChange)="onBoxFilters($event)" (retry)="loadBoxes()" />
+
+  <section class="card" aria-labelledby="worked-title">
+    <header class="card-head">
+      <div>
+        <h2 id="worked-title">Cajas trabajadas</h2>
+        <p class="card-sub">Trazabilidad de apertura, inicio y cierre; los tiempos se calculan entre hitos.</p>
+      </div>
+      <span class="chip num">{{ n(worked().length) }}</span>
+    </header>
+    @if (boxesLoading() && !boxes()) {
+      <app-skeleton [rows]="4" [columns]="7" label="Cargando trazabilidad…" />
+    } @else if (worked().length) {
+      <div class="table-wrapper" role="region" aria-labelledby="worked-title" tabindex="0">
+        <table class="data-table worked-table">
+          <thead><tr><th scope="col">Caja PROC</th><th scope="col">Estado</th><th scope="col">Asignada</th><th scope="col">Abierta</th>
+            <th scope="col">Inicio procesamiento</th><th scope="col">Finalizada</th><th scope="col" class="num">Tiempo de proceso</th>
+            <th scope="col" class="num">Tiempo total</th><th scope="col"><span class="visually-hidden">Abrir</span></th></tr></thead>
+          <tbody>
+            @for (box of worked(); track box.boxCode) {
+              <tr>
+                <th scope="row"><span class="code">{{ box.boxCode }}</span></th>
+                <td><app-status-badge [kind]="box.state" /></td>
+                <td class="nowrap num">{{ dt(box.assignedAt) }}</td><td class="nowrap num">{{ dt(box.firstOpenedAt) }}</td>
+                <td class="nowrap num">{{ dt(box.processingStartedAt) }}</td><td class="nowrap num">{{ dt(box.completedAt) }}</td>
+                <td class="num">{{ duration(box.processingStartedAt, box.completedAt) }}</td>
+                <td class="num">{{ duration(box.assignedAt, box.completedAt) }}</td>
+                <td><a class="btn btn-ghost btn-sm" [href]="boxUrl(box.boxCode)" target="_blank" rel="noopener">Abrir ↗</a></td>
+              </tr>
+            }
+          </tbody>
         </table>
       </div>
-    } @else if (!loading()) { <p class="empty">No hay cajas asignadas para estos filtros.</p> }
+    } @else {
+      <app-empty-state title="Aún no has trabajado cajas en este periodo" text="Abre una caja de la lista para registrar su apertura e iniciar el procesamiento." />
+    }
   </section>
-
-  <div class="workspace">
-    <section class="panel queue" aria-labelledby="quality-queue">
-      <header class="section-heading">
-        <h2 id="quality-queue">Bandeja de expedientes</h2>
-        @if (results(); as data) { <span>{{ number(data.total) }} {{ data.total === 1 ? 'expediente' : 'expedientes' }}</span> }
-      </header>
-      <p class="work-status" role="status">{{ loading() ? 'Consultando tus asignaciones…' : message() }}</p>
-      @if (error()) {
-        <p class="error" role="alert">{{ error() }}</p>
-        <button type="button" class="secondary" (click)="load(page())">Reintentar</button>
-      }
-      @if (results(); as data) {
-        @if (selectedIds().size) {
-          <div class="batch">
-            <span>{{ selectedIds().size }} {{ selectedIds().size === 1 ? 'seleccionado' : 'seleccionados' }}</span>
-            <button type="button" class="secondary" [disabled]="saving() || !eligible('start').length"
-                    (click)="save('start', eligible('start'))">Iniciar pendientes</button>
-            <button type="button" class="action" [disabled]="saving() || !eligible('complete').length"
-                    (click)="save('complete', eligible('complete'))">Completar en revisión</button>
-          </div>
-        }
-        @if (data.items.length) {
-          <div class="table-wrap" tabindex="0" role="region" aria-label="Expedientes asignados">
-            <table>
-              <thead><tr><th scope="col"><span class="sr-only">Selección</span></th><th scope="col">Caja / expediente</th>
-                <th scope="col">Estado</th><th scope="col">Páginas</th><th scope="col">Recepción</th></tr></thead>
-              <tbody>
-                @for (item of data.items; track item.id) {
-                  <tr [class.current]="selected()?.id === item.id">
-                    <td><input type="checkbox" [attr.aria-label]="'Seleccionar ' + item.id"
-                      [checked]="selectedIds().has(item.id)" [disabled]="saving() || loading() || item.state === 'completed'"
-                      (change)="select(item.id, $any($event.target).checked)"></td>
-                    <th scope="row">
-                      <span class="box">{{ item.box }}</span>
-                      <button #recordButton type="button" class="record" [attr.aria-pressed]="selected()?.id === item.id"
-                        (click)="open(item, recordButton)">{{ item.id }}</button>
-                      <small>{{ item.fileName || 'Sin archivo vinculado' }}</small>
-                    </th>
-                    <td><span class="state" [attr.data-state]="item.state">{{ states[item.state] }}</span></td>
-                    <td>{{ item.pages === null ? '—' : number(item.pages) }}</td>
-                    <td>{{ date(item.receptionDate) }}</td>
-                  </tr>
-                }
-              </tbody>
-            </table>
-          </div>
-        } @else if (!loading() && !error()) {
-          <p class="empty">No hay expedientes asignados para estos filtros.</p>
-        }
-        @if (data.total > pageSize || page() > 1) {
-          <nav class="pager" aria-label="Páginas de expedientes">
-            <button type="button" class="secondary" [disabled]="page() === 1 || loading() || saving()" (click)="load(page() - 1)">Anterior</button>
-            <span>Página {{ page() }}</span>
-            <button type="button" class="secondary" [disabled]="page() * pageSize >= data.total || loading() || saving()" (click)="load(page() + 1)">Siguiente</button>
-          </nav>
-        }
-      }
-    </section>
-
-    <section class="panel detail" aria-labelledby="quality-detail">
-      <header class="section-heading">
-        <h2 #detailHeading id="quality-detail" tabindex="-1">{{ boxDetail() ? 'Detalle de caja · ' + boxDetail() : 'Detalle del expediente' }}</h2>
-        @if (selected()) { <button type="button" class="secondary" (click)="closeFromDetail()">Cerrar</button> }
-      </header>
-      @if (boxDetail()) {
-        <div class="batch">
-          <button type="button" class="secondary" [disabled]="saving()" (click)="reviewBox('start')">Iniciar caja</button>
-          <button type="button" class="action" [disabled]="saving() || boxes().find(box => box.boxCode === boxDetail())?.canClose !== true"
-            (click)="reviewBox('complete')">Cerrar caja</button>
-        </div>
-      }
-      @if (selected(); as item) {
-        <div class="detail-overview">
-          <span class="box">{{ item.box }}</span>
-          <h3>{{ item.id }}</h3>
-          <span class="state" [attr.data-state]="item.state">{{ states[item.state] }}</span>
-          <dl>
-            <div><dt>Archivo</dt><dd>{{ item.fileName || 'Sin archivo vinculado' }}</dd></div>
-            <div><dt>Lote de auditoría</dt><dd>{{ item.collection || 'Sin colección' }}</dd></div>
-          </dl>
-          @if (recordInfo()?.record; as inventory) {
-            <h3>Datos del inventario</h3>
-            <dl class="inventory-facts">
-              <div><dt>Caja PYS</dt><dd>{{ inventory.pysBox || '—' }}</dd></div>
-              <div><dt>Serie o subserie</dt><dd>{{ inventory.seriesOrSubseries || '—' }}</dd></div>
-              <div><dt>Unidad de almacenamiento</dt><dd>{{ inventory.storageUnit || '—' }}</dd></div>
-              <div><dt>Tipo y número</dt><dd>{{ inventory.type }} {{ inventory.number }}</dd></div>
-              <div><dt>Líder</dt><dd>{{ inventory.leaderName || '—' }}</dd></div>
-              <div><dt>Observaciones</dt><dd>{{ inventory.observations || '—' }}</dd></div>
-              <div><dt>Adicionales</dt><dd>{{ inventory.additional || '—' }}</dd></div>
-            </dl>
-          }
-          @if (fileMetadata(); as metadata) {
-            <h3>Metadatos del archivo</h3>
-            <dl class="inventory-facts">
-              <div><dt>Formato</dt><dd>{{ metadata.fileFormat || 'No informado' }}</dd></div>
-              <div><dt>DPI</dt><dd>{{ metadata.dpiX ?? '—' }} × {{ metadata.dpiY ?? '—' }}</dd></div>
-              <div><dt>Páginas</dt><dd>{{ metadata.pages ?? '—' }}</dd></div>
-              <div><dt>Tamaño</dt><dd>{{ metadata.sizeBytes ?? '—' }} bytes</dd></div>
-              <div><dt>OCR</dt><dd>{{ metadata.hasOcr === null ? 'No informado' : metadata.hasOcr ? 'Sí' : 'No' }}</dd></div>
-              <div><dt>Compresión</dt><dd>{{ metadata.compression || '—' }}</dd></div>
-            </dl>
-          }
-          @if (recordInfo()?.notes?.length) {
-            <h3>Notas y observaciones</h3>
-            <ul class="quality-trace">@for (note of recordInfo()!.notes; track note.id) {
-              <li><strong>{{ note.kind === 'Missing' ? 'Faltante' : 'Observación' }}</strong> · {{ dateTime(note.createdAt) }} · {{ note.text }}</li>
-            }</ul>
-          }
-          @if (validationError()) { <p class="error" role="alert">{{ validationError() }}</p> }
-          @if (validation(); as checks) {
-            <h3 class="trace-title">Trazabilidad</h3>
-            <ol class="quality-trace">
-              @if (checks.tracking.openedAt) {
-                <li><strong>Apertura</strong> · {{ dateTime(checks.tracking.openedAt) }} · {{ checks.tracking.openedByUsername || 'Autor no registrado' }}</li>
-              }
-              @if (checks.tracking.startedAt) {
-                <li><strong>Inicio</strong> · {{ dateTime(checks.tracking.startedAt) }} · {{ checks.tracking.startedByUsername || 'Autor no registrado' }}</li>
-              }
-              @if (checks.tracking.completedAt) {
-                <li><strong>Cierre</strong> · {{ dateTime(checks.tracking.completedAt) }} · {{ checks.tracking.completedByUsername || 'Autor no registrado' }}</li>
-              }
-              @if (!checks.tracking.openedAt && !checks.tracking.startedAt && !checks.tracking.completedAt) {
-                <li>Sin hitos registrados</li>
-              }
-            </ol>
-            @if (checks.hasInvalidFormat) {
-              <p class="error" role="alert">No se puede iniciar ni cerrar mientras existan archivos que no sean PDF.</p>
-            }
-            @if (checks.lowDpiCount) {
-              <p class="dpi-alert" role="status">{{ checks.lowDpiCount }} archivo(s) por debajo del mínimo DPI; {{ checks.approvedDpiOverridesCount }} excepción(es) aprobada(s).</p>
-            }
-            @if (checks.unknownDpiCount) {
-              <p class="dpi-alert" role="status">No se detectó DPI en {{ checks.unknownDpiCount }} archivo(s). Esta alerta no bloquea el cierre.</p>
-            }
-            @if (checks.files.length) {
-              <ul class="validation-list" aria-label="Validaciones de archivos">
-                @for (file of checks.files; track file.fileId) {
-                  <li [class.invalid-file]="file.hasInvalidFormat" [class.low-dpi-file]="file.hasLowDpi && !file.hasApprovedDpiOverride" [class.approved-file]="file.hasApprovedDpiOverride">
-                    <strong>{{ file.fileName }}</strong>
-                    <span>{{ file.normalizedFormat || 'Formato no detectado' }}</span>
-                    <span>DPI {{ file.dpiX ?? '—' }} × {{ file.dpiY ?? '—' }}{{ file.requiredMinDpi ? ' · mínimo ' + file.requiredMinDpi : '' }}</span>
-                    <span>{{ file.pages ?? '—' }} páginas · {{ file.sizeBytes ?? '—' }} bytes · OCR {{ file.hasOcr === null ? 'sin dato' : file.hasOcr ? 'sí' : 'no' }}</span>
-                    <span>Compresión {{ file.compression || '—' }}</span>
-                    @if (file.hasApprovedDpiOverride) { <span>Excepción aprobada</span> }
-                    @if (file.hasUnknownDpi) { <span>DPI no detectado</span> }
-                  </li>
-                }
-              </ul>
-            }
-          }
-          @if (item.state !== 'completed') {
-            <button class="action" type="button" [disabled]="saving()"
-              (click)="save(item.state === 'pending' ? 'start' : 'complete', [item.id])">
-              {{ item.state === 'pending' ? 'Iniciar revisión' : 'Completar revisión' }}
-            </button>
-          }
-        </div>
-        <h3 class="pages-title">Páginas y hallazgos</h3>
-        <p class="work-status" role="status">{{ detailLoading() ? 'Consultando páginas…' : '' }}</p>
-        @if (detailError()) {
-          <p class="error" role="alert">{{ detailError() }}</p>
-          <button type="button" class="secondary" (click)="loadPages(detail()?.page ?? 1)">Reintentar</button>
-        }
-        @if (detail(); as pages) {
-          @if (pages.pages.length) {
-            <div class="table-wrap" tabindex="0" role="region" aria-label="Predicciones por página">
-              <table>
-                <thead><tr><th scope="col">Pág.</th><th scope="col">Hallazgos</th><th scope="col">Confianza mínima</th></tr></thead>
-                <tbody>
-                  @for (entry of pages.pages; track entry.page) {
-                    <tr>
-                      <th scope="row">{{ entry.page }}</th>
-                      <td>{{ entry.prediction ? findings(entry.prediction) : 'Sin predicción' }}</td>
-                      <td>{{ confidence(entry.prediction) }}</td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
-            </div>
-            @if ((pages.totalPages ?? 0) > (pages.pageSize ?? 50)) {
-              <nav class="pager" aria-label="Grupos de páginas del archivo">
-                <button type="button" class="secondary" [disabled]="detailLoading() || (pages.page ?? 1) === 1"
-                  (click)="loadPages((pages.page ?? 1) - 1)">Anterior</button>
-                <span>Grupo {{ pages.page ?? 1 }}</span>
-                <button type="button" class="secondary" [disabled]="detailLoading() || (pages.page ?? 1) * (pages.pageSize ?? 50) >= (pages.totalPages ?? 0)"
-                  (click)="loadPages((pages.page ?? 1) + 1)">Siguiente</button>
-              </nav>
-            }
-          } @else if (!detailLoading()) {
-            <p class="empty">Este expediente aún no tiene páginas disponibles.</p>
-          }
-        }
-      } @else {
-        <p class="empty">Selecciona un expediente de la bandeja para ver sus páginas y revisar el archivo.</p>
-      }
-    </section>
-  </div>
 </section>

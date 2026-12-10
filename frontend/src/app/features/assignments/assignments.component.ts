@@ -1,3 +1,4 @@
+import { ToastService } from '../../shared/toast.service';
 import { CommonModule } from '@angular/common';
 import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -10,6 +11,7 @@ import { AssignmentImportSummary, AssignmentOutcome, AssignmentRow, AuditResultF
 })
 export class AssignmentsComponent {
   private readonly api = inject(ApiService);
+  private readonly toast = inject(ToastService);
   readonly rows = signal<AssignmentRow[]>([]);
   readonly users = signal<UserAccount[]>([]);
   readonly recipients = computed(() => this.users().filter(user => !user.isSuperAdmin && user.role === 'user'));
@@ -157,7 +159,7 @@ export class AssignmentsComponent {
         this.selected.update(selected => selected.filter(id => !ids.includes(id)));
         this.selectionNotice.set('');
         const assigned = result.results.filter(item => item.status === 'assigned').length;
-        this.message.set(`${assigned} registro(s) asignado(s). Revisa el resultado de cada ID.`);
+        this.toast.success(`${assigned} registro(s) asignado(s). Revisa el resultado de cada ID.`);
         this.busy.set(false); this.load(true);
       },
       error: error => { this.busy.set(false); this.fail(error); },
@@ -192,7 +194,7 @@ export class AssignmentsComponent {
     this.api.uploadAssignments(file).subscribe({
       next: result => {
         this.importResult.set(result); this.importing.set(false);
-        this.message.set(`Filas aceptadas: ${result.acceptedRows}. Rechazadas: ${result.rejectedRows}.`);
+        this.toast.success(`Filas aceptadas: ${result.acceptedRows}. Rechazadas: ${result.rejectedRows}.`);
         this.clearSelection(); this.load(true);
       },
       error: error => {

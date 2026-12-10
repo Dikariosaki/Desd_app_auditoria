@@ -1,3 +1,4 @@
+import { ToastService } from '../../shared/toast.service';
 import { CommonModule } from '@angular/common';
 import { ChangeDetectorRef, Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -5,16 +6,18 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { AuthService } from '../../core/auth.service';
 import { ApiService } from '../../core/api.service';
 import { LeaderMapping, UserAccount } from '../../core/models';
+import { CompanySettingsComponent } from './company-settings.component';
 
 @Component({
   selector: 'app-admin-panel',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, CompanySettingsComponent],
   templateUrl: './admin-panel.component.html',
   styleUrl: './admin-panel.component.scss',
 })
 export class AdminPanelComponent {
   private readonly api = inject(ApiService);
+  private readonly toast = inject(ToastService);
   readonly empresa = inject(AuthService).empresa;
   private readonly changeDetector = inject(ChangeDetectorRef);
   readonly users = signal<UserAccount[]>([]);
@@ -114,7 +117,7 @@ export class AdminPanelComponent {
     if (this.password.length < 12) { this.createUserError.set('La contraseña inicial debe tener al menos 12 caracteres.'); return; }
     this.busy.set(true);
     this.api.createUser({ username: this.username.trim(), password: this.password, role: this.role }).subscribe({
-      next: () => { this.busy.set(false); this.username = ''; this.password = ''; this.message.set('Cuenta creada.'); dialog.close(); this.reload(); },
+      next: () => { this.busy.set(false); this.username = ''; this.password = ''; this.toast.success('Cuenta creada.'); dialog.close(); this.reload(); },
       error: error => { this.busy.set(false); this.createUserError.set(this.errorMessage(error)); },
     });
   }
@@ -182,7 +185,7 @@ export class AdminPanelComponent {
     if (!this.leader.trim() || !this.leaderUserId || this.mappingBusy()) return;
     this.mappingBusy.set(true);
     this.api.saveLeaderMapping(this.leader, Number(this.leaderUserId)).subscribe({
-      next: saved => { this.mappingBusy.set(false); this.leader = ''; this.leaderUserId = ''; this.mappings.update(rows => [...rows.filter(row => row.leaderKey !== saved.leaderKey), saved].sort((a, b) => a.leaderName.localeCompare(b.leaderName))); this.message.set('Referencia de líder guardada.'); },
+      next: saved => { this.mappingBusy.set(false); this.leader = ''; this.leaderUserId = ''; this.mappings.update(rows => [...rows.filter(row => row.leaderKey !== saved.leaderKey), saved].sort((a, b) => a.leaderName.localeCompare(b.leaderName))); this.toast.success('Referencia de líder guardada.'); },
       error: error => { this.mappingBusy.set(false); this.fail(error); },
     });
   }
@@ -202,7 +205,7 @@ export class AdminPanelComponent {
     const managerId = Number(this.managerId);
     const request = add ? this.api.addManagerUser(managerId, userId) : this.api.removeManagerUser(managerId, userId);
     request.subscribe({
-      next: () => { this.teamBusy.set(false); this.loadTeam(); this.message.set(add ? 'Usuario agregado al equipo.' : 'Usuario retirado del equipo.'); },
+      next: () => { this.teamBusy.set(false); this.loadTeam(); this.toast.success(add ? 'Usuario agregado al equipo.' : 'Usuario retirado del equipo.'); },
       error: error => { this.teamBusy.set(false); this.fail(error); },
     });
   }

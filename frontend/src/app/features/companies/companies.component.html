@@ -43,7 +43,7 @@
           <label for="company-min-dpi">DPI mínimo permitido</label>
           <input id="company-min-dpi" name="minDpi" type="number" [(ngModel)]="minDpi"
             min="0" step="1" aria-describedby="company-min-dpi-hint">
-          <p id="company-min-dpi-hint" class="hint">Cero o vacío desactiva la validación.</p>
+          <p id="company-min-dpi-hint" class="hint">En Calidad bloquea finalizar una caja si algún archivo tiene menos DPI que este valor, salvo excepción aprobada por el coordinador. Cero o vacío desactiva la validación.</p>
         </div>
         <label class="checkbox"><input name="active" type="checkbox" [(ngModel)]="active"> Empresa activa</label>
       </fieldset>

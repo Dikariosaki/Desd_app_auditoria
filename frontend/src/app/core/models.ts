@@ -141,6 +141,8 @@ export interface ProductionInventoryBoxPage {
   totalFiles: number;
   processedFiles: number;
   completedBoxes: number;
+  totalPages: number;
+  processedPages: number;
   unassignedFiles: number;
   pendingFiles: number;
   pendingPages: number;
@@ -446,4 +448,21 @@ export interface UnlinkedAuditFilePage {
   page: number;
   pageSize: number;
   total: number;
+}
+
+/** Company-level settings editable by the company Admin (GET/PUT api/admin/company/settings). */
+export interface CompanyQualitySettings {
+  minDpi: number | null;
+}
+
+/** Per-analyst load and progress (GET api/production/coordinator/analysts). */
+export interface CoordinatorAnalystLoad {
+  userId: number;
+  userName: string;
+  assignedBoxes: number;
+  finishedBoxes: number;
+  assignedFiles: number;
+  processedFiles: number;
+  assignedPages?: number | null;
+  processedPages?: number | null;
 }

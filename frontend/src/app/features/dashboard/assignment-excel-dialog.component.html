@@ -1,0 +1,76 @@
+<app-modal [open]="open()" title="Asignar cajas desde Excel" [wide]="true" [busy]="uploading()" (closed)="close()"
+  subtitle="Asigna o reasigna cajas completas o expedientes puntuales a usuarios de calidad.">
+  <ol class="stepper" aria-label="Pasos">
+    <li [class.is-active]="step() === 1" [class.is-done]="step() === 2">
+      <button type="button" (click)="step.set(1)" [disabled]="uploading()" [attr.aria-current]="step() === 1 ? 'step' : null">
+        <span class="step-index">1</span>Descargar plantilla</button>
+    </li>
+    <li [class.is-active]="step() === 2">
+      <button type="button" (click)="step.set(2)" [disabled]="uploading()" [attr.aria-current]="step() === 2 ? 'step' : null">
+        <span class="step-index">2</span>Subir y revisar</button>
+    </li>
+  </ol>
+
+  @if (step() === 1) {
+    <div class="step-panel">
+      <p>La plantilla tiene estas columnas:</p>
+      <ul class="column-list">
+        <li><code>CAJA PROC</code> (o <code>CAJA</code>) <span class="muted">obligatoria</span></li>
+        <li><code>ID</code> <span class="muted">opcional: vacío asigna toda la caja; con valor, solo ese expediente</span></li>
+        <li><code>USUARIO</code> <span class="muted">username o ID numérico de la cuenta de calidad</span></li>
+        <li><code>OBSERVACION</code> <span class="muted">opcional, queda en el historial</span></li>
+      </ul>
+      <p class="callout">Las filas con error se rechazan una por una y las válidas se aplican. Si otra persona cambió la misma caja durante la carga, no se aplica ningún cambio y debes volver a subir el archivo.</p>
+    </div>
+  } @else {
+    <div class="step-panel">
+      <label class="dropzone" [class.is-dragging]="dragging()" [class.has-file]="!!file()"
+        (dragover)="$event.preventDefault(); dragging.set(true)" (dragleave)="dragging.set(false)" (drop)="drop($event)">
+        <input type="file" class="visually-hidden" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          [disabled]="uploading()" (change)="pick($event)" aria-describedby="excel-file-help">
+        @if (file(); as selected) {
+          <strong>{{ selected.name }}</strong><span class="muted">{{ fileSize(selected.size) }} · haz clic para cambiar</span>
+        } @else {
+          <strong>Arrastra el archivo .xlsx aquí</strong><span class="muted">o haz clic para seleccionarlo</span>
+        }
+      </label>
+      <p id="excel-file-help" class="field-help" [class.field-help--error]="!!fileError()">{{ fileError() || 'Solo .xlsx, hasta 10 MB.' }}</p>
+
+      @if (result(); as summary) {
+        <div class="import-summary" role="status">
+          <div class="summary-stat summary-stat--success"><span>Filas aceptadas</span><strong class="num">{{ number(summary.acceptedRows) }}</strong></div>
+          <div class="summary-stat" [class.summary-stat--danger]="summary.rejectedRows > 0"><span>Filas rechazadas</span><strong class="num">{{ number(summary.rejectedRows) }}</strong></div>
+        </div>
+        @if (summary.errors.length) {
+          <div class="table-wrapper table-wrapper--sm" role="region" aria-label="Errores por fila" tabindex="0">
+            <table class="data-table">
+              <thead><tr><th scope="col" class="num">Fila</th><th scope="col">ID</th><th scope="col">Error</th></tr></thead>
+              <tbody>
+                @for (issue of summary.errors; track $index) {
+                  <tr><td class="num">{{ issue.rowNumber }}</td><td><code>{{ issue.id || '—' }}</code></td><td>{{ issue.message }}</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else {
+          <p class="callout callout--success">Todas las filas se aplicaron correctamente.</p>
+        }
+      }
+    </div>
+  }
+
+  <ng-container modal-footer>
+    @if (step() === 1) {
+      <button type="button" class="btn btn-ghost" (click)="step.set(2)">Ya tengo la plantilla</button>
+      <button type="button" class="btn btn-primary" [class.is-loading]="downloading()" [disabled]="downloading()" (click)="downloadTemplate()">
+        Descargar plantilla
+      </button>
+    } @else {
+      <button type="button" class="btn btn-secondary" [disabled]="uploading()" (click)="close()">{{ result() ? 'Cerrar' : 'Cancelar' }}</button>
+      <button type="button" class="btn btn-primary" [class.is-loading]="uploading()" [disabled]="!file() || uploading()" (click)="upload()"
+        [attr.title]="file() ? null : 'Selecciona un archivo .xlsx primero'">
+        {{ uploading() ? 'Validando y aplicando…' : 'Subir y aplicar' }}
+      </button>
+    }
+  </ng-container>
+</app-modal>

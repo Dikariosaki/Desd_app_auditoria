@@ -77,7 +77,7 @@ export class ImportCenterComponent {
         link.click();
         URL.revokeObjectURL(url);
       },
-      error: () => { loading.set(false); this.error.set('No se pudo descargar la plantilla. IntÃ©ntalo de nuevo.'); },
+      error: () => { loading.set(false); this.error.set('No se pudo descargar la plantilla. Inténtalo de nuevo.'); },
     });
   }
 }

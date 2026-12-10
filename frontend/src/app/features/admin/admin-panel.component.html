@@ -22,6 +22,8 @@
       <article class="overview-tile overview-admin"><span class="overview-mark" aria-hidden="true">✳</span><div><span class="overview-label">Coordinadores de calidad</span><strong>{{ adminUsers() }}</strong></div><span class="overview-footnote">Gestión de la empresa</span></article>
     </section>
 
+    @if ((empresa()?.id ?? 0) > 0) { <app-company-settings /> }
+
     <section class="admin-section users-card bento-card" aria-labelledby="users-title">
       <div class="section-head"><div><p class="eyebrow">Directorio</p><h3 id="users-title">Cuentas de usuario</h3><p class="section-description">Selecciona una tarjeta para consultar o modificar la cuenta.</p></div><div class="section-actions"><button type="button" class="secondary refresh-button" [disabled]="usersLoading() || mappingsLoading()" (click)="reload()">Actualizar</button><button type="button" class="primary create-user-button" aria-haspopup="dialog" aria-controls="create-user-form" (click)="openCreateUser(createUserDialog)">Crear usuario</button></div></div>
       <p class="loading-state" role="status" aria-live="polite" *ngIf="usersLoading()">Cargando cuentas…</p>
