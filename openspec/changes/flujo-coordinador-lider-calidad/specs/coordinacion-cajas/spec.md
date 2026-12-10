@@ -61,3 +61,32 @@ La API SHALL exponer `GET /api/production/assignments/template` y `POST /api/pro
 
 - **WHEN** un expediente comienza a revisarse entre la lectura y la escritura de la asignación
 - **THEN** el responsable vigente se conserva y la fila informa el conflicto
+
+### Requirement: Asignación de cajas a coordinadores por el Administrador
+
+El Administrador (super-admin con empresa activa) SHALL poder asignar cajas completas a un coordinador de calidad activo de la empresa, por pantalla o Excel, y el coordinador SHALL ver y repartir a usuarios de calidad únicamente las cajas que le asignaron.
+
+#### Scenario: Asignar y aislar por coordinador
+
+- **WHEN** el Administrador asigna una caja a un coordinador
+- **THEN** solo ese coordinador la ve en su tablero, bandejas y asignaciones, y otro coordinador no
+
+#### Scenario: Caja ajena
+
+- **WHEN** un coordinador intenta asignar a calidad un expediente de una caja que no le pertenece
+- **THEN** la operación responde `forbidden` y no cambia la asignación
+
+#### Scenario: Reasignar o quitar coordinador
+
+- **WHEN** el Administrador reasigna o quita el coordinador de una caja
+- **THEN** se conserva la asignación a calidad ya hecha y el cambio queda registrado en el historial
+
+#### Scenario: Solo el Administrador asigna coordinadores
+
+- **WHEN** un coordinador o usuario de calidad intenta asignar una caja a un coordinador
+- **THEN** recibe 403
+
+#### Scenario: Excel de coordinadores
+
+- **WHEN** se sube un archivo con cajas desconocidas, coordinadores inexistentes o cajas repetidas
+- **THEN** esas filas se rechazan con su motivo y las válidas se aplican

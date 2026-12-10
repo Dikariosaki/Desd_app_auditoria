@@ -41,3 +41,10 @@
 - [x] 5.7 Optimizar consultas: la vista `production_load_evidence` interpreta un item de `result_item` por archivo (migración 12) en vez de 284 mil con OPENJSON, y el dashboard del coordinador materializa la evidencia una vez. Vista de ~3,8 s a ~0,45 s con resultado idéntico; Mi Trabajo ~0,5 s por consulta y dashboard ~0,6 s.
 - [x] 5.8 Dividir `EfProductionRepository` (2.157 líneas) en clases parciales por área en `Persistence/Repository/` (Users, Empresas, Entries, Quality, Coordinator, Inventory, Imports, Audit, Sql); sin cambios de comportamiento.
 - [x] 5.9 Separar `IProductionRepository`/`EfProductionRepository` en 9 interfaces y clases por área (User, Empresa, Entry, Quality, Coordinator, Inventory, Import, Assignment, Audit) con helpers compartidos en `Persistence/Repositories/Shared`; servicios, DI y pruebas adaptados sin cambios de comportamiento.
+
+## 6. Cascada Administrador → Coordinador → Usuario de calidad
+
+- [x] 6.1 Migración 13: columnas `coordinator_user_id`, `coordinator_assigned_at`, `coordinator_assigned_by_user_id` en `production_record` con 2 FK e índice por empresa y coordinador (sin tablas nuevas).
+- [x] 6.2 El Administrador asigna cajas completas a un coordinador por pantalla (`coordinacion`) y Excel; cada cambio queda en `activity_event` (`COORDINATOR_ASSIGNED`/`COORDINATOR_UNASSIGNED`).
+- [x] 6.3 El coordinador solo ve, mide y reparte a calidad las cajas que le asignaron; el resto responde `forbidden`.
+- [ ] 6.4 Ejecutar `dotnet test` en un equipo sin bloqueo de Windows Application Control y la verificación manual de punta a punta.
