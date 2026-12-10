@@ -19,63 +19,64 @@
     </div>
   }
 
-  <div class="toolbar">
-    <form class="filters" (ngSubmit)="load()" aria-label="Filtros de cajas">
-      <div class="form-row"><label for="as-query">Caja PROC o líder</label>
-        <input id="as-query" name="query" type="search" [(ngModel)]="query" maxlength="250" placeholder="Buscar caja"></div>
-      <div class="form-row"><label for="as-state">Asignación</label>
-        <select id="as-state" name="state" [ngModel]="state()" (ngModelChange)="state.set($event)">
-          <option value="all">Todas</option><option value="unassigned">Con expedientes sin asignar</option><option value="assigned">Totalmente asignadas</option>
-        </select></div>
-      <div class="form-row"><label for="as-resp">Responsable</label>
-        <select id="as-resp" name="responsible" [ngModel]="responsible()" (ngModelChange)="responsible.set($event)">
-          <option value="">Todos</option>
-          @for (user of recipients(); track user.id) { <option [value]="user.id">{{ user.username }}</option> }
-        </select></div>
-      <div class="filter-actions">
-        <button type="submit" class="btn btn-primary btn-sm">Buscar</button>
-        <button type="button" class="btn btn-ghost btn-sm" (click)="clearFilters()">Limpiar</button>
-      </div>
-    </form>
-    <div class="assign-bar" role="group" aria-label="Asignar selección">
-      <div class="form-row"><label for="as-target">Asignar {{ n(selected().size) }} cajas a</label>
-        <select id="as-target" name="target" [(ngModel)]="target" [disabled]="busy()">
-          <option value="">Selecciona un usuario de calidad</option>
-          @for (user of recipients(); track user.id) { <option [value]="user.id">{{ user.username }}</option> }
-        </select></div>
-      <button type="button" class="btn btn-primary" [class.is-loading]="busy()" [disabled]="!canAssign()" (click)="assign()">Asignar cajas</button>
-    </div>
-    <p class="selection-note">Máximo {{ n(limit) }} cajas por operación. Los expedientes ya iniciados o finalizados no se reasignan.</p>
-    @if (problems().length) {
-      <ul class="inline-alert inline-alert--warning outcome-list selection-note" role="alert">
-        @for (item of problems(); track item.boxCode) { <li><code>{{ item.boxCode }}</code> · {{ problem(item) }}</li> }
-      </ul>
-    }
-  </div>
-
-  <section aria-labelledby="assignment-table-title">
+  <section class="card board" aria-labelledby="assignment-table-title">
     <h2 id="assignment-table-title" class="visually-hidden">Mis cajas</h2>
+    <div class="board-tools">
+      <label class="search-field" for="as-query">
+        <span class="visually-hidden">Buscar caja o líder</span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+        <input id="as-query" type="search" [ngModel]="query()" (ngModelChange)="query.set($event)" maxlength="250"
+          placeholder="Buscar por caja o líder…" autocomplete="off">
+      </label>
+      <div class="segmented" role="group" aria-label="Estado de asignación">
+        <button type="button" [attr.aria-pressed]="state() === 'all'" (click)="state.set('all')">Todas <span class="num">{{ n(counts().all) }}</span></button>
+        <button type="button" [attr.aria-pressed]="state() === 'unassigned'" (click)="state.set('unassigned')">Por asignar <span class="num">{{ n(counts().unassigned) }}</span></button>
+        <button type="button" [attr.aria-pressed]="state() === 'assigned'" (click)="state.set('assigned')">Asignadas <span class="num">{{ n(counts().assigned) }}</span></button>
+      </div>
+      <div class="filter-field filter-select-field responsible-filter">
+        <mat-form-field class="filter-select" appearance="outline" subscriptSizing="dynamic">
+          <mat-select appSearchableSelect panelClass="dashboard-filter-panel" aria-label="Filtrar por responsable" placeholder="Responsable: todos"
+            [ngModel]="responsible()" (ngModelChange)="responsible.set($event)">
+            <mat-option value="">Responsable: todos</mat-option>
+            @for (user of recipients(); track user.id) { <mat-option [value]="user.id.toString()">{{ user.username }}</mat-option> }
+          </mat-select>
+        </mat-form-field>
+      </div>
+      @if (hasFilters()) { <button type="button" class="link-btn" (click)="clearFilters()">Limpiar filtros</button> }
+    </div>
+
+    <div class="quick-actions">
+      <span class="muted">{{ n(visible().length) }} {{ visible().length === 1 ? 'caja' : 'cajas' }}</span>
+      <button type="button" class="link-btn" [disabled]="!counts().unassigned" (click)="selectUnassigned()">Seleccionar las que faltan por asignar</button>
+    </div>
+
     @if (error()) {
       <p class="inline-alert inline-alert--danger" role="alert">{{ error() }}</p>
     } @else if (loading() && !boxes()) {
       <app-skeleton [rows]="6" [columns]="7" label="Cargando cajas…" />
     } @else if (visible().length) {
       <div class="table-wrapper" role="region" aria-label="Mis cajas" tabindex="0" [class.is-refreshing]="loading()">
-        <table class="data-table">
+        <table class="data-table data-table--interactive">
           <thead><tr>
-            <th scope="col"><input type="checkbox" [checked]="allSelected()" (change)="toggleAll()" aria-label="Seleccionar todas las cajas"></th>
+            <th scope="col"><input type="checkbox" [checked]="allSelected()" (change)="toggleAll()" aria-label="Seleccionar todas las cajas visibles"></th>
             <th scope="col">Caja PROC</th><th scope="col">Líder</th><th scope="col" class="num">Expedientes</th>
-            <th scope="col" class="num">Sin asignar</th><th scope="col">Responsables</th><th scope="col">Estado</th>
+            <th scope="col" class="col-progress">Asignación</th><th scope="col">Responsables</th><th scope="col">Estado</th>
           </tr></thead>
           <tbody>
             @for (box of visible(); track box.boxCode) {
-              <tr [class.is-selected]="selected().has(box.boxCode)">
-                <td><input type="checkbox" [checked]="selected().has(box.boxCode)" (change)="toggle(box.boxCode)" [attr.aria-label]="'Seleccionar caja ' + box.boxCode"></td>
+              <tr [class.is-selected]="selected().has(box.boxCode)" (click)="toggle(box.boxCode)">
+                <td (click)="$event.stopPropagation()"><input type="checkbox" [checked]="selected().has(box.boxCode)" (change)="toggle(box.boxCode)" [attr.aria-label]="'Seleccionar caja ' + box.boxCode"></td>
                 <td><strong>{{ box.boxCode }}</strong></td>
                 <td class="truncate" [attr.title]="box.leaders.join(', ')">{{ box.leaders.join(', ') || '—' }}</td>
                 <td class="num">{{ n(box.recordCount) }}</td>
-                <td class="num" [class.text-warning]="box.unassignedRecords > 0">{{ n(box.unassignedRecords) }}</td>
-                <td class="truncate" [attr.title]="responsibles(box)">{{ responsibles(box) || '—' }}</td>
+                <td class="col-progress">
+                  <div class="progress-bar progress-bar--sm" role="progressbar" [attr.aria-valuenow]="progress(box)" aria-valuemin="0" aria-valuemax="100" [attr.aria-label]="'Asignación de la caja ' + box.boxCode"><span [style.width.%]="progress(box)"></span></div>
+                  <small class="muted">{{ n(box.recordCount - box.unassignedRecords) }} / {{ n(box.recordCount) }}</small>
+                </td>
+                <td><span class="badge-group">
+                  @for (id of box.assignedUserIds; track id) { <span class="chip">{{ names().get(id) ?? 'Cuenta ' + id }}</span> }
+                  @empty { <span class="muted">Sin asignar</span> }
+                </span></td>
                 <td><app-status-badge [kind]="box.state" /></td>
               </tr>
             }
@@ -84,9 +85,35 @@
       </div>
     } @else {
       <app-empty-state title="No hay cajas para estos filtros"
-        text="El administrador aún no te asignó cajas, o prueba con otra búsqueda." />
+        text="El administrador aún no te asignó cajas, o prueba con otra búsqueda."
+        [actionLabel]="hasFilters() ? 'Limpiar filtros' : ''" (action)="clearFilters()" />
     }
   </section>
+
+  @if (problems().length) {
+    <ul class="inline-alert inline-alert--warning outcome-list" role="alert">
+      @for (item of problems(); track item.boxCode) { <li><code>{{ item.boxCode }}</code> · {{ problem(item) }}</li> }
+    </ul>
+  }
+
+  @if (selected().size) {
+    <div class="action-bar" role="region" aria-label="Asignar cajas seleccionadas">
+      <div class="action-count"><strong class="num">{{ n(selected().size) }}</strong>
+        <span>{{ selected().size === 1 ? 'caja seleccionada' : 'cajas seleccionadas' }} · {{ n(selectedRecords()) }} expedientes</span></div>
+      <div class="filter-field filter-select-field action-target">
+        <mat-form-field class="filter-select" appearance="outline" subscriptSizing="dynamic">
+          <mat-select appSearchableSelect panelClass="dashboard-filter-panel" aria-label="Usuario de calidad" placeholder="Asignar a…"
+            [ngModel]="target()" (ngModelChange)="target.set($event)" [disabled]="busy()">
+            <mat-option value="">Selecciona un usuario de calidad</mat-option>
+            @for (user of recipients(); track user.id) { <mat-option [value]="user.id.toString()">{{ user.username }}</mat-option> }
+          </mat-select>
+        </mat-form-field>
+      </div>
+      <button type="button" class="btn btn-primary" [class.is-loading]="busy()" [disabled]="!canAssign()" (click)="assign()">Asignar cajas</button>
+      <button type="button" class="btn btn-ghost" [disabled]="busy()" (click)="clearSelection()">Cancelar</button>
+      @if (selected().size >= limit) { <span class="muted small">Máximo {{ n(limit) }} por operación.</span> }
+    </div>
+  }
 </section>
 
 <app-assignment-excel-dialog kind="quality" [open]="excelOpen()" (closed)="excelOpen.set(false)" (imported)="load()" />

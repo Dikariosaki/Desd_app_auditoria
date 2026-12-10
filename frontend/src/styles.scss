@@ -56,12 +56,12 @@ a { color: var(--primary-ink); }
 .bento-card { min-inline-size: 0; padding: clamp(1rem, 1.7vw, 1.4rem); border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); }
 summary { cursor: pointer; }
 summary:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 3px; }
-.dashboard .filter-field { display:flex; flex-direction:column; gap:.25rem; min-inline-size:0; margin:0; font-size:.72rem; font-weight:650; }
-.dashboard .filter-field > span { display:block; }
-.dashboard .filter-field input { min-inline-size:0; min-block-size:2.5rem; padding:.3rem .5rem; font-size:.76rem; }
-.dashboard .filter-select { display:block; inline-size:100%; margin:0; --mat-form-field-container-height:2.5rem; --mat-form-field-container-vertical-padding:.4rem; }
-.dashboard .filter-select .mat-mdc-form-field-subscript-wrapper { display:none; }
-.dashboard .filter-select .mat-mdc-form-field-infix { min-block-size:2.5rem; padding-block:.4rem; }
+:is(.dashboard, .assignments, .box-coordination) .filter-field { display:flex; flex-direction:column; gap:.25rem; min-inline-size:0; margin:0; font-size:.72rem; font-weight:650; }
+:is(.dashboard, .assignments, .box-coordination) .filter-field > span { display:block; }
+:is(.dashboard, .assignments, .box-coordination) .filter-field input { min-inline-size:0; min-block-size:2.5rem; padding:.3rem .5rem; font-size:.76rem; }
+:is(.dashboard, .assignments, .box-coordination) .filter-select { display:block; inline-size:100%; margin:0; --mat-form-field-container-height:2.5rem; --mat-form-field-container-vertical-padding:.4rem; }
+:is(.dashboard, .assignments, .box-coordination) .filter-select .mat-mdc-form-field-subscript-wrapper { display:none; }
+:is(.dashboard, .assignments, .box-coordination) .filter-select .mat-mdc-form-field-infix { min-block-size:2.5rem; padding-block:.4rem; }
 .dashboard-filter-panel.mat-mdc-select-panel { max-block-size:15rem; padding:.25rem; border:1px solid #e1e6ec; border-radius:.75rem; background:#fff; box-shadow:0 .6rem 1.5rem #172b3a2b; }
 .dashboard-filter-panel .mat-mdc-option { min-block-size:2.35rem; block-size:2.35rem; border-radius:.45rem; font-size:.84rem; }
 .dashboard-filter-panel .mat-mdc-option .mdc-list-item__primary-text { font-size:.84rem; }

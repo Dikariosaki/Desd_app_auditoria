@@ -30,3 +30,4 @@ tr.is-selected td { background: color-mix(in srgb, var(--primary, #2563eb) 7%, t
   .filter-actions { grid-column: 1 / -1; }
 }
 @media (max-width: 560px) { .filters { grid-template-columns: 1fr; } .assign-bar .form-row { min-inline-size: 100%; } }
+.field-label { color: var(--muted-ink); font-size: .78rem; font-weight: 600; }

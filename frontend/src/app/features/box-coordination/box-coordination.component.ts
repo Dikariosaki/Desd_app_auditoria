@@ -1,11 +1,14 @@
 import { Component, DestroyRef, computed, inject, input, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatSelectModule } from '@angular/material/select';
 import { finalize, forkJoin } from 'rxjs';
 import { ApiService } from '../../core/api.service';
 import { BoxAssignmentOutcome, CoordinatorBoxAssignment, CoordinatorOption } from '../../core/models';
 import { EmptyStateComponent } from '../../shared/empty-state.component';
 import { errorText, formatDateTime, formatNumber } from '../../shared/format';
+import { SearchableSelectDirective } from '../../shared/searchable-select.directive';
 import { SkeletonComponent } from '../../shared/skeleton.component';
 import { ToastService } from '../../shared/toast.service';
 import { AssignmentExcelDialogComponent } from '../dashboard/assignment-excel-dialog.component';
@@ -16,7 +19,7 @@ const selectionLimit = 200;
 @Component({
   selector: 'app-box-coordination',
   standalone: true,
-  imports: [FormsModule, AssignmentExcelDialogComponent, EmptyStateComponent, SkeletonComponent],
+  imports: [FormsModule, MatFormFieldModule, MatSelectModule, SearchableSelectDirective, AssignmentExcelDialogComponent, EmptyStateComponent, SkeletonComponent],
   templateUrl: './box-coordination.component.html',
   styleUrl: './box-coordination.component.scss',
 })

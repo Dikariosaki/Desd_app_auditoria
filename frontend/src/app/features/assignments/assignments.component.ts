@@ -1,11 +1,14 @@
 import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatSelectModule } from '@angular/material/select';
 import { finalize } from 'rxjs';
 import { ApiService } from '../../core/api.service';
 import { BoxQualityOutcome, CoordinatorBoxSummary, UserAccount } from '../../core/models';
 import { errorText, formatNumber } from '../../shared/format';
 import { EmptyStateComponent } from '../../shared/empty-state.component';
+import { SearchableSelectDirective } from '../../shared/searchable-select.directive';
 import { SkeletonComponent } from '../../shared/skeleton.component';
 import { StatusBadgeComponent } from '../../shared/status-badge.component';
 import { ToastService } from '../../shared/toast.service';
@@ -24,7 +27,7 @@ const problemText: Record<string, string> = {
 @Component({
   selector: 'app-assignments',
   standalone: true,
-  imports: [FormsModule, AssignmentExcelDialogComponent, EmptyStateComponent, SkeletonComponent, StatusBadgeComponent],
+  imports: [FormsModule, MatFormFieldModule, MatSelectModule, SearchableSelectDirective, AssignmentExcelDialogComponent, EmptyStateComponent, SkeletonComponent, StatusBadgeComponent],
   templateUrl: './assignments.component.html',
   styleUrl: './assignments.component.scss',
 })
@@ -42,14 +45,16 @@ export class AssignmentsComponent {
   readonly problems = signal<BoxQualityOutcome[]>([]);
   readonly n = formatNumber;
   readonly limit = selectionLimit;
-  query = '';
+  readonly query = signal('');
   readonly state = signal('all');
   readonly responsible = signal('');
-  target = '';
+  readonly target = signal('');
 
   readonly recipients = computed(() => this.users().filter(user => !user.isSuperAdmin && user.role === 'user'));
-  private readonly names = computed(() => new Map(this.users().map(user => [user.id, user.username])));
+  readonly names = computed(() => new Map(this.users().map(user => [user.id, user.username])));
   readonly visible = computed(() => (this.boxes() ?? []).filter(box => {
+    const text = this.query().trim().toLocaleLowerCase();
+    if (text && !`${box.boxCode} ${box.leaders.join(' ')}`.toLocaleLowerCase().includes(text)) return false;
     const state = this.state();
     if (state === 'unassigned' && box.unassignedRecords === 0) return false;
     if (state === 'assigned' && box.unassignedRecords > 0) return false;
@@ -60,6 +65,14 @@ export class AssignmentsComponent {
     const pending = list.filter(box => box.unassignedRecords > 0).length;
     return { total: list.length, pending, done: list.length - pending };
   });
+  readonly counts = computed(() => {
+    const list = this.boxes() ?? [];
+    return { all: list.length, unassigned: list.filter(box => box.unassignedRecords > 0).length,
+      assigned: list.filter(box => box.unassignedRecords === 0).length };
+  });
+  readonly hasFilters = computed(() => !!this.query().trim() || this.state() !== 'all' || !!this.responsible());
+  readonly selectedRecords = computed(() => (this.boxes() ?? []).filter(box => this.selected().has(box.boxCode))
+    .reduce((total, box) => total + box.recordCount, 0));
   readonly allSelected = computed(() => this.visible().length > 0 && this.visible().every(box => this.selected().has(box.boxCode)));
 
   constructor() {
@@ -73,7 +86,7 @@ export class AssignmentsComponent {
   load(): void {
     this.loading.set(true);
     this.error.set('');
-    this.api.coordinatorBoxes({ queue: 'assigned', query: this.query.trim() || undefined })
+    this.api.coordinatorBoxes({ queue: 'assigned' })
       .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.loading.set(false))).subscribe({
         next: boxes => {
           this.boxes.set(boxes);
@@ -85,10 +98,9 @@ export class AssignmentsComponent {
   }
 
   clearFilters(): void {
-    this.query = '';
+    this.query.set('');
     this.responsible.set('');
     this.state.set('all');
-    this.load();
   }
 
   responsibles(box: CoordinatorBoxSummary): string {
@@ -111,20 +123,30 @@ export class AssignmentsComponent {
     if (this.visible().length > selectionLimit) this.toast.info(`Se seleccionaron las primeras ${selectionLimit} cajas`, 'Aplica y repite con el resto.');
   }
 
-  canAssign(): boolean { return this.selected().size > 0 && this.target !== '' && !this.busy(); }
+  progress(box: CoordinatorBoxSummary): number {
+    return box.recordCount ? Math.round(((box.recordCount - box.unassignedRecords) / box.recordCount) * 100) : 0;
+  }
+
+  selectUnassigned(): void {
+    this.selected.set(new Set(this.visible().filter(box => box.unassignedRecords > 0).slice(0, selectionLimit).map(box => box.boxCode)));
+  }
+
+  clearSelection(): void { this.selected.set(new Set()); }
+
+  canAssign(): boolean { return this.selected().size > 0 && this.target() !== '' && !this.busy(); }
 
   assign(): void {
     if (!this.canAssign()) return;
     const codes = [...this.selected()];
     this.busy.set(true);
     this.problems.set([]);
-    this.api.assignBoxesToQuality(codes, Number(this.target)).pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.busy.set(false))).subscribe({
+    this.api.assignBoxesToQuality(codes, Number(this.target())).pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.busy.set(false))).subscribe({
       next: result => {
         const done = result.results.filter(item => item.status === 'assigned');
         const bad = result.results.filter(item => ['unavailable', 'forbidden', 'locked', 'conflict'].includes(item.status));
         const skipped = done.reduce((total, item) => total + item.locked, 0);
         this.problems.set(bad);
-        const who = this.names().get(Number(this.target)) ?? 'el usuario';
+        const who = this.names().get(Number(this.target())) ?? 'el usuario';
         if (bad.length) this.toast.warning(`${done.length} cajas asignadas a ${who}, ${bad.length} con problemas`, 'Revisa el detalle debajo.');
         else this.toast.success(`${done.length} cajas asignadas a ${who}`, skipped ? `${skipped} expedientes iniciados no se reasignaron.` : '');
         this.selected.set(new Set());

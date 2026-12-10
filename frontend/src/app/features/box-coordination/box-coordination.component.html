@@ -23,31 +23,27 @@
     <form class="filters" (ngSubmit)="load()" aria-label="Filtros de cajas">
       <div class="form-row"><label for="box-query">Caja PROC</label>
         <input id="box-query" name="query" type="search" [(ngModel)]="query" maxlength="250" placeholder="Buscar caja"></div>
-      <div class="form-row"><label for="box-state">Estado</label>
-        <select id="box-state" name="state" [(ngModel)]="state" (ngModelChange)="load()">
-          <option value="all">Todas</option><option value="unassigned">Sin coordinador</option><option value="assigned">Con coordinador</option>
-        </select></div>
-      <div class="form-row"><label for="box-coordinator">Coordinador</label>
-        <select id="box-coordinator" name="coordinatorFilter" [(ngModel)]="coordinatorFilter" (ngModelChange)="load()">
-          <option value="">Todos</option>
-          @for (coordinator of coordinators(); track coordinator.userId) { <option [value]="coordinator.userId">{{ coordinator.username }}</option> }
-        </select></div>
-      <div class="form-row"><label for="box-leader">Líder (inventario)</label>
-        <select id="box-leader" name="leader" [(ngModel)]="leader" (ngModelChange)="load()">
-          <option value="">Todos</option>
-          @for (name of leaders(); track name) { <option [value]="name">{{ name }}</option> }
-        </select></div>
+      <div class="form-row"><span class="field-label" id="box-state-label">Estado</span><mat-form-field class="filter-select" appearance="outline" subscriptSizing="dynamic"><mat-select appSearchableSelect panelClass="dashboard-filter-panel" [attr.aria-labelledby]="'box-state-label'" name="state" [(ngModel)]="state" (ngModelChange)="load()">
+          <mat-option value="all">Todas</mat-option><mat-option value="unassigned">Sin coordinador</mat-option><mat-option value="assigned">Con coordinador</mat-option>
+        </mat-select></mat-form-field></div>
+      <div class="form-row"><span class="field-label" id="box-coordinator-label">Coordinador</span><mat-form-field class="filter-select" appearance="outline" subscriptSizing="dynamic"><mat-select appSearchableSelect panelClass="dashboard-filter-panel" [attr.aria-labelledby]="'box-coordinator-label'" name="coordinatorFilter" [(ngModel)]="coordinatorFilter" (ngModelChange)="load()">
+          <mat-option value="">Todos</mat-option>
+          @for (coordinator of coordinators(); track coordinator.userId) { <mat-option [value]="coordinator.userId.toString()">{{ coordinator.username }}</mat-option> }
+        </mat-select></mat-form-field></div>
+      <div class="form-row"><span class="field-label" id="box-leader-label">Líder (inventario)</span><mat-form-field class="filter-select" appearance="outline" subscriptSizing="dynamic"><mat-select appSearchableSelect panelClass="dashboard-filter-panel" [attr.aria-labelledby]="'box-leader-label'" name="leader" [(ngModel)]="leader" (ngModelChange)="load()">
+          <mat-option value="">Todos</mat-option>
+          @for (name of leaders(); track name) { <mat-option [value]="name.toString()">{{ name }}</mat-option> }
+        </mat-select></mat-form-field></div>
       <div class="filter-actions">
         <button type="submit" class="btn btn-primary btn-sm">Buscar</button>
         <button type="button" class="btn btn-ghost btn-sm" (click)="clearFilters()">Limpiar</button>
       </div>
     </form>
     <div class="assign-bar" role="group" aria-label="Asignar selección">
-      <div class="form-row"><label for="box-target">Asignar {{ n(selected().size) }} seleccionadas a</label>
-        <select id="box-target" name="target" [(ngModel)]="target" [disabled]="busy()">
-          <option value="">Selecciona un coordinador</option>
-          @for (coordinator of coordinators(); track coordinator.userId) { <option [value]="coordinator.userId">{{ coordinator.username }}</option> }
-        </select></div>
+      <div class="form-row"><span class="field-label" id="box-target-label">Asignar {{ n(selected().size) }} seleccionadas a</span><mat-form-field class="filter-select" appearance="outline" subscriptSizing="dynamic"><mat-select appSearchableSelect panelClass="dashboard-filter-panel" [attr.aria-labelledby]="'box-target-label'" name="target" [(ngModel)]="target" [disabled]="busy()">
+          <mat-option value="">Selecciona un coordinador</mat-option>
+          @for (coordinator of coordinators(); track coordinator.userId) { <mat-option [value]="coordinator.userId.toString()">{{ coordinator.username }}</mat-option> }
+        </mat-select></mat-form-field></div>
       <button type="button" class="btn btn-primary" [class.is-loading]="busy()" [disabled]="!canAssign()" (click)="assign()">Asignar</button>
       <button type="button" class="btn btn-secondary" [disabled]="selected().size === 0 || busy()" (click)="unassign()">Quitar coordinador</button>
     </div>
