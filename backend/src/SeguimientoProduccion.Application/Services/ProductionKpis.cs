@@ -34,8 +34,7 @@ public static class ProductionKpis
             External = group.Any(file => byId[file.RecordId].ExternalStatus == "COMPLETED")
         }).ToArray();
         var inBoxes = records.Where(record => BoxKey(record.BoxCode).Length > 0).ToArray();
-        // Procesado = cargado por la aplicación de imágenes o finalizado en Calidad (una caja Finalizada cuenta completa).
-        var externallyDone = inBoxes.Where(record => record.ExternalStatus == "COMPLETED" || record.WorkCompletedAt is not null)
+        var externallyDone = inBoxes.Where(record => record.ExternalStatus == "COMPLETED")
             .Select(record => record.RecordId).ToHashSet(StringComparer.OrdinalIgnoreCase);
         return new CoordinatorDashboardMetrics(boxes.Length, boxes.Count(done => done), boxes.Count(done => !done),
             uniqueFiles.Length, uniqueFiles.Count(file => file.Processed), uniqueFiles.Count(file => !file.Processed),

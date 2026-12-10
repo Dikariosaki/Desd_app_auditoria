@@ -39,7 +39,7 @@ import { SkeletonComponent } from '../../shared/skeleton.component';
             <div class="kpi--warning"><dt>Pendientes</dt><dd class="num">{{ n(m.pendingRecords) }}</dd></div>
             <div><dt>Páginas proc. / total</dt><dd class="num">{{ n(m.externalProcessedPages) }}<small> / {{ n(m.totalPages) }}</small></dd></div>
           </dl>
-          <p class="kpi-note">Procesado = cargado por la aplicación de imágenes o finalizado en Calidad. Páginas tomadas de los archivos de resultado.</p>
+          <p class="kpi-note">Procesado = expediente cargado por la aplicación de imágenes. Páginas tomadas de los archivos de resultado.</p>
         </section>
       </div>
     } @else if (loading()) {

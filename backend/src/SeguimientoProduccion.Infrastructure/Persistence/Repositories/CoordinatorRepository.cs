@@ -68,8 +68,7 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
                 WHERE link.empresa_id = coordinatorFile.EmpresaId AND link.result_file_id = coordinatorFile.FileId);
             SELECT FileId, MAX(Pages) AS Pages,
                    MAX(CASE WHEN work_completed_at IS NOT NULL THEN 1 ELSE 0 END) AS Processed,
-                   MAX(CASE WHEN ExternalStatus = N'COMPLETED' THEN 1 ELSE 0 END) AS ExternallyCompleted,
-                   MAX(CASE WHEN ExternalStatus = N'COMPLETED' OR work_completed_at IS NOT NULL THEN 1 ELSE 0 END) AS Done
+                   MAX(CASE WHEN ExternalStatus = N'COMPLETED' THEN 1 ELSE 0 END) AS ExternallyCompleted
             INTO #CoordinatorUniqueFiles FROM #CoordinatorFileRows GROUP BY FileId;
             SELECT BoxCode, MAX(CASE WHEN work_completed_at IS NULL THEN 1 ELSE 0 END) AS HasPending
             INTO #CoordinatorBoxStates FROM #CoordinatorRecords
@@ -84,9 +83,9 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
                    COALESCE((SELECT SUM(Pages) FROM #CoordinatorUniqueFiles), 0) AS TotalPages,
                    (SELECT COUNT(*) FROM #CoordinatorUniqueFiles WHERE ExternallyCompleted = 1) AS ExternallyCompletedFiles,
                    (SELECT COUNT(*) FROM #CoordinatorRecords WHERE BoxCode <> N'') AS TotalRecords,
-                   (SELECT COUNT(*) FROM #CoordinatorRecords WHERE BoxCode <> N'' AND (ExternalStatus = N'COMPLETED' OR work_completed_at IS NOT NULL)) AS ProcessedRecords,
-                   (SELECT COUNT(*) FROM #CoordinatorRecords WHERE BoxCode <> N'' AND COALESCE(ExternalStatus, N'') <> N'COMPLETED' AND work_completed_at IS NULL) AS PendingRecords,
-                   COALESCE((SELECT SUM(Pages) FROM #CoordinatorUniqueFiles WHERE Done = 1), 0) AS ExternalProcessedPages;
+                   (SELECT COUNT(*) FROM #CoordinatorRecords WHERE BoxCode <> N'' AND ExternalStatus = N'COMPLETED') AS ProcessedRecords,
+                   (SELECT COUNT(*) FROM #CoordinatorRecords WHERE BoxCode <> N'' AND COALESCE(ExternalStatus, N'') <> N'COMPLETED') AS PendingRecords,
+                   COALESCE((SELECT SUM(Pages) FROM #CoordinatorUniqueFiles WHERE ExternallyCompleted = 1), 0) AS ExternalProcessedPages;
             DROP TABLE #CoordinatorEvidence, #CoordinatorFiles, #CoordinatorRecords, #CoordinatorFileRows, #CoordinatorUniqueFiles, #CoordinatorBoxStates;
             """;
         var rows = await db.Database.SqlQueryRaw<CoordinatorDashboardMetrics>(sql,
