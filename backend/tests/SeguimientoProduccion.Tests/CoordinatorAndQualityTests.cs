@@ -237,10 +237,10 @@ public sealed class CoordinatorAndQualityTests
         await ClearCoordinatorsAsync(db);
         var service = CreateService(db);
 
-        var assigned = (await service.AssignBoxesToCoordinatorAsync(["BOX-A", "BOX-B", "BOX-Z"], CoordinatorId, Administrator, default)).Value!;
+        var assigned = (await service.AssignBoxesToCoordinatorAsync(["BOX-A", "BOX-B", "BOX-Z"], CoordinatorId, null, Administrator, default)).Value!;
         Assert.Equal(new[] { ("BOX-A", "assigned"), ("BOX-B", "assigned"), ("BOX-Z", "unavailable") },
             assigned.Results.Select(result => (result.BoxCode, result.Status)).ToArray());
-        var again = (await service.AssignBoxesToCoordinatorAsync(["BOX-A"], CoordinatorId, Administrator, default)).Value!;
+        var again = (await service.AssignBoxesToCoordinatorAsync(["BOX-A"], CoordinatorId, null, Administrator, default)).Value!;
         Assert.Equal("unchanged", Assert.Single(again.Results).Status);
         var a1 = await db.Entries.AsNoTracking().SingleAsync(entry => entry.Id == "A1");
         Assert.Equal((CoordinatorId, T0, AdminId), (a1.CoordinatorUserId!.Value, a1.CoordinatorAssignedAt!.Value, a1.CoordinatorAssignedByUserId!.Value));
@@ -264,8 +264,8 @@ public sealed class CoordinatorAndQualityTests
         await using var db = await SeedProductionAsync();
         await ClearCoordinatorsAsync(db);
         var service = CreateService(db);
-        await service.AssignBoxesToCoordinatorAsync(["BOX-C"], CoordinatorId, Administrator, default);
-        await service.AssignBoxesToCoordinatorAsync(["BOX-B"], OtherCoordinatorId, Administrator, default);
+        await service.AssignBoxesToCoordinatorAsync(["BOX-C"], CoordinatorId, null, Administrator, default);
+        await service.AssignBoxesToCoordinatorAsync(["BOX-B"], OtherCoordinatorId, null, Administrator, default);
 
         Assert.True((await service.AssignEntryAsync("C1", QualityOneId, Coordinator, default)).IsSuccess);
         Assert.Equal(QualityOneId, (await db.Entries.AsNoTracking().SingleAsync(entry => entry.Id == "C1")).AssignedUserId);
@@ -275,7 +275,7 @@ public sealed class CoordinatorAndQualityTests
         Assert.Equal(new[] { "C1" }, page.Items.Select(item => item.Id).ToArray());
 
         // Reasignar la caja a otro coordinador conserva el trabajo de calidad y le quita el control al anterior.
-        await service.AssignBoxesToCoordinatorAsync(["BOX-C"], OtherCoordinatorId, Administrator, default);
+        await service.AssignBoxesToCoordinatorAsync(["BOX-C"], OtherCoordinatorId, null, Administrator, default);
         Assert.Equal(403, (await service.AssignEntryAsync("C1", QualityTwoId, Coordinator, default)).StatusCode);
         Assert.Equal(QualityOneId, (await db.Entries.AsNoTracking().SingleAsync(entry => entry.Id == "C1")).AssignedUserId);
         Assert.True((await service.AssignEntryAsync("C1", QualityTwoId, OtherCoordinator, default)).IsSuccess);
@@ -287,8 +287,8 @@ public sealed class CoordinatorAndQualityTests
         await using var db = await SeedProductionAsync();
         await ClearCoordinatorsAsync(db);
         var service = CreateService(db);
-        await service.AssignBoxesToCoordinatorAsync(["BOX-A", "BOX-B", "BOX-C"], CoordinatorId, Administrator, default);
-        await service.AssignBoxesToCoordinatorAsync(["BOX-C"], OtherCoordinatorId, Administrator, default);
+        await service.AssignBoxesToCoordinatorAsync(["BOX-A", "BOX-B", "BOX-C"], CoordinatorId, null, Administrator, default);
+        await service.AssignBoxesToCoordinatorAsync(["BOX-C"], OtherCoordinatorId, null, Administrator, default);
 
         var result = (await service.AssignBoxesToQualityAsync(["BOX-A", "BOX-B", "BOX-C", "BOX-Z"], QualityTwoId, Coordinator, default)).Value!;
 
@@ -314,20 +314,42 @@ public sealed class CoordinatorAndQualityTests
         await using var db = await SeedProductionAsync();
         var service = CreateService(db);
 
-        Assert.Equal(403, (await service.AssignBoxesToCoordinatorAsync(["BOX-A"], CoordinatorId, Coordinator, default)).StatusCode);
-        Assert.Equal(403, (await service.AssignBoxesToCoordinatorAsync(["BOX-A"], CoordinatorId, QualityOne, default)).StatusCode);
+        Assert.Equal(403, (await service.AssignBoxesToCoordinatorAsync(["BOX-A"], CoordinatorId, null, Coordinator, default)).StatusCode);
+        Assert.Equal(403, (await service.AssignBoxesToCoordinatorAsync(["BOX-A"], CoordinatorId, null, QualityOne, default)).StatusCode);
         Assert.Equal(403, (await service.GetCoordinatorBoxAssignmentsAsync(null, "all", null, null, Coordinator, default)).StatusCode);
         Assert.Equal(403, (await service.GetCoordinatorOptionsAsync(QualityOne, default)).StatusCode);
-        Assert.Equal(404, (await service.AssignBoxesToCoordinatorAsync(["BOX-A"], QualityOneId, Administrator, default)).StatusCode);
-        Assert.Equal(404, (await service.AssignBoxesToCoordinatorAsync(["BOX-A"], 999, Administrator, default)).StatusCode);
-        Assert.Equal(400, (await service.AssignBoxesToCoordinatorAsync([], CoordinatorId, Administrator, default)).StatusCode);
+        Assert.Equal(404, (await service.AssignBoxesToCoordinatorAsync(["BOX-A"], QualityOneId, null, Administrator, default)).StatusCode);
+        Assert.Equal(404, (await service.AssignBoxesToCoordinatorAsync(["BOX-A"], 999, null, Administrator, default)).StatusCode);
+        Assert.Equal(400, (await service.AssignBoxesToCoordinatorAsync([], CoordinatorId, null, Administrator, default)).StatusCode);
         Assert.Equal(new[] { CoordinatorId, OtherCoordinatorId },
             (await service.GetCoordinatorOptionsAsync(Administrator, default)).Value!.Select(option => option.UserId).Order().ToArray());
 
-        var cleared = (await service.AssignBoxesToCoordinatorAsync(["BOX-A"], null, Administrator, default)).Value!;
+        var cleared = (await service.AssignBoxesToCoordinatorAsync(["BOX-A"], null, null, Administrator, default)).Value!;
         Assert.Equal("assigned", Assert.Single(cleared.Results).Status);
         Assert.All(await db.Entries.AsNoTracking().Where(entry => entry.ProcessingBox == "BOX-A").ToListAsync(),
             entry => Assert.Null(entry.CoordinatorUserId));
+    }
+
+    [Fact]
+    public async Task RemovingCoordinatorKeepsQualityAssignmentsByDefaultAndReleasesThemOnRequest()
+    {
+        await using var db = CreateDb();
+        await SeedCompanyAsync(db, minDpi: 300);
+        var started = Entry("Q3", QualityOneId, "BOX-Q");
+        started.WorkStartedAt = T0;
+        db.Entries.AddRange(Entry("Q1", QualityOneId, "BOX-Q"), Entry("Q2", null, "BOX-Q"), started);
+        await db.SaveChangesAsync();
+        var service = CreateService(db);
+
+        await service.AssignBoxesToCoordinatorAsync(["BOX-Q"], null, null, Administrator, default);
+        var afterKeep = await db.Entries.AsNoTracking().OrderBy(entry => entry.Id).ToListAsync();
+        Assert.Equal([CoordinatorId, null, CoordinatorId], afterKeep.Select(entry => entry.CoordinatorUserId));
+        Assert.Equal([QualityOneId, null, QualityOneId], afterKeep.Select(entry => entry.AssignedUserId));
+
+        await service.AssignBoxesToCoordinatorAsync(["BOX-Q"], null, "remove", Administrator, default);
+        var afterRemove = await db.Entries.AsNoTracking().OrderBy(entry => entry.Id).ToListAsync();
+        Assert.Equal([null, null, CoordinatorId], afterRemove.Select(entry => entry.CoordinatorUserId));
+        Assert.Equal([null, null, QualityOneId], afterRemove.Select(entry => entry.AssignedUserId));   // el iniciado no se toca
     }
 
     [Fact]

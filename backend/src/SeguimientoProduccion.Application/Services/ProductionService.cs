@@ -692,7 +692,7 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
     }
 
     public async Task<ServiceResult<BoxAssignmentBatchResult>> AssignBoxesToCoordinatorAsync(
-        IReadOnlyList<string> boxCodes, int? coordinatorUserId, Actor actor, CancellationToken cancellationToken)
+        IReadOnlyList<string> boxCodes, int? coordinatorUserId, string? qualityMode, Actor actor, CancellationToken cancellationToken)
     {
         if (!actor.CanImportInventory)
             return ServiceResult<BoxAssignmentBatchResult>.Fail("Solo el administrador puede asignar cajas a coordinadores.", 403);
@@ -702,7 +702,8 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
             && !(await assignmentRepository.GetCoordinatorOptionsAsync(cancellationToken)).Any(option => option.UserId == id))
             return ServiceResult<BoxAssignmentBatchResult>.Fail("Selecciona un coordinador activo de este proyecto.", 404);
         return ServiceResult<BoxAssignmentBatchResult>.Ok(await assignmentRepository.AssignBoxesToCoordinatorAsync(
-            boxCodes, coordinatorUserId, actor.UserId, clock.GetUtcNow(), cancellationToken));
+            boxCodes, coordinatorUserId, actor.UserId, clock.GetUtcNow(), cancellationToken,
+            removeQualityAssignments: coordinatorUserId is null && string.Equals(qualityMode, "remove", StringComparison.OrdinalIgnoreCase)));
     }
 
     public async Task<ServiceResult<AssignmentImportSummary>> ImportCoordinatorAssignmentsAsync(string fileName,

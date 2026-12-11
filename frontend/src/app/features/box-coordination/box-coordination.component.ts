@@ -11,6 +11,7 @@ import { errorText, formatDateTime, formatNumber } from '../../shared/format';
 import { SearchableSelectDirective } from '../../shared/searchable-select.directive';
 import { SkeletonComponent } from '../../shared/skeleton.component';
 import { ToastService } from '../../shared/toast.service';
+import { ModalComponent } from '../../shared/modal.component';
 import { AssignmentExcelDialogComponent } from '../dashboard/assignment-excel-dialog.component';
 
 const selectionLimit = 200;
@@ -19,7 +20,7 @@ const selectionLimit = 200;
 @Component({
   selector: 'app-box-coordination',
   standalone: true,
-  imports: [FormsModule, MatFormFieldModule, MatSelectModule, SearchableSelectDirective, AssignmentExcelDialogComponent, EmptyStateComponent, SkeletonComponent],
+  imports: [FormsModule, MatFormFieldModule, MatSelectModule, SearchableSelectDirective, AssignmentExcelDialogComponent, ModalComponent, EmptyStateComponent, SkeletonComponent],
   templateUrl: './box-coordination.component.html',
   styleUrl: './box-coordination.component.scss',
 })
@@ -110,16 +111,27 @@ export class BoxCoordinationComponent {
     this.apply(Number(this.target));
   }
 
+  /** Cajas seleccionadas que ya tienen expedientes asignados a un usuario de calidad (se avisa antes de quitar). */
+  readonly withQuality = computed(() => (this.boxes() ?? []).filter(box => this.selected().has(box.boxCode) && box.qualityAssignedRecords > 0));
+  readonly qualityWarning = signal(false);
+  readonly qualityRecords = computed(() => this.withQuality().reduce((sum, box) => sum + box.qualityAssignedRecords, 0));
+
   unassign(): void {
     if (this.selected().size === 0 || this.busy()) return;
+    if (this.withQuality().length > 0) { this.qualityWarning.set(true); return; }
     this.apply(null);
   }
 
-  private apply(coordinatorUserId: number | null): void {
+  confirmUnassign(mode: 'keep' | 'remove'): void {
+    this.qualityWarning.set(false);
+    this.apply(null, mode);
+  }
+
+  private apply(coordinatorUserId: number | null, qualityMode?: 'keep' | 'remove'): void {
     const codes = [...this.selected()];
     this.busy.set(true);
     this.outcomes.set([]);
-    this.api.assignBoxesToCoordinator(codes, coordinatorUserId).pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.busy.set(false))).subscribe({
+    this.api.assignBoxesToCoordinator(codes, coordinatorUserId, qualityMode).pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.busy.set(false))).subscribe({
       next: result => {
         this.outcomes.set(result.results.filter(item => item.status === 'unavailable' || item.status === 'conflict'));
         const done = result.results.filter(item => item.status === 'assigned').length;

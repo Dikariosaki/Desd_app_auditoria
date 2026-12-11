@@ -18,7 +18,7 @@ public interface IAssignmentRepository
         CoordinatorBoxAssignmentQuery query, CancellationToken cancellationToken);
     Task<IReadOnlyList<CoordinatorOption>> GetCoordinatorOptionsAsync(CancellationToken cancellationToken);
     Task<BoxAssignmentBatchResult> AssignBoxesToCoordinatorAsync(IReadOnlyList<string> boxCodes, int? coordinatorUserId,
-        int changedByUserId, DateTimeOffset now, CancellationToken cancellationToken);
+        int changedByUserId, DateTimeOffset now, CancellationToken cancellationToken, bool removeQualityAssignments = false);
     Task<AssignmentImportSummary> ImportCoordinatorAssignmentsAsync(string fileName,
         IReadOnlyList<AssignmentSpreadsheetRow> rows, int changedByUserId, DateTimeOffset now,
         CancellationToken cancellationToken);

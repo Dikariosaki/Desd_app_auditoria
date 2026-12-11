@@ -194,8 +194,9 @@ export class ApiService {
     for (const [key, value] of Object.entries(filters)) if (value !== undefined && value !== '') params = params.set(key, String(value));
     return this.http.get<CoordinatorBoxAssignment[]>('/api/production/coordinator-assignments/boxes', { params });
   }
-  assignBoxesToCoordinator(boxCodes: string[], coordinatorUserId: number | null): Observable<BoxAssignmentBatchResult> {
-    return this.http.put<BoxAssignmentBatchResult>('/api/production/coordinator-assignments', { boxCodes, coordinatorUserId });
+  /** `qualityMode` solo aplica al quitar coordinador: 'keep' respeta lo ya asignado a usuarios de calidad; 'remove' también lo libera. */
+  assignBoxesToCoordinator(boxCodes: string[], coordinatorUserId: number | null, qualityMode?: 'keep' | 'remove'): Observable<BoxAssignmentBatchResult> {
+    return this.http.put<BoxAssignmentBatchResult>('/api/production/coordinator-assignments', { boxCodes, coordinatorUserId, ...(qualityMode ? { qualityMode } : {}) });
   }
   coordinatorAssignmentTemplate(): Observable<Blob> {
     return this.http.get('/api/production/coordinator-assignments/template', { responseType: 'blob' });

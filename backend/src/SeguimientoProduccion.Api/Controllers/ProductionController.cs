@@ -96,7 +96,7 @@ public sealed class ProductionController(ProductionService production) : ApiCont
     [HttpPut("coordinator-assignments")]
     public async Task<IActionResult> AssignBoxesToCoordinator(AssignBoxesToCoordinatorRequest request,
         CancellationToken cancellationToken) =>
-        FromResult(await production.AssignBoxesToCoordinatorAsync(request.BoxCodes, request.CoordinatorUserId,
+        FromResult(await production.AssignBoxesToCoordinatorAsync(request.BoxCodes, request.CoordinatorUserId, request.QualityMode,
             CurrentActor, cancellationToken));
 
     [HttpGet("coordinator-assignments/template")]

@@ -3,10 +3,10 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { BoxCoordinationComponent } from './box-coordination.component';
 
-const box = (code: string, coordinator: number | null) => ({
+const box = (code: string, coordinator: number | null, quality = 0) => ({
   boxCode: code, recordCount: 4, leaders: ['Lider A'], coordinatorUserId: coordinator,
   coordinatorUsername: coordinator ? 'coord' : null, coordinatorAssignedAt: null,
-  qualityAssignedRecords: 0, startedRecords: 0, mixedCoordinators: false,
+  qualityAssignedRecords: quality, startedRecords: 0, mixedCoordinators: false,
 });
 
 describe('Asignación de cajas a coordinadores', () => {
@@ -15,7 +15,7 @@ describe('Asignación de cajas a coordinadores', () => {
     const fixture = TestBed.createComponent(BoxCoordinationComponent);
     const http = TestBed.inject(HttpTestingController);
     http.expectOne(req => req.url.endsWith('/coordinators')).flush([{ userId: 10, username: 'coord' }]);
-    http.expectOne(req => req.url.endsWith('/boxes')).flush([box('BOX-A', null), box('BOX-B', 10)]);
+    http.expectOne(req => req.url.endsWith('/boxes')).flush([box('BOX-A', null), box('BOX-B', 10, 3)]);
     fixture.detectChanges();
     return { fixture, http, component: fixture.componentInstance };
   }
@@ -52,10 +52,23 @@ describe('Asignación de cajas a coordinadores', () => {
 
   it('quita el coordinador enviando null', () => {
     const { component, http } = setup();
-    component.toggle('BOX-B');
+    component.toggle('BOX-A');
     component.unassign();
     const put = http.expectOne(req => req.method === 'PUT');
-    expect(put.request.body).toEqual({ boxCodes: ['BOX-B'], coordinatorUserId: null });
+    expect(put.request.body).toEqual({ boxCodes: ['BOX-A'], coordinatorUserId: null });
+    put.flush({ results: [{ boxCode: 'BOX-A', status: 'assigned' }] });
+    http.expectOne(req => req.url.endsWith('/boxes')).flush([box('BOX-A', null)]);
+  });
+
+  it('advierte cuando hay expedientes asignados a calidad y envía el modo elegido', () => {
+    const { component, http } = setup();
+    component.toggle('BOX-B');
+    component.unassign();
+    expect(component.qualityWarning()).toBe(true);
+    http.expectNone(req => req.method === 'PUT');
+    component.confirmUnassign('remove');
+    const put = http.expectOne(req => req.method === 'PUT');
+    expect(put.request.body).toEqual({ boxCodes: ['BOX-B'], coordinatorUserId: null, qualityMode: 'remove' });
     put.flush({ results: [{ boxCode: 'BOX-B', status: 'assigned' }] });
     http.expectOne(req => req.url.endsWith('/boxes')).flush([box('BOX-B', null)]);
   });

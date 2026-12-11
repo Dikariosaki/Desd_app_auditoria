@@ -31,7 +31,8 @@ public sealed record LeaderMappingRequest([Required, StringLength(250)] string L
 public sealed record AssignRecordRequest([Range(1, int.MaxValue)] int UserId);
 public sealed record AssignRecordsRequest([Required, MinLength(1), MaxLength(100)] IReadOnlyList<string> RecordIds, [Range(1, int.MaxValue)] int UserId);
 public sealed record AssignBoxesToQualityRequest([Required, MinLength(1), MaxLength(100)] IReadOnlyList<string> BoxCodes, [Range(1, int.MaxValue)] int UserId);
-public sealed record AssignBoxesToCoordinatorRequest([Required, MinLength(1), MaxLength(200)] IReadOnlyList<string> BoxCodes, int? CoordinatorUserId);
+public sealed record AssignBoxesToCoordinatorRequest([Required, MinLength(1), MaxLength(200)] IReadOnlyList<string> BoxCodes, int? CoordinatorUserId,
+    string? QualityMode = null);
 public sealed record ManagerLinkRequest([Range(1, int.MaxValue)] int ManagerId, [Range(1, int.MaxValue)] int UserId);
 public sealed record DpiOverrideRequest([Range(1, int.MaxValue)] int ResultFileId,
     [Required, StringLength(250)] string ProductionRecordId, [Required, StringLength(500)] string Reason);

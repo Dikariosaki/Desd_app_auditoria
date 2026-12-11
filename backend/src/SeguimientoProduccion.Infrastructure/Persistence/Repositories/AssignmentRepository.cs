@@ -322,25 +322,38 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
     }
 
     public async Task<BoxAssignmentBatchResult> AssignBoxesToCoordinatorAsync(IReadOnlyList<string> boxCodes,
-        int? coordinatorUserId, int changedByUserId, DateTimeOffset now, CancellationToken cancellationToken)
+        int? coordinatorUserId, int changedByUserId, DateTimeOffset now, CancellationToken cancellationToken,
+        bool removeQualityAssignments = false)
     {
         var results = new List<BoxAssignmentOutcome>(boxCodes.Count);
         foreach (var boxCode in boxCodes.Select(code => code.Trim()).Distinct(StringComparer.OrdinalIgnoreCase))
-            results.Add(new(boxCode, await AssignBoxAsync(boxCode, coordinatorUserId, changedByUserId, now, cancellationToken)));
+            results.Add(new(boxCode, await AssignBoxAsync(boxCode, coordinatorUserId, changedByUserId, now, removeQualityAssignments, cancellationToken)));
         return new BoxAssignmentBatchResult(results);
     }
 
     private async Task<string> AssignBoxAsync(string boxCode, int? coordinatorUserId, int changedByUserId,
-        DateTimeOffset now, CancellationToken cancellationToken)
+        DateTimeOffset now, bool removeQualityAssignments, CancellationToken cancellationToken)
     {
         var entries = await db.Entries.Where(entry => entry.ProcessingBox.Trim() == boxCode).ToListAsync(cancellationToken);
         if (entries.Count == 0) return "unavailable";
-        if (entries.All(entry => entry.CoordinatorUserId == coordinatorUserId)) return "unchanged";
+        // Quitar coordinador: por defecto se respetan los expedientes ya asignados a un usuario de calidad;
+        // con removeQualityAssignments también se libera su asignación (salvo los ya iniciados o cerrados).
+        var removing = coordinatorUserId is null;
+        bool Keeps(ProductionEntry entry) => removing && entry.AssignedUserId is not null
+            && (!removeQualityAssignments || entry.WorkStartedAt is not null || entry.WorkCompletedAt is not null);
+        var changing = entries.Where(entry => entry.CoordinatorUserId != coordinatorUserId && !Keeps(entry)).ToArray();
+        if (changing.Length == 0) return "unchanged";
+        var released = removing && removeQualityAssignments ? changing.Count(entry => entry.AssignedUserId is not null) : 0;
         await using var transaction = db.Database.IsRelational()
             ? await db.Database.BeginTransactionAsync(cancellationToken)
             : null;
-        foreach (var entry in entries.Where(entry => entry.CoordinatorUserId != coordinatorUserId))
+        foreach (var entry in changing)
         {
+            if (removing && removeQualityAssignments && entry.AssignedUserId is not null)
+            {
+                entry.AssignedUserId = null;
+                entry.AssignedAt = null;
+            }
             entry.CoordinatorUserId = coordinatorUserId;
             entry.CoordinatorAssignedAt = coordinatorUserId is null ? null : now;
             entry.CoordinatorAssignedByUserId = coordinatorUserId is null ? null : changedByUserId;
@@ -360,6 +373,13 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
                     VALUES ({now.UtcDateTime}, {changedByUserId}, {actorName}, {action}, {target}, 200,
                         'HTTP', {db.CurrentEmpresaId}, {boxCode})
                     """, cancellationToken);
+                if (released > 0)
+                    await db.Database.ExecuteSqlInterpolatedAsync($"""
+                        INSERT dbo.activity_event(occurred_at, actor_id, actor_name, action, target_id, http_status,
+                            event_source, empresa_id, box_code)
+                        VALUES ({now.UtcDateTime}, {changedByUserId}, {actorName}, 'QUALITY_UNASSIGNED', {released.ToString()}, 200,
+                            'HTTP', {db.CurrentEmpresaId}, {boxCode})
+                        """, cancellationToken);
             }
             if (transaction is not null) await transaction.CommitAsync(cancellationToken);
             return "assigned";
@@ -409,7 +429,7 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
         var applied = 0;
         foreach (var (box, coordinatorId) in accepted)
         {
-            var status = await AssignBoxAsync(box, coordinatorId, changedByUserId, now, cancellationToken);
+            var status = await AssignBoxAsync(box, coordinatorId, changedByUserId, now, false, cancellationToken);
             if (status == "conflict")
                 errors.Add(new(rows.First(row => row.Box.Trim().Equals(box, StringComparison.OrdinalIgnoreCase)).RowNumber, null,
                     "La caja cambió durante la importación; vuelve a cargarla."));
