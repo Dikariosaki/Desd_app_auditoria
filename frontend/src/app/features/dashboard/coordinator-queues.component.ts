@@ -8,7 +8,7 @@ import { errorText, formatDateTime, formatNumber, percent } from '../../shared/f
 import { SkeletonComponent } from '../../shared/skeleton.component';
 import { StatusBadgeComponent } from '../../shared/status-badge.component';
 
-export type CoordinatorQueue = 'assigned' | 'mine' | 'by-user';
+export type CoordinatorQueue = 'assigned' | 'by-user';
 
 export interface CoordinatorQueueFilters {
   query?: string;
@@ -17,7 +17,7 @@ export interface CoordinatorQueueFilters {
   assignedUserId?: number;
 }
 
-/** Coordinator box queues ("Cajas asignadas a mí", "Cajas a mi nombre", "Asignadas por usuario") with analyst load. */
+/** Coordinator box queues ("Cajas asignadas a mí", "Asignadas por usuario") with analyst load. */
 @Component({
   selector: 'app-coordinator-queues',
   standalone: true,
@@ -48,7 +48,6 @@ export class CoordinatorQueuesComponent {
   readonly pct = percent;
   readonly tabs: { id: CoordinatorQueue; label: string; hint: string }[] = [
     { id: 'assigned', label: 'Cajas asignadas a mí', hint: 'Cajas que el administrador te asignó como coordinador.' },
-    { id: 'mine', label: 'Cajas a mi nombre', hint: 'Cajas con expedientes asignados directamente a ti.' },
     { id: 'by-user', label: 'Asignadas por usuario', hint: 'Carga y avance de cada usuario de calidad.' },
   ];
   readonly activeHint = computed(() => this.tabs.find(tab => tab.id === this.queue())?.hint ?? '');

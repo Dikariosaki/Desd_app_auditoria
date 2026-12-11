@@ -85,7 +85,7 @@ export class ApiService {
     for (const [key, value] of Object.entries(filters)) if (value !== undefined && value !== '') params = params.set(key, value);
     return this.http.get<CoordinatorDashboardMetrics>('/api/production/coordinator/dashboard', { params });
   }
-  coordinatorBoxes(filters: { queue: 'assigned' | 'mine' | 'by-user'; assignedUserId?: number; query?: string; from?: string; to?: string }): Observable<CoordinatorBoxSummary[]> {
+  coordinatorBoxes(filters: { queue: 'assigned' | 'by-user'; assignedUserId?: number; query?: string; from?: string; to?: string }): Observable<CoordinatorBoxSummary[]> {
     let params = new HttpParams().set('queue', filters.queue);
     for (const [key, value] of Object.entries(filters)) {
       if (key !== 'queue' && value !== undefined && value !== '') params = params.set(key, value);
