@@ -34,9 +34,9 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
         {
             entries = db.Entries.FromSqlInterpolated($"""
                 SELECT * FROM dbo.production_record
-                WHERE [id] <> ''
-                  AND [id] COLLATE Latin1_General_100_BIN2 NOT LIKE '%[^0-9]%'
-                  AND TRY_CONVERT(bigint, [id]) BETWEEN {from} AND {to}
+                WHERE [codigo] <> ''
+                  AND [codigo] COLLATE Latin1_General_100_BIN2 NOT LIKE '%[^0-9]%'
+                  AND TRY_CONVERT(bigint, [codigo]) BETWEEN {from} AND {to}
                 """).AsNoTracking();
         }
         if (!string.IsNullOrWhiteSpace(query.Query))

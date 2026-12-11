@@ -79,11 +79,12 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
             return ProductionKpis.BuildQualityWorkMetrics(records.Select(item => item.Record).ToArray(), files, userId, fromUtc, toUtc);
         }
         var metricsSql = $"""
-            SELECT p.empresa_id, p.id, p.processing_box, p.assigned_user_id, p.assigned_at, p.work_completed_at,
-                   p.work_completed_by_user_id, e.ResultId
+            SELECT p.empresa_id, p.id AS record_pk, p.codigo AS id, b.codigo AS processing_box, p.assigned_user_id, p.assigned_at,
+                   p.work_completed_at, p.work_completed_by_user_id, e.ResultId
             INTO #own_records
             FROM dbo.production_record p
-            LEFT JOIN dbo.production_load_evidence e ON e.EmpresaId = p.empresa_id AND e.RecordId = p.id
+            JOIN dbo.production_box b ON b.id = p.box_id
+            LEFT JOIN dbo.production_load_evidence e ON e.EmpresaId = p.empresa_id AND e.RecordId = p.codigo
             WHERE p.empresa_id = @empresaId
               AND (p.assigned_user_id = @userId OR p.work_completed_by_user_id = @userId);
 
@@ -93,7 +94,7 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
             SELECT f.id AS FileId, f.result_id AS ResultId, TRY_CONVERT(bigint, f.pages) AS Pages,
                    TRIM(fileKey.Value) COLLATE Latin1_General_100_CI_AS AS FileKey,
                    CASE WHEN EXISTS (SELECT 1 FROM dbo.production_file_link link
-                       WHERE link.empresa_id = f.empresa_id AND link.result_file_id = f.id) THEN 1 ELSE 0 END AS HasLink
+                       WHERE link.result_file_id = f.id) THEN 1 ELSE 0 END AS HasLink
             INTO #result_files
             FROM dbo.result_file f
             {AuditFileKeys.Sql}
@@ -103,8 +104,8 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
                    record.work_completed_by_user_id, f.id AS FileId, TRY_CONVERT(bigint, f.pages) AS Pages
             INTO #own_files
             FROM #own_records record
-            JOIN dbo.production_file_link link ON link.empresa_id = record.empresa_id AND link.production_record_id = record.id
-            JOIN dbo.result_file f ON f.empresa_id = link.empresa_id AND f.id = link.result_file_id
+            JOIN dbo.production_file_link link ON link.record_id = record.record_pk
+            JOIN dbo.result_file f ON f.id = link.result_file_id
             UNION ALL
             SELECT record.id, record.assigned_user_id, record.assigned_at, record.work_completed_at,
                    record.work_completed_by_user_id, rf.FileId, rf.Pages
@@ -114,19 +115,21 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
 
             WITH BoxCompletion AS
             (
-                SELECT TRIM(processing_box) AS BoxCode, COUNT(*) AS RecordCount,
-                       SUM(CASE WHEN work_completed_at IS NULL THEN 1 ELSE 0 END) AS PendingCount,
-                       MAX(work_completed_at) AS CompletedAt
-                FROM dbo.production_record
-                WHERE empresa_id = @empresaId AND TRIM(processing_box) <> N''
-                GROUP BY TRIM(processing_box)
+                SELECT TRIM(b.codigo) AS BoxCode, COUNT(*) AS RecordCount,
+                       SUM(CASE WHEN r.work_completed_at IS NULL THEN 1 ELSE 0 END) AS PendingCount,
+                       MAX(r.work_completed_at) AS CompletedAt
+                FROM dbo.production_record r
+                JOIN dbo.production_box b ON b.id = r.box_id
+                WHERE r.empresa_id = @empresaId AND TRIM(b.codigo) <> N''
+                GROUP BY TRIM(b.codigo)
             ), LastBoxActor AS
             (
-                SELECT TRIM(processing_box) AS BoxCode, work_completed_by_user_id,
-                       ROW_NUMBER() OVER (PARTITION BY TRIM(processing_box)
-                           ORDER BY work_completed_at DESC, id DESC) AS Position
-                FROM dbo.production_record
-                WHERE empresa_id = @empresaId AND work_completed_at IS NOT NULL AND TRIM(processing_box) <> N''
+                SELECT TRIM(b.codigo) AS BoxCode, r.work_completed_by_user_id,
+                       ROW_NUMBER() OVER (PARTITION BY TRIM(b.codigo)
+                           ORDER BY r.work_completed_at DESC, r.id DESC) AS Position
+                FROM dbo.production_record r
+                JOIN dbo.production_box b ON b.id = r.box_id
+                WHERE r.empresa_id = @empresaId AND r.work_completed_at IS NOT NULL AND TRIM(b.codigo) <> N''
             )
             SELECT
                 (SELECT COUNT(DISTINCT NULLIF(TRIM(processing_box), N'')) FROM #own_records

@@ -38,11 +38,12 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
             FROM dbo.production_load_evidence
             WHERE EmpresaId = @empresaId;
             CREATE UNIQUE CLUSTERED INDEX IX_CoordinatorEvidence ON #CoordinatorEvidence (RecordId);
-            SELECT p.empresa_id, p.id, TRIM(p.processing_box) AS BoxCode, p.assigned_user_id,
+            SELECT p.empresa_id, p.id AS RecordPk, p.codigo AS id, TRIM(b.codigo) AS BoxCode, p.assigned_user_id,
                    p.work_completed_at, e.ResultId, e.[Status] AS ExternalStatus
             INTO #CoordinatorRecords
             FROM dbo.production_record p
-            LEFT JOIN #CoordinatorEvidence e ON e.RecordId = p.id
+            JOIN dbo.production_box b ON b.id = p.box_id
+            LEFT JOIN #CoordinatorEvidence e ON e.RecordId = p.codigo
             WHERE p.empresa_id = @empresaId
               AND (@assignedUserId IS NULL OR p.assigned_user_id = @assignedUserId)
               AND (@fromUtc IS NULL OR p.assigned_at >= @fromUtc)
@@ -53,8 +54,7 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
                    record.ExternalStatus, coordinatorFile.FileId, coordinatorFile.Pages
             INTO #CoordinatorFileRows
             FROM #CoordinatorRecords record
-            JOIN dbo.production_file_link link ON link.empresa_id = record.empresa_id
-                AND link.production_record_id = record.id
+            JOIN dbo.production_file_link link ON link.record_id = record.RecordPk
             JOIN #CoordinatorFiles coordinatorFile ON coordinatorFile.EmpresaId = record.empresa_id
                 AND coordinatorFile.FileId = link.result_file_id
             UNION ALL
@@ -65,7 +65,7 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
                 AND coordinatorFile.ResultId = record.ResultId
                 AND coordinatorFile.RecordKey COLLATE Latin1_General_100_CI_AS = record.id COLLATE Latin1_General_100_CI_AS
             WHERE NOT EXISTS (SELECT 1 FROM dbo.production_file_link link
-                WHERE link.empresa_id = coordinatorFile.EmpresaId AND link.result_file_id = coordinatorFile.FileId);
+                WHERE link.result_file_id = coordinatorFile.FileId);
             SELECT FileId, MAX(Pages) AS Pages,
                    MAX(CASE WHEN work_completed_at IS NOT NULL THEN 1 ELSE 0 END) AS Processed,
                    MAX(CASE WHEN ExternalStatus = N'COMPLETED' THEN 1 ELSE 0 END) AS ExternallyCompleted

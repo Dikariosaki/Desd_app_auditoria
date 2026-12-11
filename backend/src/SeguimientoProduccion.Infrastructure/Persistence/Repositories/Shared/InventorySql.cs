@@ -21,19 +21,20 @@ internal static class InventorySql
 
         WITH Filtered AS
         (
-            SELECT p.empresa_id, p.id, p.processing_box, p.pys_box, p.assigned_user_id, p.assigned_at,
-                   p.reception_date, CASE WHEN @query IS NULL OR CHARINDEX(@query, p.id) > 0
-                       OR CHARINDEX(@query, p.processing_box) > 0 OR CHARINDEX(@query, p.pys_box) > 0
+            SELECT p.empresa_id, p.id AS record_pk, p.codigo AS id, b.codigo AS processing_box, b.pys_box AS pys_box, p.assigned_user_id, p.assigned_at,
+                   p.reception_date, CASE WHEN @query IS NULL OR CHARINDEX(@query, p.codigo) > 0
+                       OR CHARINDEX(@query, b.codigo) > 0 OR CHARINDEX(@query, b.pys_box) > 0
                        OR CHARINDEX(@query, p.series_or_subseries) > 0 OR CHARINDEX(@query, p.storage_unit) > 0
                        OR CHARINDEX(@query, p.record_type) > 0 OR CHARINDEX(@query, p.record_number) > 0
                        OR CHARINDEX(@query, p.observations) > 0 OR CHARINDEX(@query, p.additional) > 0
                        OR CHARINDEX(@query, p.leader_name) > 0 THEN 1 ELSE 0 END AS RecordMatches, e.ResultId AS result_id, e.[Status] AS EvidenceStatus, e.RecordedAt AS recorded_at,
                    r.collection_id, r.created_at, p.work_started_at, p.work_completed_at,
                    MAX(CASE WHEN e.[Status] = 'COMPLETED' THEN 0 ELSE 1 END) OVER (
-                       PARTITION BY COALESCE(NULLIF(TRIM(p.processing_box), N''), N'Sin caja')) AS BoxPending, r.user_id AS result_user_id,
+                       PARTITION BY COALESCE(NULLIF(TRIM(b.codigo), N''), N'Sin caja')) AS BoxPending, r.user_id AS result_user_id,
                    CASE WHEN e.ResultId IS NOT NULL AND r.id IS NOT NULL THEN 1 ELSE 0 END AS HasResult
             FROM dbo.production_record p
-            LEFT JOIN #inventory_evidence e ON e.RecordId = p.id
+            JOIN dbo.production_box b ON b.id = p.box_id
+            LEFT JOIN #inventory_evidence e ON e.RecordId = p.codigo
             LEFT JOIN dbo.[result] r ON r.empresa_id = p.empresa_id AND r.id = e.ResultId AND r.deleted_at IS NULL
             WHERE p.empresa_id = @empresaId
               AND ((@allUsers = 1 AND (@selectedUserId IS NULL OR p.assigned_user_id = @selectedUserId))
@@ -43,7 +44,7 @@ internal static class InventorySql
               AND (@selectedUserId IS NULL OR p.assigned_user_id = @selectedUserId)
               AND (@fromDate IS NULL OR p.reception_date >= @fromDate)
               AND (@toDate IS NULL OR p.reception_date < @toDate)
-              AND (@processingBox IS NULL OR COALESCE(NULLIF(TRIM(p.processing_box), N''), N'Sin caja') = @processingBox)
+              AND (@processingBox IS NULL OR COALESCE(NULLIF(TRIM(b.codigo), N''), N'Sin caja') = @processingBox)
         ), Matched AS
         (
             SELECT entry.*,
@@ -70,9 +71,9 @@ internal static class InventorySql
                     WHERE s.empresa_id = f.empresa_id AND s.result_id = f.result_id
                     ORDER BY s.last_updated DESC, s.id DESC
                 ) latest
-                LEFT JOIN dbo.production_file_link link ON link.empresa_id = f.empresa_id AND link.result_file_id = f.id
+                LEFT JOIN dbo.production_file_link link ON link.result_file_id = f.id
                 WHERE f.empresa_id = entry.empresa_id AND f.result_id = entry.result_id
-                  AND (link.production_record_id = entry.id OR (link.result_file_id IS NULL
+                  AND (link.record_id = entry.record_pk OR (link.result_file_id IS NULL
                        AND TRIM(fileKey.Value) COLLATE Latin1_General_100_CI_AS = entry.id COLLATE Latin1_General_100_CI_AS))
                 ORDER BY CASE WHEN link.result_file_id IS NULL THEN 1 ELSE 0 END, f.id DESC
             ) auditFile

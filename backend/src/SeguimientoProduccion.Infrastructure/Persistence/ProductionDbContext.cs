@@ -96,9 +96,19 @@ public sealed class ProductionDbContext(DbContextOptions<ProductionDbContext> op
             entity.Property(file => file.DpiX).HasColumnName("dpi_x");
             entity.Property(file => file.DpiY).HasColumnName("dpi_y");
             entity.Property(file => file.HasOcr).HasColumnName("has_ocr");
-            entity.Property(file => file.DpiApprovedByUserId).HasColumnName("dpi_approved_by_user_id");
-            entity.Property(file => file.DpiApprovedAtUtc).HasColumnName("dpi_approved_at_utc");
-            entity.Property(file => file.DpiApprovalReason).HasColumnName("dpi_approval_reason").HasMaxLength(500);
+            // En SQL Server la aprobación DPI vive en production_file_link (dpi_ok_*); se lee y escribe con SQL directo.
+            if (Database.IsSqlServer())
+            {
+                entity.Ignore(file => file.DpiApprovedByUserId);
+                entity.Ignore(file => file.DpiApprovedAtUtc);
+                entity.Ignore(file => file.DpiApprovalReason);
+            }
+            else
+            {
+                entity.Property(file => file.DpiApprovedByUserId).HasColumnName("dpi_approved_by_user_id");
+                entity.Property(file => file.DpiApprovedAtUtc).HasColumnName("dpi_approved_at_utc");
+                entity.Property(file => file.DpiApprovalReason).HasColumnName("dpi_approval_reason").HasMaxLength(500);
+            }
         });
 
         modelBuilder.Entity<AuditResultItem>(entity =>

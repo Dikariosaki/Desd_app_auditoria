@@ -12,6 +12,10 @@ public static class DatabaseInitializer
         try
         {
             await using var command = db.Database.GetDbConnection().CreateCommand();
+            // Base ya convertida a la arquitectura DBML (14_arquitectura_dbml.sql): los scripts antiguos recrearían
+            // production_note, la vista de evidencia vieja, etc. No se ejecutan.
+            command.CommandText = "SELECT CASE WHEN COL_LENGTH(N'dbo.production_record', N'codigo') IS NOT NULL THEN 1 ELSE 0 END";
+            if (Convert.ToInt32(await command.ExecuteScalarAsync(cancellationToken)) == 1) return;
             foreach (var name in new[] { "Schema.sql", "Tracking.sql" })
             {
                 var sql = await ReadSchemaAsync(name);

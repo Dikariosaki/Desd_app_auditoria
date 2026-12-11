@@ -216,7 +216,7 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
 
             SELECT CONVERT(bit, CASE WHEN entry.BoxPending = 0 THEN 1 ELSE 0 END) AS BoxCompleted,
                    CONVERT(bit, CASE WHEN entry.EvidenceStatus = 'COMPLETED' THEN 1 ELSE 0 END) AS FileProcessed,
-                   entry.ProcessingBoxKey AS ProcessingBox, p.pys_box AS PysBox, p.id AS RecordId,
+                   entry.ProcessingBoxKey AS ProcessingBox, entry.pys_box AS PysBox, p.codigo AS RecordId,
                    p.reception_date_raw AS ReceptionDate, p.series_or_subseries AS Series, p.storage_unit AS StorageUnit,
                    p.record_type AS RecordType, p.record_number AS RecordNumber, p.observations AS Observations,
                    p.additional AS Additional, p.leader_name AS Leader, u.username AS AssignedTo,
@@ -226,10 +226,10 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
                    f.dpi_x AS DpiX, f.dpi_y AS DpiY, f.has_ocr AS HasOcr, f.compression AS Compression,
                    f.id AS FileId, f.task_id AS TaskId, entry.empresa_id AS EmpresaId
             FROM DashboardScope entry
-            JOIN dbo.production_record p ON p.empresa_id = entry.empresa_id AND p.id = entry.id
+            JOIN dbo.production_record p ON p.id = entry.record_pk
             LEFT JOIN dbo.[user] u ON u.id = entry.assigned_user_id
             LEFT JOIN dbo.result_file f ON f.empresa_id = entry.empresa_id AND f.result_id = entry.result_id AND f.id = entry.FileId
-            ORDER BY entry.BoxPending, entry.ProcessingBoxKey, p.id;
+            ORDER BY entry.BoxPending, entry.ProcessingBoxKey, p.codigo;
 
             DROP TABLE #inventory_evidence;
             """;
@@ -248,13 +248,14 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
                    CONVERT(datetime2, f.created_at) AS CreatedAt, f.file_format AS FileFormat,
                    TRY_CONVERT(float, f.dpi_x) AS DpiX, TRY_CONVERT(float, f.dpi_y) AS DpiY,
                    TRY_CONVERT(bit, f.has_ocr) AS HasOcr, CONVERT(nvarchar(250), f.compression) AS Compression,
-                   CASE WHEN overrideEvent.action = 'DPI_OVERRIDE_APPROVED' THEN f.dpi_approved_by_user_id END AS DpiApprovedByUserId,
-                   CASE WHEN overrideEvent.action = 'DPI_OVERRIDE_APPROVED' THEN f.dpi_approved_at_utc END AS DpiApprovedAtUtc,
-                   CASE WHEN overrideEvent.action = 'DPI_OVERRIDE_APPROVED' THEN f.dpi_approval_reason END AS DpiApprovalReason,
+                   CASE WHEN overrideEvent.action = 'DPI_OVERRIDE_APPROVED' THEN link.dpi_ok_by END AS DpiApprovedByUserId,
+                   CASE WHEN overrideEvent.action = 'DPI_OVERRIDE_APPROVED' THEN link.dpi_ok_at END AS DpiApprovedAtUtc,
+                   CASE WHEN overrideEvent.action = 'DPI_OVERRIDE_APPROVED' THEN link.dpi_ok_motivo END AS DpiApprovalReason,
                    f.empresa_id AS EmpresaId
             FROM dbo.result_file f
             {AuditFileKeys.Sql}
-            LEFT JOIN dbo.production_file_link link ON link.empresa_id = f.empresa_id AND link.result_file_id = f.id
+            LEFT JOIN dbo.production_file_link link ON link.result_file_id = f.id
+            LEFT JOIN dbo.production_record linked ON linked.id = link.record_id
             OUTER APPLY (
                 SELECT TOP (1) e.action
                 FROM dbo.activity_event e
@@ -264,7 +265,7 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
                 ORDER BY e.occurred_at DESC, e.id DESC
             ) overrideEvent
             WHERE f.empresa_id = @empresaId AND f.result_id = @resultId
-              AND (link.production_record_id = @recordId OR (link.result_file_id IS NULL
+              AND (linked.codigo = @recordId OR (link.result_file_id IS NULL
                    AND TRIM(fileKey.Value) COLLATE Latin1_General_100_CI_AS = @recordId COLLATE Latin1_General_100_CI_AS))
             ORDER BY CASE WHEN link.result_file_id IS NULL THEN 1 ELSE 0 END, f.id DESC
             """;

@@ -62,19 +62,19 @@ internal sealed class CoordinatorData(ProductionDbContext db)
         {
             var payload = JsonSerializer.Serialize(chunk.Select(record => new { r = record.RecordId, s = record.ResultId }));
             var sql = $"""
-                SELECT link.production_record_id AS RecordId, f.id AS FileId, TRY_CONVERT(bigint, f.pages) AS Pages
+                SELECT requested.RecordId AS RecordId, f.id AS FileId, TRY_CONVERT(bigint, f.pages) AS Pages
                 FROM OPENJSON(@records) WITH (RecordId nvarchar(250) '$.r') requested
-                JOIN dbo.production_file_link link ON link.empresa_id = @empresaId
-                    AND link.production_record_id = requested.RecordId COLLATE DATABASE_DEFAULT
-                JOIN dbo.result_file f ON f.empresa_id = link.empresa_id AND f.id = link.result_file_id
+                JOIN dbo.production_record pr ON pr.empresa_id = @empresaId
+                    AND pr.codigo = requested.RecordId COLLATE DATABASE_DEFAULT
+                JOIN dbo.production_file_link link ON link.record_id = pr.id
+                JOIN dbo.result_file f ON f.id = link.result_file_id
                 UNION ALL
                 SELECT requested.RecordId, f.id, TRY_CONVERT(bigint, f.pages)
                 FROM OPENJSON(@records) WITH (RecordId nvarchar(250) '$.r', ResultId int '$.s') requested
                 JOIN dbo.result_file f ON f.empresa_id = @empresaId AND f.result_id = requested.ResultId
                 {AuditFileKeys.Sql}
                 WHERE TRIM(fileKey.Value) COLLATE Latin1_General_100_CI_AS = requested.RecordId COLLATE Latin1_General_100_CI_AS
-                  AND NOT EXISTS (SELECT 1 FROM dbo.production_file_link link
-                      WHERE link.empresa_id = f.empresa_id AND link.result_file_id = f.id)
+                  AND NOT EXISTS (SELECT 1 FROM dbo.production_file_link link WHERE link.result_file_id = f.id)
                 """;
             links.AddRange(await db.Database.SqlQueryRaw<RecordFileLink>(sql,
                 new SqlParameter("@empresaId", SqlDbType.Int) { Value = db.CurrentEmpresaId },

@@ -17,20 +17,20 @@ public sealed class AuditRepository(ProductionDbContext db) : IAuditRepository
     {
         if (db.CurrentEmpresaId <= 0) return false;
         var sql = $$"""
-            INSERT dbo.production_file_link (empresa_id, result_file_id, production_record_id, linked_by_user_id)
-            SELECT f.empresa_id, f.id, p.id, @userId
+            INSERT dbo.production_file_link (result_file_id, record_id, es_manual, linked_by_user_id)
+            SELECT f.id, p.id, 1, @userId
             FROM dbo.result_file f
             JOIN dbo.[result] r ON r.empresa_id = f.empresa_id AND r.id = f.result_id AND r.deleted_at IS NULL
-            JOIN dbo.production_record p ON p.empresa_id = f.empresa_id AND p.id = @recordId
+            JOIN dbo.production_record p ON p.empresa_id = f.empresa_id AND p.codigo = @recordId
             {{AuditFileKeys.Sql}}
             WHERE f.empresa_id = @empresaId AND f.id = @fileId
               AND NOT EXISTS (SELECT 1 FROM dbo.production_file_link l WITH (UPDLOCK, HOLDLOCK)
-                  WHERE l.empresa_id = f.empresa_id AND l.result_file_id = f.id)
+                  WHERE l.result_file_id = f.id)
               AND NOT EXISTS (SELECT 1 FROM dbo.production_file_link l WITH (UPDLOCK, HOLDLOCK)
-                  WHERE l.empresa_id = f.empresa_id AND l.production_record_id = p.id)
+                  WHERE l.record_id = p.id)
               AND NOT EXISTS (SELECT 1 FROM dbo.production_record existing
                   WHERE existing.empresa_id = f.empresa_id
-                  AND existing.id COLLATE Latin1_General_100_CI_AS = TRIM(fileKey.Value) COLLATE Latin1_General_100_CI_AS)
+                  AND existing.codigo COLLATE Latin1_General_100_CI_AS = TRIM(fileKey.Value) COLLATE Latin1_General_100_CI_AS)
             """;
         var affected = await db.Database.ExecuteSqlRawAsync(sql,
         [
@@ -56,9 +56,10 @@ public sealed class AuditRepository(ProductionDbContext db) : IAuditRepository
             SELECT COUNT(*) AS Value
             FROM dbo.result_file f
             {AuditFileKeys.Sql}
-            LEFT JOIN dbo.production_file_link link ON link.empresa_id = f.empresa_id AND link.result_file_id = f.id
+            LEFT JOIN dbo.production_file_link link ON link.result_file_id = f.id
+            LEFT JOIN dbo.production_record linked ON linked.id = link.record_id
             WHERE f.empresa_id = @empresaId AND f.id = @fileId AND
-                (link.production_record_id = @recordId OR
+                (linked.codigo = @recordId OR
                  (link.result_file_id IS NULL AND f.result_id = @resultId
                   AND TRIM(fileKey.Value) COLLATE Latin1_General_100_CI_AS = @recordId COLLATE Latin1_General_100_CI_AS))
             """,
@@ -70,9 +71,16 @@ public sealed class AuditRepository(ProductionDbContext db) : IAuditRepository
         if (isLinked == 0) return false;
 
         await db.Database.ExecuteSqlInterpolatedAsync($"""
-            UPDATE dbo.result_file SET dpi_approved_by_user_id = {userId}, dpi_approved_at_utc = {approvedAt},
-                dpi_approval_reason = {reason}
-            WHERE empresa_id = {db.CurrentEmpresaId} AND id = {fileId}
+            UPDATE dbo.production_file_link SET dpi_ok_by = {userId}, dpi_ok_at = {approvedAt}, dpi_ok_motivo = {reason}
+            WHERE result_file_id = {fileId}
+            """, cancellationToken);
+        // Archivo vinculado solo por nombre (sin fila en production_file_link): se crea el vínculo para guardar la aprobación.
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT dbo.production_file_link (result_file_id, record_id, es_manual, linked_by_user_id, dpi_ok_by, dpi_ok_at, dpi_ok_motivo)
+            SELECT {fileId}, p.id, 0, {userId}, {userId}, {approvedAt}, {reason}
+            FROM dbo.production_record p
+            WHERE p.empresa_id = {db.CurrentEmpresaId} AND p.codigo = {recordId}
+              AND NOT EXISTS (SELECT 1 FROM dbo.production_file_link l WHERE l.result_file_id = {fileId})
             """, cancellationToken);
         var username = await db.Users.IgnoreQueryFilters().Where(user => user.Id == userId)
             .Select(user => user.Username).SingleAsync(cancellationToken);
@@ -80,9 +88,10 @@ public sealed class AuditRepository(ProductionDbContext db) : IAuditRepository
             INSERT dbo.activity_event(occurred_at, actor_id, actor_name, action, target_id, http_status,
                 event_source, result_id, result_file_id, empresa_id, box_code, production_record_id)
             SELECT {approvedAt.UtcDateTime}, {userId}, {username}, 'DPI_OVERRIDE_APPROVED', {recordId}, 200,
-                'HTTP', f.result_id, f.id, {db.CurrentEmpresaId}, TRIM(p.processing_box), {recordId}
+                'HTTP', f.result_id, f.id, {db.CurrentEmpresaId}, TRIM(b.codigo), {recordId}
             FROM dbo.result_file f
-            JOIN dbo.production_record p ON p.empresa_id = f.empresa_id AND p.id = {recordId}
+            JOIN dbo.production_record p ON p.empresa_id = f.empresa_id AND p.codigo = {recordId}
+            JOIN dbo.production_box b ON b.id = p.box_id
             WHERE f.empresa_id = {db.CurrentEmpresaId} AND f.id = {fileId}
             """, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -104,9 +113,10 @@ public sealed class AuditRepository(ProductionDbContext db) : IAuditRepository
             SELECT COUNT(*) AS Value
             FROM dbo.result_file f
             {AuditFileKeys.Sql}
-            LEFT JOIN dbo.production_file_link link ON link.empresa_id = f.empresa_id AND link.result_file_id = f.id
+            LEFT JOIN dbo.production_file_link link ON link.result_file_id = f.id
+            LEFT JOIN dbo.production_record linked ON linked.id = link.record_id
             WHERE f.empresa_id = @empresaId AND f.id = @fileId AND
-                (link.production_record_id = @recordId OR
+                (linked.codigo = @recordId OR
                  (link.result_file_id IS NULL AND f.result_id = @resultId
                   AND TRIM(fileKey.Value) COLLATE Latin1_General_100_CI_AS = @recordId COLLATE Latin1_General_100_CI_AS))
             """,
@@ -117,19 +127,18 @@ public sealed class AuditRepository(ProductionDbContext db) : IAuditRepository
             .SingleAsync(cancellationToken);
         if (isLinked == 0) return false;
         var updated = await db.Database.ExecuteSqlInterpolatedAsync($"""
-            UPDATE f SET dpi_approved_by_user_id = NULL, dpi_approved_at_utc = NULL, dpi_approval_reason = NULL
-            FROM dbo.result_file f
-            WHERE f.empresa_id = {db.CurrentEmpresaId} AND f.id = {fileId}
-              AND f.dpi_approved_by_user_id IS NOT NULL
+            UPDATE dbo.production_file_link SET dpi_ok_by = NULL, dpi_ok_at = NULL, dpi_ok_motivo = NULL
+            WHERE result_file_id = {fileId} AND dpi_ok_by IS NOT NULL
             """, cancellationToken);
         if (updated == 0) return false;
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT dbo.activity_event(occurred_at, actor_id, actor_name, action, target_id, http_status,
                 event_source, result_id, result_file_id, empresa_id, box_code, production_record_id)
             SELECT {revokedAt.UtcDateTime}, {userId}, {username}, 'DPI_OVERRIDE_REVOKED', {recordId}, 200,
-                'HTTP', f.result_id, f.id, {db.CurrentEmpresaId}, TRIM(p.processing_box), {recordId}
+                'HTTP', f.result_id, f.id, {db.CurrentEmpresaId}, TRIM(b.codigo), {recordId}
             FROM dbo.result_file f
-            JOIN dbo.production_record p ON p.empresa_id = f.empresa_id AND p.id = {recordId}
+            JOIN dbo.production_record p ON p.empresa_id = f.empresa_id AND p.codigo = {recordId}
+            JOIN dbo.production_box b ON b.id = p.box_id
             WHERE f.empresa_id = {db.CurrentEmpresaId} AND f.id = {fileId}
             """, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -167,11 +176,10 @@ public sealed class AuditRepository(ProductionDbContext db) : IAuditRepository
             {{AuditFileKeys.Sql}}
             WHERE f.empresa_id = @empresaId AND (@owner IS NULL OR r.user_id = @owner)
               AND (@query IS NULL OR CHARINDEX(@query, f.filename) > 0 OR CHARINDEX(@query, r.collection_id) > 0)
-              AND NOT EXISTS (SELECT 1 FROM dbo.production_file_link l
-                             WHERE l.empresa_id = f.empresa_id AND l.result_file_id = f.id)
+              AND NOT EXISTS (SELECT 1 FROM dbo.production_file_link l WHERE l.result_file_id = f.id)
               AND NOT EXISTS (
                   SELECT 1 FROM dbo.production_record p WHERE p.empresa_id = f.empresa_id
-                    AND p.id COLLATE Latin1_General_100_CI_AS = TRIM(fileKey.Value) COLLATE Latin1_General_100_CI_AS
+                    AND p.codigo COLLATE Latin1_General_100_CI_AS = TRIM(fileKey.Value) COLLATE Latin1_General_100_CI_AS
               )
             ORDER BY f.created_at DESC, f.id DESC
             OFFSET @offset ROWS FETCH NEXT 25 ROWS ONLY

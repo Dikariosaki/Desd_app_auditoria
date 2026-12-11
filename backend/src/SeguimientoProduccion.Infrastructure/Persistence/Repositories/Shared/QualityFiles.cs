@@ -51,13 +51,14 @@ internal sealed class QualityFiles(ProductionDbContext db)
                    CONVERT(datetime2, f.created_at) AS CreatedAt, f.file_format AS FileFormat,
                    TRY_CONVERT(float, f.dpi_x) AS DpiX, TRY_CONVERT(float, f.dpi_y) AS DpiY,
                    TRY_CONVERT(bit, f.has_ocr) AS HasOcr, CONVERT(nvarchar(250), f.compression) AS Compression,
-                   CASE WHEN overrideEvent.action = 'DPI_OVERRIDE_APPROVED' THEN f.dpi_approved_by_user_id END AS DpiApprovedByUserId,
-                   CASE WHEN overrideEvent.action = 'DPI_OVERRIDE_APPROVED' THEN f.dpi_approved_at_utc END AS DpiApprovedAtUtc,
-                   CASE WHEN overrideEvent.action = 'DPI_OVERRIDE_APPROVED' THEN f.dpi_approval_reason END AS DpiApprovalReason,
+                   CASE WHEN overrideEvent.action = 'DPI_OVERRIDE_APPROVED' THEN link.dpi_ok_by END AS DpiApprovedByUserId,
+                   CASE WHEN overrideEvent.action = 'DPI_OVERRIDE_APPROVED' THEN link.dpi_ok_at END AS DpiApprovedAtUtc,
+                   CASE WHEN overrideEvent.action = 'DPI_OVERRIDE_APPROVED' THEN link.dpi_ok_motivo END AS DpiApprovalReason,
                    f.empresa_id AS EmpresaId
             FROM dbo.result_file f
             {AuditFileKeys.Sql}
-            LEFT JOIN dbo.production_file_link link ON link.empresa_id = f.empresa_id AND link.result_file_id = f.id
+            LEFT JOIN dbo.production_file_link link ON link.result_file_id = f.id
+            LEFT JOIN dbo.production_record linked ON linked.id = link.record_id
             OUTER APPLY (
                 SELECT TOP (1) e.action
                 FROM dbo.activity_event e
@@ -67,7 +68,7 @@ internal sealed class QualityFiles(ProductionDbContext db)
                 ORDER BY e.occurred_at DESC, e.id DESC
             ) overrideEvent
             WHERE f.empresa_id = @empresaId
-              AND (link.production_record_id = @recordId OR
+              AND (linked.codigo = @recordId OR
                    (link.result_file_id IS NULL AND @resultId IS NOT NULL AND f.result_id = @resultId
                     AND TRIM(fileKey.Value) COLLATE Latin1_General_100_CI_AS = @recordId COLLATE Latin1_General_100_CI_AS))
             ORDER BY CASE WHEN link.result_file_id IS NULL THEN 1 ELSE 0 END, f.id DESC
