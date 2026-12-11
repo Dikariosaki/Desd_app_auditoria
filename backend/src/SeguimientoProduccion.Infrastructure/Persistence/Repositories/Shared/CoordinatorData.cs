@@ -27,7 +27,7 @@ internal sealed class CoordinatorData(ProductionDbContext db)
         if (toUtc is not null) entries = entries.Where(entry => entry.AssignedAt < toUtc);
         var rows = await entries.Select(entry => new
         {
-            entry.Id, entry.ProcessingBox, entry.AssignedUserId, entry.AssignedAt, entry.WorkStartedAt,
+            entry.Id, ProcessingBox = entry.Box!.Code, entry.AssignedUserId, entry.AssignedAt, entry.WorkStartedAt,
             entry.WorkCompletedAt, entry.WorkCompletedByUserId,
             ResultId = entry.Evidence == null ? (int?)null : entry.Evidence.ResultId,
             ExternalStatus = entry.Evidence == null ? null : entry.Evidence.Status

@@ -121,11 +121,11 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
         if (pendingOnly) records = records.Where(entry => entry.WorkCompletedAt == null);
         if (assignmentState == "assigned") records = records.Where(entry => entry.AssignedUserId != null);
         else if (assignmentState == "unassigned") records = records.Where(entry => entry.AssignedUserId == null);
-        if (!string.IsNullOrWhiteSpace(query)) records = records.Where(entry => entry.ProcessingBox.Contains(query));
+        if (!string.IsNullOrWhiteSpace(query)) records = records.Where(entry => entry.Box!.Code.Contains(query));
         if (fromUtc is not null) records = records.Where(entry => entry.AssignedAt >= fromUtc);
         if (toUtc is not null) records = records.Where(entry => entry.AssignedAt < toUtc);
-        var rows = await records.Where(entry => entry.ProcessingBox.Trim() != "")
-            .Select(entry => new { entry.ProcessingBox, entry.AssignedUserId, entry.AssignedAt, entry.LeaderName,
+        var rows = await records.Where(entry => entry.Box!.Code.Trim() != "")
+            .Select(entry => new { ProcessingBox = entry.Box!.Code, entry.AssignedUserId, entry.AssignedAt, entry.LeaderName,
                 entry.WorkOpenedAt, entry.WorkStartedAt, entry.WorkCompletedAt })
             .ToListAsync(cancellationToken);
         return rows.GroupBy(entry => entry.ProcessingBox.Trim(), StringComparer.OrdinalIgnoreCase)

@@ -60,7 +60,7 @@ public sealed class EntryRepository(ProductionDbContext db) : IEntryRepository
         if (!string.IsNullOrWhiteSpace(query))
         {
             var term = query.Trim();
-            entries = entries.Where(entry => entry.Id.Contains(term) || entry.PysBox.Contains(term) || entry.ProcessingBox.Contains(term)
+            entries = entries.Where(entry => entry.Id.Contains(term) || entry.Box!.PysBox.Contains(term) || entry.Box!.Code.Contains(term)
                 || entry.SeriesOrSubseries.Contains(term) || entry.StorageUnit.Contains(term) || entry.Type.Contains(term)
                 || entry.Number.Contains(term) || entry.Observations.Contains(term) || entry.Additional.Contains(term)
                 || entry.LeaderName.Contains(term));

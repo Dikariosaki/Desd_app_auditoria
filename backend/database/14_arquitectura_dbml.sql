@@ -493,6 +493,51 @@ LEFT JOIN dbo.production_record r ON r.box_id = b.id
 GROUP BY b.id, b.empresa_id, b.codigo');
 GO
 
+/* 10b. Vista production_load_evidence sobre los vinculos nuevos (production_file_link): el estado externo (COMPLETED, ...)
+        lo escribe la otra aplicacion en result_status; esta vista lo expone por expediente con las mismas columnas que antes.
+        Un expediente toma el archivo vinculado a el (record_id) o a su caja (box_id); gana el vinculo manual, luego COMPLETED mas antiguo. */
+IF @@TRANCOUNT = 0 THROW 51000, N'Detenido: un paso anterior fallo y se revirtio todo. Corrige y vuelve a correr desde el inicio.', 1;
+
+EXEC (N'CREATE VIEW dbo.production_load_evidence AS
+WITH Vinculos AS
+(
+    SELECT r.empresa_id, r.codigo, l.result_file_id, N''ID'' AS tipo_vinculo, l.es_manual
+    FROM dbo.production_file_link l JOIN dbo.production_record r ON r.id = l.record_id
+    UNION ALL
+    SELECT r.empresa_id, r.codigo, l.result_file_id, N''Caja PROC'', CAST(0 AS bit)
+    FROM dbo.production_file_link l JOIN dbo.production_record r ON r.box_id = l.box_id
+),
+Intentos AS
+(
+    SELECT DISTINCT v.empresa_id, v.codigo, f.result_id, v.tipo_vinculo, v.es_manual, rs.user_id,
+           COALESCE(s.[status], ''UNKNOWN'') AS estado,
+           TODATETIMEOFFSET(COALESCE(s.last_updated, rs.created_at), ''+00:00'') AS fecha
+    FROM Vinculos v
+    JOIN dbo.result_file f ON f.id = v.result_file_id
+    JOIN dbo.[result] rs ON rs.id = f.result_id AND rs.deleted_at IS NULL
+    OUTER APPLY (SELECT TOP (1) st.[status], st.last_updated FROM dbo.result_status st
+                 WHERE st.empresa_id = rs.empresa_id AND st.result_id = rs.id
+                 ORDER BY st.last_updated DESC, st.id DESC) s
+),
+Ordenados AS
+(
+    SELECT *, ROW_NUMBER() OVER (
+        PARTITION BY empresa_id, codigo
+        ORDER BY CASE WHEN es_manual = 1 THEN 0 ELSE 1 END,
+                 CASE WHEN estado = ''COMPLETED'' THEN 0 ELSE 1 END,
+                 CASE WHEN estado = ''COMPLETED'' THEN fecha END ASC,
+                 fecha DESC, result_id, tipo_vinculo
+    ) AS posicion
+    FROM Intentos
+)
+SELECT o.empresa_id AS EmpresaId, o.codigo AS RecordId, o.result_id AS ResultId,
+       o.tipo_vinculo AS MatchType, o.user_id AS UserId, u.username AS Username,
+       o.estado AS Status, o.fecha AS RecordedAt
+FROM Ordenados o
+LEFT JOIN dbo.[user] u ON u.id = o.user_id
+WHERE o.posicion = 1');
+GO
+
 /* 11. Verificacion + COMMIT */
 IF @@TRANCOUNT = 0 THROW 51000, N'Detenido: un paso anterior fallo y se revirtio todo. Corrige y vuelve a correr desde el inicio.', 1;
 

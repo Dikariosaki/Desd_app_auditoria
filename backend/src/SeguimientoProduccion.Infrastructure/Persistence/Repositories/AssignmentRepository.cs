@@ -108,7 +108,7 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
         foreach (var code in boxCodes)
         {
             var box = code.Trim();
-            var entries = await db.Entries.Where(entry => entry.ProcessingBox.Trim() == box).ToListAsync(cancellationToken);
+            var entries = await db.Entries.Where(entry => entry.Box!.Code.Trim() == box).ToListAsync(cancellationToken);
             if (entries.Count == 0) { results.Add(new(code, "unavailable", 0, 0)); continue; }
             var owned = coordinatorScope is int scope ? entries.Where(entry => entry.CoordinatorUserId == scope).ToList() : entries;
             if (owned.Count == 0) { results.Add(new(code, "forbidden", 0, 0)); continue; }
@@ -151,7 +151,7 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
         var boxNames = rows.Select(row => row.Box.Trim()).Where(box => box.Length > 0)
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var entries = boxNames.Length == 0 ? [] : await db.Entries
-            .Where(entry => boxNames.Contains(entry.ProcessingBox.Trim()))
+            .Where(entry => boxNames.Contains(entry.Box!.Code.Trim()))
             .ToListAsync(cancellationToken);
         var users = await (from membership in db.EmpresaUsuarios.AsNoTracking()
             join user in db.Users.AsNoTracking() on membership.UserId equals user.Id
@@ -269,11 +269,11 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
     public async Task<IReadOnlyList<CoordinatorBoxAssignment>> GetCoordinatorBoxAssignmentsAsync(
         CoordinatorBoxAssignmentQuery query, CancellationToken cancellationToken)
     {
-        var records = db.Entries.AsNoTracking().Where(entry => entry.ProcessingBox.Trim() != "");
+        var records = db.Entries.AsNoTracking().Where(entry => entry.Box!.Code.Trim() != "");
         if (!string.IsNullOrWhiteSpace(query.Query))
         {
             var term = query.Query.Trim();
-            records = records.Where(entry => entry.ProcessingBox.Contains(term));
+            records = records.Where(entry => entry.Box!.Code.Contains(term));
         }
         if (!string.IsNullOrWhiteSpace(query.Leader))
         {
@@ -282,7 +282,7 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
         }
         var rows = await records.Select(entry => new
         {
-            entry.ProcessingBox, entry.LeaderName, entry.CoordinatorUserId, entry.CoordinatorAssignedAt,
+            ProcessingBox = entry.Box!.Code, entry.LeaderName, entry.CoordinatorUserId, entry.CoordinatorAssignedAt,
             entry.AssignedUserId, entry.WorkStartedAt, entry.WorkCompletedAt
         }).ToListAsync(cancellationToken);
         var coordinatorIds = rows.Where(row => row.CoordinatorUserId != null).Select(row => row.CoordinatorUserId!.Value)
@@ -324,7 +324,7 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
     private async Task<string> AssignBoxAsync(string boxCode, int? coordinatorUserId, int changedByUserId,
         DateTimeOffset now, bool removeQualityAssignments, CancellationToken cancellationToken)
     {
-        var entries = await db.Entries.Where(entry => entry.ProcessingBox.Trim() == boxCode).ToListAsync(cancellationToken);
+        var entries = await db.Entries.Where(entry => entry.Box!.Code.Trim() == boxCode).ToListAsync(cancellationToken);
         if (entries.Count == 0) return "unavailable";
         // Quitar coordinador: por defecto se respetan los expedientes ya asignados a un usuario de calidad;
         // con removeQualityAssignments también se libera su asignación (salvo los ya iniciados o cerrados).
@@ -391,8 +391,8 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
         CancellationToken cancellationToken)
     {
         var errors = new List<ImportRowError>();
-        var boxNames = (await db.Entries.AsNoTracking().Where(entry => entry.ProcessingBox.Trim() != "")
-            .Select(entry => entry.ProcessingBox.Trim()).Distinct().ToListAsync(cancellationToken))
+        var boxNames = (await db.Entries.AsNoTracking().Where(entry => entry.Box!.Code.Trim() != "")
+            .Select(entry => entry.Box!.Code.Trim()).Distinct().ToListAsync(cancellationToken))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var coordinators = await GetCoordinatorOptionsAsync(cancellationToken);
         var repeated = rows.GroupBy(row => row.Box.Trim(), StringComparer.OrdinalIgnoreCase)

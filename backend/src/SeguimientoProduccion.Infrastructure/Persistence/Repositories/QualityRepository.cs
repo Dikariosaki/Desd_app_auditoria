@@ -159,12 +159,12 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
         DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken)
     {
         var records = await db.Entries.AsNoTracking().Include(entry => entry.Evidence)
-            .Where(entry => entry.AssignedUserId == userId && entry.ProcessingBox != "")
-            .Where(entry => query == null || entry.ProcessingBox.Contains(query) || entry.Id.Contains(query))
+            .Where(entry => entry.AssignedUserId == userId && entry.Box!.Code != "")
+            .Where(entry => query == null || entry.Box!.Code.Contains(query) || entry.Id.Contains(query))
             .Where(entry => entry.WorkCompletedAt != null
                 ? (fromUtc == null || entry.WorkCompletedAt >= fromUtc) && (toUtc == null || entry.WorkCompletedAt < toUtc)
                 : (fromUtc == null || entry.AssignedAt >= fromUtc) && (toUtc == null || entry.AssignedAt < toUtc))
-            .OrderBy(entry => entry.ProcessingBox).ThenBy(entry => entry.Id).ToListAsync(cancellationToken);
+            .OrderBy(entry => entry.Box!.Code).ThenBy(entry => entry.Id).ToListAsync(cancellationToken);
         if (records.Count == 0) return [];
         // min_dpi and actor names are loaded once for the whole inbox instead of once per record.
         var minDpi = await qualityFileReader.GetCurrentMinDpiAsync(cancellationToken);
@@ -289,7 +289,7 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
         CancellationToken cancellationToken)
     {
         var entries = await db.Entries.Where(entry => entry.AssignedUserId == userId
-                && entry.ProcessingBox.Trim() == boxCode.Trim())
+                && entry.Box!.Code.Trim() == boxCode.Trim())
             .OrderBy(entry => entry.Id).ToListAsync(cancellationToken);
         if (entries.Count == 0) return "unavailable";
         if (entries.All(entry => entry.WorkOpenedAt is not null)) return "unchanged";
@@ -326,7 +326,7 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
         CancellationToken cancellationToken)
     {
         var entries = await db.Entries.Where(entry => entry.AssignedUserId == userId
-                && entry.ProcessingBox.Trim() == boxCode.Trim())
+                && entry.Box!.Code.Trim() == boxCode.Trim())
             .OrderBy(entry => entry.Id).ToListAsync(cancellationToken);
         if (entries.Count == 0) return "unavailable";
         var validations = await BuildQualityValidationsAsync(entries, await qualityFileReader.GetCurrentMinDpiAsync(cancellationToken),
@@ -361,7 +361,7 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
         }
         var action = complete ? "BOX_COMPLETED" : "BOX_STARTED";
         var actorRecordId = changed[0].Id;
-        var pendingInBox = complete ? await db.Entries.CountAsync(entry => entry.ProcessingBox.Trim() == boxCode.Trim()
+        var pendingInBox = complete ? await db.Entries.CountAsync(entry => entry.Box!.Code.Trim() == boxCode.Trim()
             && entry.WorkCompletedAt == null, cancellationToken) : 1;
         if ((!complete || pendingInBox == 0) && db.Database.IsRelational())
         {
@@ -410,7 +410,7 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
         {
             await db.SaveChangesAsync(cancellationToken);
             var boxCode = entry.ProcessingBox.Trim();
-            var shouldAudit = !complete || await db.Entries.CountAsync(row => row.ProcessingBox.Trim() == boxCode
+            var shouldAudit = !complete || await db.Entries.CountAsync(row => row.Box!.Code.Trim() == boxCode
                 && row.WorkCompletedAt == null, cancellationToken) == 0;
             if (shouldAudit && db.Database.IsRelational())
             {
