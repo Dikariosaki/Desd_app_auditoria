@@ -116,8 +116,13 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
             }).ToArray();
             await importRepository.SaveNotesImportAsync(batch, notes, cancellationToken);
         }
+        var rowResults = rows.Select(row => badRows.Contains(row.RowNumber)
+            ? new ImportRowResult(row.RowNumber, row.Id.Trim(), "Rechazado",
+                string.Join(" ", errors.Where(error => error.RowNumber == row.RowNumber).Select(error => error.Message)))
+            : new ImportRowResult(row.RowNumber, row.Id.Trim(), "Cargado",
+                existing.Contains(row.Id.Trim()) ? "Observación registrada." : "El ID no está en el inventario; se registró como faltante.")).ToArray();
         return new(errors.Count == 0, "Observaciones", rows.Count, accepted.Length, rejectedCount, errors,
-            accepted.Select(row => row.Id.Trim()).Where(id => !existing.Contains(id)).ToArray());
+            accepted.Select(row => row.Id.Trim()).Where(id => !existing.Contains(id)).ToArray(), rowResults);
     }
 
     public async Task<ServiceResult<RecordLookup>> FindByIdAsync(string id, Actor actor, CancellationToken cancellationToken)

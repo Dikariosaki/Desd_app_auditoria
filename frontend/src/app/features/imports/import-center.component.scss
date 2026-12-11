@@ -15,3 +15,13 @@ summary { cursor: pointer; font-weight: 600; }
 footer { justify-content: flex-end; border-top: 1px solid var(--border); padding-top: 1rem; margin-top: 1.25rem; }
 .error { color: var(--danger); }
 section ul { max-height: 18rem; overflow: auto; }
+.load-progress { display: grid; gap: .75rem; padding: .5rem 0; }
+.load-progress .progress-bar { block-size: .7rem; }
+.load-progress .progress-bar.is-indeterminate > span { inline-size: 40% !important; animation: load-slide 1.2s ease-in-out infinite; }
+@keyframes load-slide { 0% { margin-inline-start: -40%; } 100% { margin-inline-start: 100%; } }
+@media (prefers-reduced-motion: reduce) { .load-progress .progress-bar.is-indeterminate > span { animation: none; inline-size: 100% !important; } }
+.load-summary { display: flex; flex-wrap: wrap; gap: .6rem; margin-bottom: 1rem; }
+.load-summary .summary-stat { min-inline-size: 8rem; }
+.rejected-list { margin: 0; padding-inline-start: 1.1rem; max-block-size: 16rem; overflow: auto; }
+.rejected-list li { margin-block: .25rem; }
+h3 { margin: 1rem 0 .4rem; font-size: .95rem; }

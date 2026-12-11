@@ -1,5 +1,5 @@
 import { Injectable } from '@angular/core';
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpEvent, HttpParams } from '@angular/common/http';
 import { map, Observable } from 'rxjs';
 import {
   ProductionFileMetadata, UnlinkedAuditFilePage, ProductionDashboardQuery, ProductionDashboardOverview, AssignmentBatchResult, AssignmentImportSummary, AssignmentPage, AuditResultFile, AuditResultPage, AuditResultsDashboard, Company, DashboardMetrics, DashboardStatus, ImportSummary, LeaderMapping, LeaderMappingImpact, LoginResponse, Person, ProductionNote, ProductionHistory,
@@ -178,6 +178,13 @@ export class ApiService {
     const form = new FormData();
     form.append('file', file, file.name);
     return this.http.post<ImportSummary>(`/api/imports/${kind}`, form);
+  }
+
+  /** Igual que `upload`, pero emite eventos de progreso de subida (`UploadProgress`) y la respuesta final (`Response`). */
+  uploadWithProgress(kind: 'auto' | 'inventory' | 'observations', file: File): Observable<HttpEvent<ImportSummary>> {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    return this.http.post<ImportSummary>(`/api/imports/${kind}`, form, { reportProgress: true, observe: 'events' });
   }
 
   template(kind: 'inventory' | 'observations'): Observable<Blob> {

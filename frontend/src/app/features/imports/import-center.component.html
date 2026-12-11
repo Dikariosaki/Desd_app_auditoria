@@ -1,11 +1,13 @@
 <article class="upload-card">
-  <header><div><h2>{{ kind() === 'inventory' ? 'Cargar inventario' : 'Cargar observaciones' }}</h2>
-    <p>{{ kind() === 'inventory' ? 'Los registros nuevos quedarán sin asignar.' : 'Registra faltantes y observaciones desde un Excel.' }}</p></div>
-    <div class="templates"><button *ngIf="kind() === 'inventory'" class="secondary" (click)="downloadTemplate('inventory')" [disabled]="inventoryTemplateLoading()">Plantilla de inventario</button>
-    <button *ngIf="kind() === 'observations'" class="secondary" (click)="downloadTemplate('observations')" [disabled]="notesTemplateLoading()">Plantilla de observaciones</button></div>
+  <header><div><h2>{{ kind() === 'inventory' ? 'Cargar inventario' : kind() === 'observations' ? 'Cargar observaciones' : 'Cargar archivo' }}</h2>
+    <p>{{ kind() === 'inventory' ? 'Los registros nuevos quedarán sin asignar.' : kind() === 'observations' ? 'Registra faltantes y observaciones desde un Excel.' : 'Sube el Excel de inventario o de observaciones: se detecta por los encabezados.' }}</p></div>
+    <div class="templates">
+      <button *ngIf="kind() !== 'observations'" class="secondary" (click)="downloadTemplate('inventory')" [disabled]="inventoryTemplateLoading()">Plantilla de inventario</button>
+      <button *ngIf="kind() !== 'inventory'" class="secondary" (click)="downloadTemplate('observations')" [disabled]="notesTemplateLoading()">Plantilla de observaciones</button></div>
   </header>
   <details><summary>Requisitos del archivo</summary><p>Usa los encabezados de la plantilla y conserva los códigos con ceros iniciales como texto.
-    <span *ngIf="kind() === 'observations'">Los IDs fuera del inventario del proyecto se registrarán como faltantes.</span></p></details>
+    Un ID que ya existe en la misma caja se rechaza; el resto de filas se carga y recibes un reporte CSV con el motivo de cada fila.
+    <span *ngIf="kind() !== 'inventory'">En observaciones, los IDs fuera del inventario del producto se registrarán como faltantes.</span></p></details>
   <div class="file-label"><strong>Libro Excel</strong><span>.xlsx · Máx. 10 MB</span></div>
   <label class="dropzone" (dragover)="$event.preventDefault()" (drop)="drop($event)">
     <span class="sheet-icon" aria-hidden="true">▦</span>
@@ -15,11 +17,36 @@
   </label>
   <p *ngIf="error()" role="alert" class="error">{{ error() }}</p>
   <footer><button class="primary" [disabled]="!file() || busy()" (click)="upload()">{{ busy() ? 'Procesando…' : 'Validar y cargar' }}</button></footer>
-  <section *ngIf="result() as report" aria-label="Resultado de importación">
-    <p role="status"><strong>{{ report.kind }}</strong> · {{ report.acceptedRows }} filas guardadas · {{ report.rejectedRows }} rechazadas</p>
-    <button *ngIf="report.rows?.length" class="secondary" type="button" (click)="downloadReport()">Descargar reporte CSV</button>
-    <details *ngIf="report.missingIds?.length"><summary>Ver faltantes ({{ report.missingIds?.length }})</summary><ul><li *ngFor="let id of report.missingIds">{{ id }}</li></ul></details>
-    <p *ngIf="report.missingIds?.length === 0">Sin faltantes entre las filas guardadas.</p>
-    <ul *ngIf="report.errors.length"><li *ngFor="let item of report.errors"><strong *ngIf="item.rowNumber">Fila {{ item.rowNumber }} </strong>{{ item.id }} {{ item.message }}</li></ul>
-  </section>
 </article>
+
+<app-modal [open]="dialogOpen()" [busy]="busy()" (closed)="closeDialog()"
+  [title]="busy() ? 'Cargando archivo…' : 'Resultado de la carga'"
+  [subtitle]="result()?.kind ?? ''">
+  @if (busy()) {
+    <div class="load-progress" role="status" aria-live="polite">
+      <div class="progress-bar" role="progressbar" aria-label="Progreso de la carga" aria-valuemin="0" aria-valuemax="100"
+        [attr.aria-valuenow]="progress() < 100 ? progress() : null" [class.is-indeterminate]="progress() >= 100">
+        <span [style.width.%]="progress() < 100 ? progress() : 100"></span>
+      </div>
+      <p>{{ progress() < 100 ? 'Subiendo archivo… ' + progress() + ' %' : 'Validando filas y guardando en la base de datos…' }}</p>
+    </div>
+  } @else if (result(); as report) {
+    <div class="load-summary" role="status">
+      <div class="summary-stat summary-stat--success"><span>Cargadas</span><strong>{{ report.acceptedRows }}</strong></div>
+      <div class="summary-stat" [class.summary-stat--danger]="report.rejectedRows > 0"><span>No cargadas</span><strong>{{ report.rejectedRows }}</strong></div>
+      <div class="summary-stat"><span>Total de filas</span><strong>{{ report.totalRows || report.acceptedRows + report.rejectedRows }}</strong></div>
+    </div>
+    <p *ngIf="report.missingIds?.length" class="muted">{{ report.missingIds?.length }} IDs no estaban en el inventario y se registraron como faltantes.</p>
+    <ng-container *ngIf="rejected() as list">
+      <h3 *ngIf="list.length">Filas no cargadas y motivo</h3>
+      <ul class="rejected-list" *ngIf="list.length">
+        <li *ngFor="let item of list | slice:0:50"><strong *ngIf="item.rowNumber">Fila {{ item.rowNumber }}</strong> <code *ngIf="item.id">{{ item.id }}</code> · {{ item.reason }}</li>
+      </ul>
+      <p *ngIf="list.length > 50" class="muted">Se muestran 50 de {{ list.length }}; el reporte CSV trae todas.</p>
+    </ng-container>
+  }
+  <ng-container modal-footer>
+    <button type="button" class="btn btn-secondary" *ngIf="!busy() && result()" (click)="downloadReport()">Descargar reporte CSV</button>
+    <button type="button" class="btn btn-primary" [disabled]="busy()" (click)="closeDialog()">{{ busy() ? 'Procesando…' : 'Cerrar' }}</button>
+  </ng-container>
+</app-modal>
