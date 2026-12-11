@@ -180,7 +180,7 @@ public sealed class ProductionServiceTests
     }
 
     [Fact]
-    public async Task ImportInventory_WithDuplicateOrExistingIdRejectsWholeBatch()
+    public async Task ImportInventory_LoadsNewRowsAndReportsExistingAndRepeatedIdsWithReason()
     {
         await using var db = CreateDb();
         db.Users.Add(User(10, "operator"));
@@ -188,13 +188,37 @@ public sealed class ProductionServiceTests
         await db.SaveChangesAsync();
         var service = CreateService(db);
 
-        var result = await service.ImportInventoryAsync("entrada.xlsx", [Row("new-id"), Row("already-there", row: 3)],
+        var result = await service.ImportInventoryAsync("entrada.xlsx",
+            [Row("new-id", row: 2), Row("already-there", row: 3), Row("new-id", row: 4), Row("", row: 5)],
+            new Actor(10, "user", false), CancellationToken.None);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal((4, 1, 3), (result.TotalRows, result.AcceptedRows, result.RejectedRows));
+        Assert.Equal(2, await db.Entries.CountAsync());
+        Assert.Equal(1, await db.Imports.CountAsync());
+        Assert.Equal(["Cargado", "Rechazado", "Rechazado", "Rechazado"], result.Rows!.Select(item => item.Status));
+        Assert.Contains("Ya existe", result.Rows![1].Reason);
+        Assert.Contains("repetido", result.Rows![2].Reason);
+        Assert.Contains("obligatorio", result.Rows![3].Reason);
+    }
+
+    [Fact]
+    public async Task ImportInventory_WhenEveryRowAlreadyExistsLoadsNothingAndSaysWhy()
+    {
+        await using var db = CreateDb();
+        db.Users.Add(User(10, "operator"));
+        db.Entries.Add(Entry("already-there", 10));
+        await db.SaveChangesAsync();
+        var service = CreateService(db);
+
+        var result = await service.ImportInventoryAsync("entrada.xlsx", [Row("already-there", row: 2)],
             new Actor(10, "user", false), CancellationToken.None);
 
         Assert.False(result.Succeeded);
         Assert.Equal(0, result.AcceptedRows);
         Assert.Equal(1, await db.Entries.CountAsync());
         Assert.Equal(0, await db.Imports.CountAsync());
+        Assert.Equal("Ya existe en el inventario.", result.Rows!.Single().Reason);
     }
 
     [Fact]

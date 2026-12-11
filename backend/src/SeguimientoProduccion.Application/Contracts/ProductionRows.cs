@@ -30,7 +30,11 @@ public sealed record ImportSummary(
     int TotalRows,
     int AcceptedRows,
     int RejectedRows,
-    IReadOnlyList<ImportRowError> Errors, IReadOnlyList<string>? MissingIds = null);
+    IReadOnlyList<ImportRowError> Errors, IReadOnlyList<string>? MissingIds = null,
+    IReadOnlyList<ImportRowResult>? Rows = null);
+
+/// <summary>Resultado por fila de una carga: "Cargado" o "Rechazado" con su motivo (alimenta el reporte CSV).</summary>
+public sealed record ImportRowResult(int RowNumber, string? Id, string Status, string Reason);
 
 public sealed record AssignmentImportSummary(int AcceptedRows, int RejectedRows, IReadOnlyList<ImportRowError> Errors);
 

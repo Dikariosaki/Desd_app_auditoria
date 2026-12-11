@@ -18,33 +18,42 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         if (rows.Count > MaximumImportRows)
             return FailedImport("Inventario", rows.Count, [new ImportRowError(0, null, $"El archivo supera el límite de {MaximumImportRows} filas.")]);
 
-        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // Carga parcial: cada fila se valida por separado; las válidas se cargan y las demás se reportan con su motivo.
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var rejected = new Dictionary<int, string>();
         foreach (var row in rows)
         {
             var id = row.Id.Trim();
-            if (id.Length == 0) errors.Add(new(row.RowNumber, row.Id, "El campo ID es obligatorio."));
-            else if (id.Length > 250) errors.Add(new(row.RowNumber, id, "El campo ID no puede superar 250 caracteres."));
-            else if (!ids.Add(id)) errors.Add(new(row.RowNumber, id, "El ID está repetido en el archivo."));
-            if (Fields(row).Any(value => value.Length > MaximumTextLength))
-                errors.Add(new(row.RowNumber, id, $"Ningún campo puede superar {MaximumTextLength} caracteres."));
+            if (id.Length == 0) rejected[row.RowNumber] = "El campo ID es obligatorio.";
+            else if (id.Length > 250) rejected[row.RowNumber] = "El campo ID no puede superar 250 caracteres.";
+            else if (Fields(row).Any(value => value.Length > MaximumTextLength))
+                rejected[row.RowNumber] = $"Ningún campo puede superar {MaximumTextLength} caracteres.";
+            else if (!seen.Add(id)) rejected[row.RowNumber] = "El ID está repetido en el archivo (se cargó solo su primera aparición).";
         }
-
-        if (errors.Count == 0 && ids.Count > 0)
+        if (seen.Count > 0)
         {
-            var existing = await entryRepository.FindExistingEntryIdsAsync(ids, cancellationToken);
-            errors.AddRange(rows.Where(row => existing.Contains(row.Id.Trim()))
-                .Select(row => new ImportRowError(row.RowNumber, row.Id.Trim(), "El ID ya existe en el inventario.")));
+            var existing = await entryRepository.FindExistingEntryIdsAsync(seen, cancellationToken);
+            foreach (var row in rows)
+                if (!rejected.ContainsKey(row.RowNumber) && existing.Contains(row.Id.Trim()))
+                    rejected[row.RowNumber] = "Ya existe en el inventario.";
         }
 
-        if (errors.Count > 0) return FailedImport("Inventario", rows.Count, errors);
+        var valid = rows.Where(row => !rejected.ContainsKey(row.RowNumber)).ToArray();
+        var results = rows.Select(row => rejected.TryGetValue(row.RowNumber, out var reason)
+            ? new ImportRowResult(row.RowNumber, row.Id.Trim(), "Rechazado", reason)
+            : new ImportRowResult(row.RowNumber, row.Id.Trim(), "Cargado", "")).ToArray();
+        var rowErrors = results.Where(item => item.Status == "Rechazado")
+            .Select(item => new ImportRowError(item.RowNumber, item.Id, item.Reason)).ToArray();
+        if (valid.Length == 0)
+            return new(false, "Inventario", rows.Count, 0, rows.Count, rowErrors, null, results);
 
         var now = clock.GetUtcNow();
         var batch = new ProductionImport
         {
             Kind = "Inventory", FileName = SafeFileName(fileName), ImportedAt = now,
-            ImportedByUserId = actor.UserId, AcceptedRows = rows.Count
+            ImportedByUserId = actor.UserId, AcceptedRows = valid.Length
         };
-        var entries = rows.Select(row => new ProductionEntry
+        var entries = valid.Select(row => new ProductionEntry
         {
             Id = row.Id.Trim(), ReceptionDateRaw = row.ReceptionDate.Trim(), ReceptionDate = ParseFullDate(row.ReceptionDate),
             PysBox = row.PysBox, ProcessingBox = row.ProcessingBox, SeriesOrSubseries = row.SeriesOrSubseries,
@@ -53,7 +62,7 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
             ImportedAt = now, ImportedByUserId = actor.UserId, ImportBatchId = batch.Id
         }).ToArray();
         await importRepository.SaveInventoryImportAsync(batch, entries, cancellationToken);
-        return new(true, "Inventario", rows.Count, rows.Count, 0, []);
+        return new(true, "Inventario", rows.Count, valid.Length, rowErrors.Length, rowErrors, null, results);
     }
 
     public async Task<ImportSummary> ImportObservationsAsync(

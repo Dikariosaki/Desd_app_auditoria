@@ -282,7 +282,10 @@ export interface ImportSummary {
   acceptedRows: number;
   rejectedRows: number;
   errors: ImportRowError[];
+  rows?: ImportRowResult[];
 }
+
+export interface ImportRowResult { rowNumber: number; id: string | null; status: 'Cargado' | 'Rechazado'; reason: string; }
 
 export interface AssignmentImportSummary {
   acceptedRows: number;

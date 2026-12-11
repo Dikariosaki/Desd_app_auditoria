@@ -62,6 +62,21 @@ export class ImportCenterComponent {
     });
   }
 
+  /** Reporte CSV (UTF-8 con BOM, separador «;» para Excel en español) de las filas cargadas y rechazadas. */
+  downloadReport(): void {
+    const rows = this.result()?.rows;
+    if (!rows?.length) return;
+    const cell = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+    const lines = [['Fila', 'ID', 'Estado', 'Motivo'].map(cell).join(';'),
+      ...rows.map(row => [row.rowNumber, row.id, row.status, row.reason].map(cell).join(';'))];
+    const url = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `reporte-carga-${this.kind()}-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
   downloadTemplate(kind: 'inventory' | 'observations'): void {
     const loading = kind === 'inventory' ? this.inventoryTemplateLoading : this.notesTemplateLoading;
     if (loading()) return;

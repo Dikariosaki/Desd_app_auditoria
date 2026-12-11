@@ -17,6 +17,7 @@
   <footer><button class="primary" [disabled]="!file() || busy()" (click)="upload()">{{ busy() ? 'Procesando…' : 'Validar y cargar' }}</button></footer>
   <section *ngIf="result() as report" aria-label="Resultado de importación">
     <p role="status"><strong>{{ report.kind }}</strong> · {{ report.acceptedRows }} filas guardadas · {{ report.rejectedRows }} rechazadas</p>
+    <button *ngIf="report.rows?.length" class="secondary" type="button" (click)="downloadReport()">Descargar reporte CSV</button>
     <details *ngIf="report.missingIds?.length"><summary>Ver faltantes ({{ report.missingIds?.length }})</summary><ul><li *ngFor="let id of report.missingIds">{{ id }}</li></ul></details>
     <p *ngIf="report.missingIds?.length === 0">Sin faltantes entre las filas guardadas.</p>
     <ul *ngIf="report.errors.length"><li *ngFor="let item of report.errors"><strong *ngIf="item.rowNumber">Fila {{ item.rowNumber }} </strong>{{ item.id }} {{ item.message }}</li></ul>
