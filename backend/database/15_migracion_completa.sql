@@ -335,6 +335,15 @@ IF COL_LENGTH(N'dbo.empresa', N'descripcion') IS NULL ALTER TABLE dbo.empresa AD
 IF COL_LENGTH(N'dbo.empresa', N'nivel_confianza') IS NULL
     ALTER TABLE dbo.empresa ADD nivel_confianza int NOT NULL CONSTRAINT DF_empresa_nivel_confianza DEFAULT (60) WITH VALUES;
 IF COL_LENGTH(N'dbo.empresa', N'min_dpi') IS NULL ALTER TABLE dbo.empresa ADD min_dpi int NULL;
+-- En la base de la otra aplicacion nivel_confianza es NULL: la API lo lee como int obligatorio.
+IF EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.empresa') AND name = N'nivel_confianza' AND is_nullable = 1)
+BEGIN
+    EXEC (N'UPDATE dbo.empresa SET nivel_confianza = 60 WHERE nivel_confianza IS NULL');
+    EXEC (N'ALTER TABLE dbo.empresa ALTER COLUMN nivel_confianza int NOT NULL');
+END;
+IF NOT EXISTS (SELECT 1 FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.empresa')
+               AND parent_column_id = COLUMNPROPERTYEX(OBJECT_ID(N'dbo.empresa'), N'nivel_confianza', 'ColumnId'))
+    EXEC (N'ALTER TABLE dbo.empresa ADD CONSTRAINT DF_empresa_nivel_confianza DEFAULT (60) FOR nivel_confianza');
 
 -- Columna empresa_id (NULL por ahora) en todas las tablas que la usan.
 DECLARE @t sysname, @s nvarchar(max);
