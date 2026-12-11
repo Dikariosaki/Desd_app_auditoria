@@ -34,7 +34,8 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
                                                         THEN page.Number END) AS Processed,
                        COUNT(duplicate.id) AS Duplicates
                 FROM #production_files scopedFile
-                JOIN dbo.result_item item ON item.empresa_id = @empresaId AND item.result_file_id = scopedFile.FileId
+                JOIN dbo.result_item item ON item.empresa_id = @empresaId AND item.result_id = scopedFile.result_id
+                                         AND item.result_file_id = scopedFile.FileId
                 CROSS APPLY (VALUES (TRY_CONVERT(int, JSON_VALUE(
                     CASE WHEN ISJSON(item.[data]) = 1 THEN item.[data] END, '$.pagina')))) page(Number)
                 LEFT JOIN dbo.result_duplicate duplicate
