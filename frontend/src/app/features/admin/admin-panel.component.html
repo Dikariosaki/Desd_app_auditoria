@@ -1,6 +1,6 @@
 <ng-template #profileFacts let-account>
   <span class="profile-facts">
-    <span *ngIf="empresa() as company">Empresa · {{ company.nombre }}</span>
+    <span *ngIf="empresa() as company">Producto · {{ company.nombre }}</span>
     <span *ngIf="account.isSuperAdmin">Administrador</span>
     <span>Creación · {{ (account.createdAt | date:'dd/MM/yyyy HH:mm':'-0500') || 'Sin fecha' }}</span>
     <span>Actualización · {{ (account.updatedAt | date:'dd/MM/yyyy HH:mm':'-0500') || 'Sin fecha' }}</span>
@@ -19,11 +19,14 @@
       <article class="overview-tile overview-total"><span class="overview-mark" aria-hidden="true">◎</span><div><span class="overview-label">Cuentas totales</span><strong>{{ users().length }}</strong></div><span class="overview-footnote">En el sistema</span></article>
       <article class="overview-tile overview-active"><span class="overview-mark" aria-hidden="true">✓</span><div><span class="overview-label">Activas</span><strong>{{ activeUsers() }}</strong></div><span class="overview-footnote">Con acceso habilitado</span></article>
       <article class="overview-tile overview-inactive"><span class="overview-mark" aria-hidden="true">Ⅱ</span><div><span class="overview-label">Inactivas</span><strong>{{ inactiveUsers() }}</strong></div><span class="overview-footnote">Pausadas temporalmente</span></article>
-      <article class="overview-tile overview-admin"><span class="overview-mark" aria-hidden="true">✳</span><div><span class="overview-label">Coordinadores de calidad</span><strong>{{ adminUsers() }}</strong></div><span class="overview-footnote">Gestión de la empresa</span></article>
+      <article class="overview-tile overview-admin"><span class="overview-mark" aria-hidden="true">✳</span><div><span class="overview-label">Coordinadores de calidad</span><strong>{{ adminUsers() }}</strong></div><span class="overview-footnote">Gestión del producto</span></article>
     </section>
 
+    @if ((empresa()?.id ?? 0) > 0) { <app-company-settings /> }
+    @if (canAssignCoordinators()) { <app-box-coordination [embedded]="true" /> }
+
     <section class="admin-section users-card bento-card" aria-labelledby="users-title">
-      <div class="section-head"><div><p class="eyebrow">Directorio</p><h3 id="users-title">Cuentas de usuario</h3><p class="section-description">Selecciona una tarjeta para consultar o modificar la cuenta.</p></div><div class="section-actions"><button type="button" class="secondary refresh-button" [disabled]="usersLoading() || mappingsLoading()" (click)="reload()">Actualizar</button><button type="button" class="primary create-user-button" aria-haspopup="dialog" (click)="openCreateUser(createUserDialog)">Crear usuario</button></div></div>
+      <div class="section-head"><div><p class="eyebrow">Directorio</p><h3 id="users-title">Cuentas de usuario</h3><p class="section-description">Selecciona una tarjeta para consultar o modificar la cuenta.</p></div><div class="section-actions"><button type="button" class="secondary refresh-button" [disabled]="usersLoading() || mappingsLoading()" (click)="reload()">Actualizar</button><button type="button" class="primary create-user-button" aria-haspopup="dialog" aria-controls="create-user-form" (click)="openCreateUser(createUserDialog)">Crear usuario</button></div></div>
       <p class="loading-state" role="status" aria-live="polite" *ngIf="usersLoading()">Cargando cuentas…</p>
       <div *ngIf="!usersLoading() && users().length > 0" class="users-toolbar">
         <label class="search-field" for="user-filter"><span class="visually-hidden">Buscar usuario</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/></svg><input id="user-filter" type="search" [ngModel]="userQuery()" (ngModelChange)="userQuery.set($event); filterUsers()" placeholder="Buscar por nombre, rol o ID" autocomplete="off"></label>
@@ -54,13 +57,12 @@
     </section>
 
     <details class="admin-section bento-card">
-      <summary>Asignar líderes del Excel</summary>
+      <summary>Referencias de líderes del Excel</summary>
       <form (ngSubmit)="saveMapping()"><fieldset><legend>Nombre de líder y cuenta</legend><div class="form-grid">
-        <div><label for="leader-name">Nombre tal como aparece en Excel</label><input id="leader-name" name="leader" [(ngModel)]="leader" (ngModelChange)="clearMappingPreview()" required maxlength="250"></div>
-        <div><label for="leader-account">Cuenta asignada</label><select id="leader-account" name="leaderUser" [(ngModel)]="leaderUserId" (ngModelChange)="clearMappingPreview()" required><option value="">Selecciona una cuenta</option><option *ngFor="let account of eligibleUsers()" [value]="account.id">{{ account.username }}</option></select></div>
-        <button class="primary" type="submit" [disabled]="mappingBusy()">{{ mappingBusy() ? 'Procesando…' : (mappingImpact() ? 'Confirmar y guardar' : 'Previsualizar impacto') }}</button>
+        <div><label for="leader-name">Nombre tal como aparece en Excel</label><input id="leader-name" name="leader" [(ngModel)]="leader" required maxlength="250"></div>
+        <div><label for="leader-account">Cuenta asignada</label><select id="leader-account" name="leaderUser" [(ngModel)]="leaderUserId" required><option value="">Selecciona una cuenta</option><option *ngFor="let account of eligibleUsers()" [value]="account.id">{{ account.username }}</option></select></div>
+        <button class="primary" type="submit" [disabled]="mappingBusy()">{{ mappingBusy() ? 'Procesando…' : 'Guardar referencia' }}</button>
       </div></fieldset></form>
-      <p *ngIf="mappingImpact() as impact" class="section-description" role="status">El cambio asignará <strong>{{ impact.eligibleRecords }}</strong> registros pendientes y conservará <strong>{{ impact.protectedRecords }}</strong> iniciados o completados.</p>
       <p class="loading-state" role="status" aria-live="polite" *ngIf="mappingsLoading()">Cargando mapeos…</p>
       <p class="empty-state" *ngIf="!mappingsLoading() && mappings().length === 0">Todavía no hay líderes vinculados a cuentas.</p>
       <ul class="mapping-list" *ngIf="!mappingsLoading() && mappings().length > 0"><li *ngFor="let mapping of mappings()"><span>{{ mapping.leaderName }}</span><strong>{{ usernameFor(mapping.userId) }}</strong></li></ul>
@@ -78,13 +80,13 @@
     </details>
   </div>
 
-    <dialog #createUserDialog class="user-dialog create-user-dialog" aria-labelledby="create-user-title">
+    <dialog #createUserDialog id="create-user-form" class="user-dialog create-user-dialog" aria-labelledby="create-user-title">
     <section class="user-dialog-content">
       <header class="user-dialog-heading">
         <div><p class="eyebrow">Nueva cuenta</p><h2 id="create-user-title">Crear usuario</h2><p>{{ empresa()?.nombre }}</p></div>
         <button type="button" class="icon-button" aria-label="Cerrar" [disabled]="busy()" (click)="closeCreateUser(createUserDialog)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button>
       </header>
-      <form (ngSubmit)="createUser(createUserDialog)" aria-labelledby="create-user-title">
+      <form #createUserForm="ngForm" (ngSubmit)="createUser(createUserDialog)" aria-labelledby="create-user-title">
         <fieldset [disabled]="busy()">
           <div class="create-user-fields">
             <div class="create-user-field"><label for="new-username">Usuario</label><input id="new-username" name="username" [(ngModel)]="username" required maxlength="250" autocomplete="username" autofocus></div>
@@ -92,7 +94,7 @@
             <div class="create-user-field"><label for="new-role">Rol</label><select id="new-role" name="role" [(ngModel)]="role"><option value="user">Usuario de calidad</option><option value="admin">Coordinador de calidad</option></select></div>
           </div>
           <p class="feedback error" *ngIf="createUserError()" role="alert">{{ createUserError() }}</p>
-          <div class="user-dialog-actions"><button type="button" class="secondary" [disabled]="busy()" (click)="closeCreateUser(createUserDialog)">Cancelar</button><button class="primary" type="submit">{{ busy() ? 'Creando cuenta…' : 'Crear usuario' }}</button></div>
+          <div class="user-dialog-actions"><button type="button" class="secondary" [disabled]="busy()" (click)="closeCreateUser(createUserDialog)">Cancelar</button><button class="primary" type="submit" [disabled]="busy() || !username.trim() || password.length < 12">{{ busy() ? 'Creando cuenta…' : 'Crear usuario' }}</button></div>
         </fieldset>
       </form>
     </section>
@@ -115,7 +117,7 @@
             <div class="account-name-field"><label for="edit-username">Nombre de usuario</label><input id="edit-username" name="username" type="text" [(ngModel)]="draft.username" required maxlength="250" autocomplete="username"></div>
             <fieldset class="role-options"><legend>Rol del usuario</legend>
               <label class="role-option"><input #editRole type="radio" name="role" value="user" [(ngModel)]="draft.role"><span class="role-option-copy"><strong>Usuario de calidad</strong><small>Consulta y trabaja en sus tareas asignadas.</small></span><span class="role-radio-mark" aria-hidden="true"></span></label>
-              <label class="role-option"><input type="radio" name="role" value="admin" [(ngModel)]="draft.role"><span class="role-option-copy"><strong>Coordinador de calidad</strong><small>Gestiona usuarios y configuración de la empresa.</small></span><span class="role-radio-mark" aria-hidden="true"></span></label>
+              <label class="role-option"><input type="radio" name="role" value="admin" [(ngModel)]="draft.role"><span class="role-option-copy"><strong>Coordinador de calidad</strong><small>Gestiona usuarios y configuración del producto.</small></span><span class="role-radio-mark" aria-hidden="true"></span></label>
             </fieldset>
             <label class="account-status-control"><input name="active" type="checkbox" [(ngModel)]="draft.isActive"><span class="status-toggle-copy"><strong>Cuenta activa</strong><small>{{ draft.isActive ? 'Puede iniciar sesión y usar el sistema.' : 'No podrá iniciar sesión mientras esté desactivada.' }}</small></span><span class="status-toggle" aria-hidden="true"></span></label>
           </section>

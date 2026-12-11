@@ -1,0 +1,84 @@
+<section class="page quality-page" aria-labelledby="work-title">
+  <header class="page-header">
+    <div class="page-title">
+      <p class="page-eyebrow">{{ company()?.nombre }}</p>
+      <h1 id="work-title">Mi trabajo</h1>
+      <p class="page-sub">Tus cajas asignadas, su avance y la trazabilidad de lo que ya trabajaste.</p>
+    </div>
+    <div class="page-actions">
+      <button type="button" class="btn btn-secondary" [class.is-loading]="metricsLoading() || boxesLoading()" [disabled]="metricsLoading() || boxesLoading()" (click)="reload()">Actualizar</button>
+    </div>
+  </header>
+
+  <form class="card date-filter" aria-label="Periodo" (ngSubmit)="reload()">
+    <div class="segmented" role="group" aria-label="Periodos rápidos">
+      <button type="button" [attr.aria-pressed]="preset() === 'today'" (click)="applyPreset('today')">Hoy</button>
+      <button type="button" [attr.aria-pressed]="preset() === 'week'" (click)="applyPreset('week')">Esta semana</button>
+      <button type="button" [attr.aria-pressed]="preset() === 'month'" (click)="applyPreset('month')">Este mes</button>
+    </div>
+    <label class="date-field">Desde
+      <input name="from" type="date" [(ngModel)]="from" [max]="to || '9999-12-30'" (change)="onDateChange()">
+    </label>
+    <label class="date-field">Hasta
+      <input name="to" type="date" [(ngModel)]="to" [min]="from || '0001-01-01'" max="9999-12-30" (change)="onDateChange()">
+    </label>
+    <span class="chip num" [class.chip--active]="!!from || !!to">{{ rangeLabel() }}</span>
+    @if (from || to) { <button type="button" class="btn btn-ghost btn-sm" (click)="clearDates()">Quitar periodo</button> }
+    @if (from && to && from > to) { <span class="field-help field-help--error" role="alert">La fecha inicial debe ser anterior a la final.</span> }
+  </form>
+
+  @if (metricsError()) {
+    <div class="inline-alert inline-alert--danger" role="alert"><span>{{ metricsError() }}</span>
+      <button type="button" class="btn btn-secondary btn-sm" (click)="loadMetrics()">Reintentar</button></div>
+  }
+  @if (metrics(); as data) {
+    <dl class="kpi-cards" aria-label="Indicadores del periodo" [class.is-refreshing]="metricsLoading()">
+      <div class="kpi-card kpi-card--primary"><dt>Cajas asignadas</dt><dd class="num">{{ n(data.assignedBoxes) }}</dd></div>
+      <div class="kpi-card kpi-card--primary"><dt>Expedientes asignados</dt><dd class="num">{{ n(data.assignedFiles) }}</dd></div>
+      <div class="kpi-card kpi-card--success"><dt>Cajas procesadas</dt><dd class="num">{{ n(data.processedBoxes) }}</dd></div>
+      <div class="kpi-card kpi-card--success"><dt>Expedientes procesados</dt><dd class="num">{{ n(data.processedFiles) }}</dd></div>
+      <div class="kpi-card kpi-card--success"><dt>Imágenes procesadas</dt><dd class="num">{{ n(data.processedImages) }}</dd></div>
+    </dl>
+  } @else if (metricsLoading()) {
+    <app-skeleton variant="cards" [rows]="1" [columns]="5" label="Cargando indicadores…" />
+  }
+
+  <app-quality-box-list [boxes]="boxes()" [loading]="boxesLoading()" [error]="boxesError()"
+    (filtersChange)="onBoxFilters($event)" (retry)="loadBoxes()" />
+
+  <section class="card" aria-labelledby="worked-title">
+    <header class="card-head">
+      <div>
+        <h2 id="worked-title">Cajas trabajadas</h2>
+        <p class="card-sub">Trazabilidad de apertura, inicio y cierre; los tiempos se calculan entre hitos.</p>
+      </div>
+      <span class="chip num">{{ n(worked().length) }}</span>
+    </header>
+    @if (boxesLoading() && !boxes()) {
+      <app-skeleton [rows]="4" [columns]="7" label="Cargando trazabilidad…" />
+    } @else if (worked().length) {
+      <div class="table-wrapper" role="region" aria-labelledby="worked-title" tabindex="0">
+        <table class="data-table worked-table">
+          <thead><tr><th scope="col">Caja PROC</th><th scope="col">Estado</th><th scope="col">Asignada</th><th scope="col">Abierta</th>
+            <th scope="col">Inicio procesamiento</th><th scope="col">Finalizada</th><th scope="col" class="num">Tiempo de proceso</th>
+            <th scope="col" class="num">Tiempo total</th><th scope="col"><span class="visually-hidden">Abrir</span></th></tr></thead>
+          <tbody>
+            @for (box of worked(); track box.boxCode) {
+              <tr>
+                <th scope="row"><span class="code">{{ box.boxCode }}</span></th>
+                <td><app-status-badge [kind]="box.state" /></td>
+                <td class="nowrap num">{{ dt(box.assignedAt) }}</td><td class="nowrap num">{{ dt(box.firstOpenedAt) }}</td>
+                <td class="nowrap num">{{ dt(box.processingStartedAt) }}</td><td class="nowrap num">{{ dt(box.completedAt) }}</td>
+                <td class="num">{{ duration(box.processingStartedAt, box.completedAt) }}</td>
+                <td class="num">{{ duration(box.assignedAt, box.completedAt) }}</td>
+                <td><a class="btn btn-ghost btn-sm" [href]="boxUrl(box.boxCode)" target="_blank" rel="noopener">Abrir ↗</a></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      <app-empty-state title="Aún no has trabajado cajas en este periodo" text="Abre una caja de la lista para registrar su apertura e iniciar el procesamiento." />
+    }
+  </section>
+</section>

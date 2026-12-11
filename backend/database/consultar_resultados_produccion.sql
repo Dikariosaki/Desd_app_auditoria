@@ -1,10 +1,10 @@
 -- SQL Server. Selecciona la base multitenant en SSMS antes de ejecutar.
 -- Consulta de solo lectura para cargas históricas y nuevas.
-DECLARE @EmpresaId int = 2;
+DECLARE @EmpresaId int = 1;
 DECLARE @DesdeUtc datetime2(6) = NULL;
 DECLARE @HastaUtc datetime2(6) = NULL; -- Límite exclusivo.
 -- Configurar solo si el cargador guarda un ID de producción en una propiedad JSON de nivel raíz.
-DECLARE @CampoIdItem nvarchar(4000) = NULL;
+DECLARE @CampoIdItem nvarchar(4000) = N'production_record_id';
 
 IF @EmpresaId IS NULL OR @EmpresaId <= 0
     THROW 51060, N'Indica el ID de la empresa que quieres consultar.', 1;

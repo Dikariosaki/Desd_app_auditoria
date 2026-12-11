@@ -30,7 +30,7 @@ describe('AdminPanelComponent user management', () => {
 
   function openUser(fixture: ReturnType<typeof TestBed.createComponent<AdminPanelComponent>>, username: string): HTMLDialogElement {
     const root = fixture.nativeElement as HTMLElement;
-    const dialog = root.querySelector('.user-dialog') as HTMLDialogElement;
+    const dialog = root.querySelector('dialog.user-dialog:not(.create-user-dialog)') as HTMLDialogElement;
     Object.defineProperty(dialog, 'showModal', { configurable: true, value: () => dialog.setAttribute('open', '') });
     Object.defineProperty(dialog, 'close', { configurable: true, value: () => { dialog.removeAttribute('open'); dialog.dispatchEvent(new Event('close')); } });
     (root.querySelector(`[aria-label="Gestionar cuenta de ${username}"]`) as HTMLButtonElement).click();
@@ -54,15 +54,18 @@ describe('AdminPanelComponent user management', () => {
   it('creates a user from the directory and refreshes the list', async () => {
     const { fixture, requests } = mount();
     const root = fixture.nativeElement as HTMLElement;
-    const toggle = root.querySelector<HTMLButtonElement>('[aria-controls="create-user-form"]')!;
-    const form = root.querySelector<HTMLFormElement>('#create-user-form')!;
+    const dialog = root.querySelector<HTMLDialogElement>('.create-user-dialog')!;
+    Object.defineProperty(dialog, 'showModal', { configurable: true, value: () => dialog.setAttribute('open', '') });
+    Object.defineProperty(dialog, 'close', { configurable: true, value: () => dialog.removeAttribute('open') });
+    const toggle = root.querySelector<HTMLButtonElement>('.create-user-button')!;
+    const form = dialog.querySelector<HTMLFormElement>('form')!;
     expect(toggle.textContent).toContain('Crear usuario');
-    expect(form.hidden).toBe(true);
+    expect(dialog.open).toBe(false);
 
     toggle.click();
     fixture.detectChanges();
     await fixture.whenStable();
-    expect(form.hidden).toBe(false);
+    expect(dialog.open).toBe(true);
     const save = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
     expect(save.disabled).toBe(true);
 
@@ -83,7 +86,7 @@ describe('AdminPanelComponent user management', () => {
     requests.expectOne({ method: 'GET', url: '/api/admin/users' }).flush([...accounts, account]);
     requests.expectOne('/api/admin/leader-mappings').flush([]);
     fixture.detectChanges();
-    expect(form.hidden).toBe(true);
+    expect(dialog.open).toBe(false);
     expect(root.querySelector('[aria-label="Gestionar cuenta de operario-nuevo"]')).not.toBeNull();
     requests.verify();
   });

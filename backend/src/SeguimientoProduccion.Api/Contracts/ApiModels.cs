@@ -15,9 +15,10 @@ public sealed record EmpresaSaveRequest(
     [StringLength(250)] string? NombreProducto,
     [StringLength(1000)] string? Descripcion,
     [Range(0, 100)] int NivelConfianza = Empresa.DefaultConfidence,
+    [Range(0, int.MaxValue)] int? MinDpi = null,
     bool IsActive = true);
 public sealed record EmpresaResponse(int Id, string Codigo, string Nombre, string? NombreProducto,
-    string? Descripcion, int NivelConfianza, bool IsActive);
+    string? Descripcion, int NivelConfianza, bool IsActive, int? MinDpi = null);
 public sealed record BootstrapAdminRequest([Required, StringLength(250)] string Username, [Required, MinLength(12)] string Password);
 public sealed record UserCreateRequest(
     [Required(ErrorMessage = "El usuario es obligatorio."), StringLength(250, ErrorMessage = "El usuario admite hasta 250 caracteres.")] string Username,
@@ -29,7 +30,14 @@ public sealed record AddNoteRequest([Required] string Kind, string? Text);
 public sealed record LeaderMappingRequest([Required, StringLength(250)] string Leader, [Range(1, int.MaxValue)] int UserId);
 public sealed record AssignRecordRequest([Range(1, int.MaxValue)] int UserId);
 public sealed record AssignRecordsRequest([Required, MinLength(1), MaxLength(100)] IReadOnlyList<string> RecordIds, [Range(1, int.MaxValue)] int UserId);
+public sealed record AssignBoxesToQualityRequest([Required, MinLength(1), MaxLength(100)] IReadOnlyList<string> BoxCodes, [Range(1, int.MaxValue)] int UserId);
+public sealed record AssignBoxesToCoordinatorRequest([Required, MinLength(1), MaxLength(200)] IReadOnlyList<string> BoxCodes, int? CoordinatorUserId,
+    string? QualityMode = null);
 public sealed record ManagerLinkRequest([Range(1, int.MaxValue)] int ManagerId, [Range(1, int.MaxValue)] int UserId);
+public sealed record DpiOverrideRequest([Range(1, int.MaxValue)] int ResultFileId,
+    [Required, StringLength(250)] string ProductionRecordId, [Required, StringLength(500)] string Reason);
+public sealed record DpiOverrideRevokeRequest([Range(1, int.MaxValue)] int ResultFileId,
+    [Required, StringLength(250)] string ProductionRecordId);
 
 public sealed record ProductionRecordResponse(
     string Id, string ReceptionDateRaw, DateOnly? ReceptionDate, string PysBox, string ProcessingBox,
@@ -51,3 +59,4 @@ public sealed record NoteResponse(long Id, string IdReference, string Kind, stri
 
 public sealed record RecordLookupResponse(bool Exists, ProductionRecordResponse? Record, IReadOnlyList<NoteResponse> Notes);
 public sealed record PersonResponse(int Id, string Username, string Role);
+public sealed record CompanySettingsRequest([Range(0, int.MaxValue, ErrorMessage = "El DPI mínimo debe ser mayor o igual a 0.")] int? MinDpi);

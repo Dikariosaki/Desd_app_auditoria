@@ -36,6 +36,7 @@ export interface CompanySettings {
   nombreProducto: string | null;
   descripcion: string | null;
   nivelConfianza: number;
+  minDpi: number | null;
   isActive: boolean;
 }
 
@@ -46,6 +47,7 @@ export interface Company extends CompanySettings {
 
 export interface AuditResultsDashboard {
   collections: number;
+  activeCollections: number;
   files: number;
   filesProcessed: number;
   items: number;
@@ -93,6 +95,22 @@ export interface Person {
   role: string;
 }
 
+export interface ProductionHistoryEvent {
+  kind: 'imported' | 'historical-assignment' | 'assigned' | 'reassigned' | 'review-started' | 'review-completed';
+  at: string | null;
+  actorId: number | null;
+  previousUserId: number | null;
+  assignedUserId: number | null;
+  fileName: string | null;
+  importBatchId: number | null;
+  observation: string | null;
+}
+
+export interface ProductionHistory {
+  events: ProductionHistoryEvent[];
+  usernames: Record<number, string>;
+}
+
 export interface ProductionRecord {
   id: string;
   receptionDateRaw: string;
@@ -114,12 +132,126 @@ export interface ProductionRecord {
   processingMinutes: number | null;
 }
 
-export interface ProductionInventoryBox { processingBox: string; fileCount: number; unassignedFiles: number; pendingFiles: number; pendingPages: number; unknownPageFiles: number; }
-export interface ProductionInventoryBoxPage { items: ProductionInventoryBox[]; page: number; pageSize: number; total: number; }
-export interface ProductionInventoryFile { id: string; fileName: string | null; totalPages: number | null; auditStatus: string | null; assignedUserId: number | null; status: string; pendingPages: number | null; pendingReview: boolean; }
+export interface ProductionInventoryBox { processingBox: string; fileCount: number; unassignedFiles: number; pendingFiles: number; pendingPages: number; unknownPageFiles: number; completed: boolean; }
+export interface ProductionInventoryBoxPage {
+  items: ProductionInventoryBox[];
+  page: number;
+  pageSize: number;
+  total: number;
+  totalFiles: number;
+  processedFiles: number;
+  completedBoxes: number;
+  totalPages: number;
+  processedPages: number;
+  unassignedFiles: number;
+  pendingFiles: number;
+  pendingPages: number;
+  unknownPageFiles: number;
+}
+export interface ProductionInventoryFile { id: string; fileName: string | null; totalPages: number | null; auditStatus: string | null; assignedUserId: number | null; status: string; pendingPages: number | null; pendingReview: boolean; processed: boolean; }
 export interface ProductionInventoryFilePage { items: ProductionInventoryFile[]; page: number; pageSize: number; total: number; }
-export interface ProductionInventoryPageStatus { page: number; status: 'Pendiente de revisión' | 'Revisada'; }
-export interface ProductionInventoryFileDetail { id: string; fileName: string | null; totalPages: number | null; auditStatus: string | null; pages: ProductionInventoryPageStatus[]; }
+export interface ProductionInventoryPageStatus { page: number; status: 'Pendiente de revisión' | 'Revisada'; prediction?: AuditResultPage | null; }
+export interface ProductionInventoryFileDetail { id: string; fileName: string | null; totalPages: number | null; auditStatus: string | null; pages: ProductionInventoryPageStatus[]; page?: number; pageSize?: number; }
+
+export type QualityWorkState = 'pending' | 'in-progress' | 'completed';
+export interface QualityWorkQuery {
+  query?: string;
+  collection?: string;
+  from?: string;
+  to?: string;
+  state: 'all' | QualityWorkState;
+  page: number;
+}
+
+export interface QualityWorkItem {
+  id: string;
+  box: string;
+  fileName: string | null;
+  collection: string | null;
+  pages: number | null;
+  pendingPages: number | null;
+  receptionDate: string | null;
+  state: QualityWorkState;
+}
+
+export interface QualityWorkPage {
+  total: number;
+  boxes: number;
+  pending: number;
+  completed: number;
+  pendingPages: number;
+  unknownPages: number;
+  items: QualityWorkItem[];
+  assignedBoxes: number;
+  assignedFiles: number;
+  processedBoxes: number;
+  processedFiles: number;
+  processedImages: number;
+}
+
+export interface QualityBoxSummary {
+  boxCode: string; recordCount: number; fileCount: number; totalPages: number; assignedAt: string | null;
+  state: 'pending' | 'open' | 'in-progress' | 'completed'; firstOpenedAt: string | null; lastOpenedAt: string | null;
+  processingStartedAt: string | null; completedAt: string | null; hasInvalidFormat: boolean; lowDpiCount: number;
+  approvedDpiOverridesCount: number; canClose: boolean; recordIds: string[];
+}
+
+export interface CoordinatorDashboardMetrics {
+  totalBoxes: number; completedBoxes: number; pendingBoxes: number; totalFiles: number;
+  processedFiles: number; pendingFiles: number; processedPages: number; totalPages: number;
+  externallyCompletedFiles: number;
+  /** Expedientes = registros de las cajas; procesado lo marca la otra aplicación; páginas desde result_file. */
+  totalRecords: number; processedRecords: number; pendingRecords: number; externalProcessedPages: number;
+}
+
+export interface CoordinatorBoxSummary {
+  boxCode: string; recordCount: number; completedRecords: number; pendingRecords: number; unassignedRecords: number;
+  assignedUserIds: number[]; leaders: string[]; assignedAt: string | null; firstOpenedAt: string | null;
+  processingStartedAt: string | null; completedAt: string | null; state: 'pending' | 'in-progress' | 'completed';
+}
+
+export interface QualityRecordValidation {
+  recordId: string;
+  hasInvalidFormat: boolean;
+  lowDpiCount: number;
+  unknownDpiCount: number;
+  approvedDpiOverridesCount: number;
+  canStart: boolean;
+  canClose: boolean;
+  files: QualityFileValidation[];
+  tracking: QualityRecordTracking;
+}
+
+export interface QualityRecordTracking {
+  openedAt: string | null;
+  openedByUserId: number | null;
+  openedByUsername: string | null;
+  startedAt: string | null;
+  startedByUserId: number | null;
+  startedByUsername: string | null;
+  completedAt: string | null;
+  completedByUserId: number | null;
+  completedByUsername: string | null;
+}
+
+export interface QualityFileValidation {
+  fileId: number;
+  resultId: number;
+  fileName: string;
+  pages: number | null;
+  normalizedFormat: string | null;
+  dpiX: number | null;
+  dpiY: number | null;
+  requiredMinDpi: number | null;
+  hasInvalidFormat: boolean;
+  hasLowDpi: boolean;
+  hasUnknownDpi: boolean;
+  hasApprovedDpiOverride: boolean;
+  blockingCode: string | null;
+  sizeBytes: number | null;
+  hasOcr: boolean | null;
+  compression: string | null;
+}
 
 export interface ProductionNote {
   id: number;
@@ -147,6 +279,15 @@ export interface ImportSummary {
   succeeded: boolean;
   kind: string;
   totalRows: number;
+  acceptedRows: number;
+  rejectedRows: number;
+  errors: ImportRowError[];
+  rows?: ImportRowResult[];
+}
+
+export interface ImportRowResult { rowNumber: number; id: string | null; status: 'Cargado' | 'Rechazado'; reason: string; box?: string | null; }
+
+export interface AssignmentImportSummary {
   acceptedRows: number;
   rejectedRows: number;
   errors: ImportRowError[];
@@ -248,4 +389,98 @@ export interface AssignmentPage {
 }
 export interface AssignmentOutcome { id: string; status: 'assigned' | 'unchanged' | 'locked' | 'conflict' | 'unavailable'; }
 export interface AssignmentBatchResult { results: AssignmentOutcome[]; }
+export interface BoxQualityOutcome { boxCode: string; status: 'assigned' | 'unchanged' | 'locked' | 'conflict' | 'unavailable' | 'forbidden'; changed: number; locked: number; }
+export interface BoxQualityBatchResult { results: BoxQualityOutcome[]; }
 export interface LeaderMappingImpact { eligibleRecords: number; protectedRecords: number; }
+
+export interface ProductionDashboardQuery {
+  query?: string;
+  userId?: number;
+  from?: string;
+  to?: string;
+  assignmentState?: string;
+  reviewState?: string;
+  processingBox?: string;
+  collectionId?: string;
+  loadStatus?: string;
+  boxState?: string;
+}
+
+export interface ProductionDashboardOverview extends AuditResultsDashboard {
+  peopleTotal: number;
+  people: {
+    userId: number;
+    person: string;
+    assignedFiles: number;
+    attendedFiles: number;
+    pendingFiles: number;
+    pendingPages: number;
+    unknownPageFiles: number;
+    loads: number;
+  }[];
+}
+
+export interface ProductionFileMetadata {
+  id: number;
+  resultId: number;
+  taskId: string | null;
+  fileName: string | null;
+  filePath: string | null;
+  source: string | null;
+  pages: number | null;
+  sizeBytes: number | null;
+  createdAt: string | null;
+  fileFormat: string | null;
+  dpiX: number | null;
+  dpiY: number | null;
+  hasOcr: boolean | null;
+  compression: string | null;
+  empresaId: number;
+  dpiApprovedByUserId: number | null;
+  dpiApprovedAtUtc: string | null;
+  dpiApprovalReason: string | null;
+}
+
+export interface UnlinkedAuditFile {
+  fileId: number;
+  resultId: number;
+  fileName: string;
+  collectionId: string;
+  pages: number;
+  createdAt: string;
+}
+
+export interface UnlinkedAuditFilePage {
+  items: UnlinkedAuditFile[];
+  page: number;
+  pageSize: number;
+  total: number;
+}
+
+/** Company-level settings editable by the company Admin (GET/PUT api/admin/company/settings). */
+export interface CompanyQualitySettings {
+  minDpi: number | null;
+}
+
+/** Per-analyst load and progress (GET api/production/coordinator/analysts). */
+export interface CoordinatorAnalystLoad {
+  userId: number;
+  userName: string;
+  assignedBoxes: number;
+  finishedBoxes: number;
+  assignedFiles: number;
+  processedFiles: number;
+  assignedPages?: number | null;
+  processedPages?: number | null;
+}
+
+export interface CoordinatorOption { userId: number; username: string; }
+
+export interface CoordinatorBoxAssignment {
+  boxCode: string; recordCount: number; leaders: string[];
+  coordinatorUserId: number | null; coordinatorUsername: string | null; coordinatorAssignedAt: string | null;
+  qualityAssignedRecords: number; startedRecords: number; mixedCoordinators: boolean;
+}
+
+export interface BoxAssignmentOutcome { boxCode: string; status: 'assigned' | 'unchanged' | 'unavailable' | 'conflict'; }
+export interface BoxAssignmentBatchResult { results: BoxAssignmentOutcome[]; }

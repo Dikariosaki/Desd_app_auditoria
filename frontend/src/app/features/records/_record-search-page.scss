@@ -1,0 +1,72 @@
+// Global partial scoped to <app-record-search> (kept out of the component to respect the per-component style budget).
+app-record-search {
+  & { display: block; }
+  .records-page { display: grid; gap: 1rem; }
+  .records-heading h2, .list-heading h3 { margin: 0; font-weight: 650; }
+  .records-heading h2 { font-size: 1.1rem; }
+  .records-heading p, .list-heading p { margin: .3rem 0 0; font-size: .9rem; }
+  .lookup-box { background: var(--primary-soft); border-color: #d2e3fc; }
+  .inline-form { display: grid; grid-template-columns: minmax(10rem, 1fr) auto; gap: .75rem; align-items: end; }
+  .inline-form button { min-inline-size: 9.5rem; }
+  .result-heading, .list-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
+  .result-heading h3, .lookup-result h3 { margin: 0; font-size: 1rem; font-weight: 650; }
+  .result-heading p, .list-heading p { color: var(--muted-ink); }
+  .result-heading p { margin: .25rem 0 0; font-size: .85rem; }
+  .status-pill { display: inline-flex; align-items: center; min-block-size: 1.8rem; padding: .2rem .6rem; border-radius: 999px; font-size: .78rem; font-weight: 650; white-space: nowrap; }
+  .status-success { background: #e6f4ea; color: #137333; }
+  .status-warning { background: #fef7e0; color: #8d4b00; }
+  .status-info { background: var(--primary-soft); color: var(--primary-ink); }
+  .record-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .5rem; margin: 1rem 0; }
+  .record-details div { min-inline-size: 0; padding: .7rem .8rem; border-radius: .65rem; background: var(--surface-muted); }
+  dt { color: var(--muted-ink); font-size: .8rem; }
+  dd { margin: .2rem 0 0; color: var(--ink-soft); font-size: .9rem; font-weight: 550; overflow-wrap: anywhere; }
+  .note-form { margin-block-start: 1rem; padding-block-start: 1rem; border-block-start: 1px solid var(--border); }
+  .note-form fieldset { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: .75rem; }
+  .note-form legend, .note-form > fieldset > label, .note-form textarea, .note-fields { grid-column: 1 / -1; }
+  .note-form button { min-inline-size: 12rem; }
+  .list-section { display: grid; gap: .8rem; min-inline-size: 0; }
+  .list-heading { align-items: end; }
+  .list-heading h3 { font-size: 1rem; }
+  .result-count { color: var(--muted-ink); font-size: .82rem; white-space: nowrap; }
+  .filter-box { background: var(--surface); }
+  .filter-grid { display: grid; grid-template-columns: minmax(12rem, 1.4fr) repeat(3, minmax(8rem, .8fr)) auto; align-items: end; gap: .75rem; }
+  .link-button { min-block-size: auto; padding: 0; border: 0; background: transparent; color: var(--primary-ink); text-align: start; text-decoration: underline; text-underline-offset: .15em; overflow-wrap: anywhere; }
+  .action-cell { min-inline-size: 7rem; }
+  .empty-cell { color: var(--muted-ink); text-align: center; }
+  .table-wrapper { max-block-size: 28rem; }
+  .inventory-table table { min-inline-size: 68rem; }
+  .inventory-tree { display: grid; gap: .65rem; }
+  .inventory-box, .inventory-file { border: 1px solid var(--border); border-radius: .75rem; background: var(--surface); }
+  .inventory-box > summary, .inventory-file > summary { display: flex; align-items: center; gap: .8rem; padding: .85rem 1rem; cursor: pointer; list-style-position: inside; }
+  .inventory-box > summary { flex-wrap: wrap; background: var(--surface-muted); border-radius: .75rem; }
+  .inventory-box > summary > :first-of-type, .inventory-file > summary > :first-of-type { font-weight: 650; }
+  .inventory-box > summary > :nth-child(2), .inventory-file > summary > :nth-child(2) { margin-inline-start: auto; color: var(--muted-ink); }
+  .inventory-files { display: grid; gap: .5rem; padding: .6rem .8rem .8rem 1.4rem; }
+  .inventory-file > summary { padding: .65rem .8rem; }
+  .file-name { overflow-wrap: anywhere; }
+  .page-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: .45rem; margin: .5rem 0 .7rem; padding-inline-start: 2.1rem; }
+  .page-list li { padding: .35rem .5rem; color: var(--ink-soft); }
+  .page-list li .status-pill { margin-inline-start: .4rem; }
+  .inventory-pagination { display: flex; align-items: center; justify-content: center; gap: .8rem; margin-block: .5rem; }
+  .inventory-pagination button { padding: .45rem .75rem; }
+  .loading-state { margin: 0; }
+  .feedback { margin: 0; }
+
+  @media (max-width: 70rem) {
+    .filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .filter-grid button { grid-column: span 2; }
+  }
+  @media (max-width: 40rem) {
+    .inline-form { grid-template-columns: minmax(0, 1fr); }
+    .filter-grid { grid-template-columns: minmax(0, 1fr); }
+    .filter-grid button { grid-column: auto; }
+    .note-form fieldset { grid-template-columns: minmax(0, 1fr); }
+    .note-form legend, .note-form > fieldset > label, .note-form textarea, .note-fields { grid-column: auto; }
+    .note-form button { inline-size: 100%; }
+    .result-heading, .list-heading { align-items: flex-start; flex-direction: column; }
+    .inventory-box > summary, .inventory-file > summary { align-items: flex-start; flex-direction: column; }
+    .inventory-box > summary > :nth-child(2), .inventory-file > summary > :nth-child(2) { margin-inline-start: 0; }
+    .inventory-files { padding-inline-start: .5rem; }
+  }
+
+}

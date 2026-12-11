@@ -1,0 +1,98 @@
+<div class="table-wrapper records-table-wrapper" role="region" aria-label="Expedientes de la caja" tabindex="0">
+  <table class="data-table records-table">
+    <thead>
+      <tr>
+        <th scope="col"><span class="visually-hidden">Expandir</span></th>
+        <th scope="col">ID</th><th scope="col">Caja PYS</th><th scope="col">Serie / Subserie</th><th scope="col">Unidad de almacenamiento</th>
+        <th scope="col">Tipo</th><th scope="col">Número</th><th scope="col">Observaciones</th>
+        <th scope="col">Formato</th><th scope="col">DPI X×Y</th><th scope="col" class="num">Páginas</th><th scope="col">OCR</th>
+        @for (finding of findings; track finding.key) { <th scope="col" class="num" [attr.title]="'Páginas con ' + finding.label.toLowerCase() + ' según la IA'">{{ finding.label }}</th> }
+      </tr>
+    </thead>
+    <tbody>
+      @for (row of rows(); track row.id) {
+        <tr [class.is-selected]="expanded() === row.id" [class.row-blocked]="row.validation?.hasInvalidFormat">
+          <td><button type="button" class="icon-btn expand-btn" [attr.aria-expanded]="expanded() === row.id" [attr.aria-label]="'Ver páginas del expediente ' + row.id"
+            (click)="toggle(row.id)">{{ expanded() === row.id ? '▾' : '▸' }}</button></td>
+          <th scope="row"><span class="code">{{ row.id }}</span></th>
+          @if (row.loading) {
+            @for (cell of [1,2,3,4,5,6,7,8,9,10]; track cell) { <td><span class="skeleton"></span></td> }
+          } @else {
+            <td>{{ row.record?.pysBox || '—' }}</td>
+            <td class="wrap-cell">{{ row.record?.seriesOrSubseries || '—' }}</td>
+            <td>{{ row.record?.storageUnit || '—' }}</td>
+            <td>{{ row.record?.type || '—' }}</td>
+            <td class="num">{{ row.record?.number || '—' }}</td>
+            <td class="wrap-cell obs-cell" [attr.title]="row.record?.observations || null">{{ row.record?.observations || '—' }}</td>
+            <td>
+              <div class="cell-stack">
+                @for (file of files(row); track file.fileId) {
+                  @if (file.hasInvalidFormat) {
+                    <app-status-badge [kind]="isTiff(file.normalizedFormat) ? 'tiff' : 'blocked'" [label]="blockedLabel(file.normalizedFormat)" [hint]="file.fileName" />
+                  } @else { <span [attr.title]="file.fileName">{{ format(file) }}</span> }
+                } @empty { <span class="muted">Sin expediente</span> }
+              </div>
+            </td>
+            <td>
+              <div class="cell-stack">
+                @for (file of files(row); track file.fileId) {
+                  <span class="num nowrap" [class.text-warning]="file.hasLowDpi && !file.hasApprovedDpiOverride" [attr.title]="file.requiredMinDpi ? 'Mínimo ' + file.requiredMinDpi : null">
+                    {{ dpi(file) }}@if (file.hasApprovedDpiOverride) { <span class="ok-mark" title="Excepción aprobada"> ✓</span> }</span>
+                }
+              </div>
+            </td>
+            <td class="num">{{ pages(row) }}</td>
+            <td>{{ ocr(row) }}</td>
+          }
+          @for (finding of findings; track finding.key) {
+            <td class="num">
+              @if (row.predictionsLoading) { <span class="skeleton skeleton--xs"></span> }
+              @else if (count(row, finding.key) === null) { <span class="muted">—</span> }
+              @else { <span [class.finding-hit]="count(row, finding.key)! > 0" [attr.title]="coverage(row)">{{ n(count(row, finding.key)!) }}</span> }
+            </td>
+          }
+        </tr>
+        @if (row.error) {
+          <tr class="row-note"><td></td><td colspan="16"><span class="text-danger small">{{ row.error }}</span></td></tr>
+        }
+        @if (expanded() === row.id) {
+          <tr class="row-detail">
+            <td></td>
+            <td colspan="16">
+              <div class="row-detail-grid">
+                <div>
+                  <h4>Expedientes</h4>
+                  @for (file of files(row); track file.fileId) {
+                    <dl class="file-facts">
+                      <div><dt>Nombre</dt><dd class="code">{{ file.fileName }}</dd></div>
+                      <div><dt>Formato</dt><dd>{{ format(file) }}</dd></div>
+                      <div><dt>DPI</dt><dd class="num">{{ dpi(file) }} · mínimo {{ file.requiredMinDpi ?? '—' }}</dd></div>
+                      <div><dt>Tamaño</dt><dd class="num">{{ file.sizeBytes === null ? '—' : n(file.sizeBytes) + ' bytes' }}</dd></div>
+                      <div><dt>Compresión</dt><dd>{{ file.compression || '—' }}</dd></div>
+                    </dl>
+                  } @empty { <p class="muted small">Sin expedientes vinculados.</p> }
+                </div>
+                <div>
+                  <h4>Páginas y hallazgos <span class="muted small">{{ coverage(row) }}</span></h4>
+                  @if (row.predictionsLoading) { <app-skeleton [rows]="3" [columns]="3" /> }
+                  @else if (row.pages?.pages?.length) {
+                    <div class="table-wrapper table-wrapper--sm">
+                      <table class="data-table">
+                        <thead><tr><th scope="col" class="num">Pág.</th><th scope="col">Hallazgos</th><th scope="col" class="num">Confianza mín.</th></tr></thead>
+                        <tbody>
+                          @for (entry of row.pages!.pages; track entry.page) {
+                            <tr><td class="num">{{ entry.page }}</td><td>{{ pageFindings(entry.prediction) }}</td><td class="num">{{ confidence(entry.prediction) }}</td></tr>
+                          }
+                        </tbody>
+                      </table>
+                    </div>
+                  } @else { <p class="muted small">Este expediente aún no tiene páginas analizadas.</p> }
+                </div>
+              </div>
+            </td>
+          </tr>
+        }
+      }
+    </tbody>
+  </table>
+</div>

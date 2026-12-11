@@ -1,77 +1,119 @@
-<section class="assignment-page" aria-labelledby="assignment-title">
-  <header class="heading">
-    <div><p class="eyebrow">Administración</p><h2 id="assignment-title">Asignaciones de producción</h2>
-      <p>Asigna registros pendientes a usuarios activos de esta empresa.</p></div>
+<section class="page assignments" aria-labelledby="assignment-title">
+  <header class="page-header">
+    <div class="page-title">
+      <p class="page-eyebrow">Coordinación</p>
+      <h1 id="assignment-title">Asignación de cajas</h1>
+      <p class="page-sub">Reparte a tus usuarios de calidad las cajas que te asignó el administrador. Cada caja se asigna completa.</p>
+    </div>
+    <div class="page-actions">
+      <button type="button" class="btn btn-secondary" (click)="excelOpen.set(true)">Asignar desde Excel</button>
+      <button type="button" class="btn btn-ghost" [class.is-loading]="loading()" [disabled]="loading()" (click)="load()">Actualizar</button>
+    </div>
   </header>
-  <p *ngIf="error()" class="notice error" role="alert">{{ error() }}</p>
-  <p *ngIf="message()" class="notice success" role="status" aria-live="polite">{{ message() }}</p>
-  <section *ngIf="outcomes().length" class="batch-results" aria-labelledby="batch-result-title" aria-live="polite">
-    <h3 id="batch-result-title">Resultado por registro</h3>
-    <ul><li *ngFor="let result of outcomes()"><code>{{ result.id }}</code><span>{{ resultLabel(result.status) }}</span></li></ul>
+
+  @if (boxes()) {
+    <div class="summary-row" role="status" aria-live="polite">
+      <div class="summary-stat"><span>Mis cajas</span><strong class="num">{{ n(summary().total) }}</strong></div>
+      <div class="summary-stat" [class.summary-stat--danger]="summary().pending > 0"><span>Con expedientes sin asignar</span><strong class="num">{{ n(summary().pending) }}</strong></div>
+      <div class="summary-stat summary-stat--success"><span>Totalmente asignadas</span><strong class="num">{{ n(summary().done) }}</strong></div>
+    </div>
+  }
+
+  <section class="card board" aria-labelledby="assignment-table-title">
+    <h2 id="assignment-table-title" class="visually-hidden">Mis cajas</h2>
+    <div class="board-tools">
+      <label class="search-field" for="as-query">
+        <span class="visually-hidden">Buscar caja o líder</span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+        <input id="as-query" type="search" [ngModel]="query()" (ngModelChange)="query.set($event)" maxlength="250"
+          placeholder="Buscar por caja o líder…" autocomplete="off">
+      </label>
+      <div class="segmented" role="group" aria-label="Estado de asignación">
+        <button type="button" [attr.aria-pressed]="state() === 'all'" (click)="state.set('all')">Todas <span class="num">{{ n(counts().all) }}</span></button>
+        <button type="button" [attr.aria-pressed]="state() === 'unassigned'" (click)="state.set('unassigned')">Por asignar <span class="num">{{ n(counts().unassigned) }}</span></button>
+        <button type="button" [attr.aria-pressed]="state() === 'assigned'" (click)="state.set('assigned')">Asignadas <span class="num">{{ n(counts().assigned) }}</span></button>
+      </div>
+      <div class="filter-field filter-select-field responsible-filter">
+        <mat-form-field class="filter-select" appearance="outline" subscriptSizing="dynamic">
+          <mat-select appSearchableSelect panelClass="dashboard-filter-panel" aria-label="Filtrar por responsable" placeholder="Responsable: todos"
+            [ngModel]="responsible()" (ngModelChange)="responsible.set($event)">
+            <mat-option value="">Responsable: todos</mat-option>
+            @for (user of recipients(); track user.id) { <mat-option [value]="user.id.toString()">{{ user.username }}</mat-option> }
+          </mat-select>
+        </mat-form-field>
+      </div>
+      @if (hasFilters()) { <button type="button" class="link-btn" (click)="clearFilters()">Limpiar filtros</button> }
+    </div>
+
+    <div class="quick-actions">
+      <span class="muted">{{ n(visible().length) }} {{ visible().length === 1 ? 'caja' : 'cajas' }}</span>
+      <button type="button" class="link-btn" [disabled]="!counts().unassigned" (click)="selectUnassigned()">Seleccionar las que faltan por asignar</button>
+    </div>
+
+    @if (error()) {
+      <p class="inline-alert inline-alert--danger" role="alert">{{ error() }}</p>
+    } @else if (loading() && !boxes()) {
+      <app-skeleton [rows]="6" [columns]="7" label="Cargando cajas…" />
+    } @else if (visible().length) {
+      <div class="table-wrapper" role="region" aria-label="Mis cajas" tabindex="0" [class.is-refreshing]="loading()">
+        <table class="data-table data-table--interactive">
+          <thead><tr>
+            <th scope="col"><input type="checkbox" [checked]="allSelected()" (change)="toggleAll()" aria-label="Seleccionar todas las cajas visibles"></th>
+            <th scope="col">Caja PROC</th><th scope="col">Líder</th><th scope="col" class="num">Expedientes</th>
+            <th scope="col" class="col-progress">Asignación</th><th scope="col">Responsables</th><th scope="col">Estado</th>
+          </tr></thead>
+          <tbody>
+            @for (box of visible(); track box.boxCode) {
+              <tr [class.is-selected]="selected().has(box.boxCode)" (click)="toggle(box.boxCode)">
+                <td (click)="$event.stopPropagation()"><input type="checkbox" [checked]="selected().has(box.boxCode)" (change)="toggle(box.boxCode)" [attr.aria-label]="'Seleccionar caja ' + box.boxCode"></td>
+                <td><strong>{{ box.boxCode }}</strong></td>
+                <td class="truncate" [attr.title]="box.leaders.join(', ')">{{ box.leaders.join(', ') || '—' }}</td>
+                <td class="num">{{ n(box.recordCount) }}</td>
+                <td class="col-progress">
+                  <div class="progress-bar progress-bar--sm" role="progressbar" [attr.aria-valuenow]="progress(box)" aria-valuemin="0" aria-valuemax="100" [attr.aria-label]="'Asignación de la caja ' + box.boxCode"><span [style.width.%]="progress(box)"></span></div>
+                  <small class="muted">{{ n(box.recordCount - box.unassignedRecords) }} / {{ n(box.recordCount) }}</small>
+                </td>
+                <td><span class="badge-group">
+                  @for (id of box.assignedUserIds; track id) { <span class="chip">{{ names().get(id) ?? 'Cuenta ' + id }}</span> }
+                  @empty { <span class="muted">Sin asignar</span> }
+                </span></td>
+                <td><app-status-badge [kind]="box.state" /></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      <app-empty-state title="No hay cajas para estos filtros"
+        text="El administrador aún no te asignó cajas, o prueba con otra búsqueda."
+        [actionLabel]="hasFilters() ? 'Limpiar filtros' : ''" (action)="clearFilters()" />
+    }
   </section>
 
-  <form class="filters" aria-label="Filtros de registros" (ngSubmit)="search()">
-    <fieldset class="filter-fields" [disabled]="controlsDisabled()">
-      <legend>Buscar registros</legend>
-      <label class="query">ID, Caja PROC o líder<input type="search" name="query" [(ngModel)]="query" maxlength="250"></label>
-      <label>Asignación<select name="state" [(ngModel)]="state"><option value="unassigned">Sin asignar</option><option value="assigned">Asignados</option><option value="all">Todos</option></select></label>
-      <label>Responsable<select name="responsible" [(ngModel)]="responsible"><option value="">Todos</option><option *ngFor="let user of users()" [value]="user.id">{{ user.username }}</option></select></label>
-    </fieldset>
-    <fieldset class="filter-fields range-fields" [disabled]="controlsDisabled()">
-      <legend>Rango de IDs</legend>
-      <label>Desde<input type="text" inputmode="numeric" name="idFrom" [(ngModel)]="idFrom" maxlength="250" aria-describedby="range-hint" [attr.aria-invalid]="rangeError() ? 'true' : null"></label>
-      <label>Hasta<input type="text" inputmode="numeric" name="idTo" [(ngModel)]="idTo" maxlength="250" aria-describedby="range-hint" [attr.aria-invalid]="rangeError() ? 'true' : null"></label>
-      <button class="secondary" type="submit">Aplicar filtros</button>
-      <button *ngIf="idFrom || idTo || hasRange()" class="secondary" type="button" (click)="clearRange()">Quitar rango</button>
-      <p id="range-hint" class="hint">Incluye ambos extremos y omite los IDs que no existen.
-        <strong *ngIf="hasRange()">Rango aplicado: {{ appliedRange() }}.</strong>
-      </p>
-      <p *ngIf="rangeError()" class="hint error" role="alert">{{ rangeError() }}</p>
-    </fieldset>
-  </form>
+  @if (problems().length) {
+    <ul class="inline-alert inline-alert--warning outcome-list" role="alert">
+      @for (item of problems(); track item.boxCode) { <li><code>{{ item.boxCode }}</code> · {{ problem(item) }}</li> }
+    </ul>
+  }
 
-  <section class="batch-tools" aria-label="Asignación múltiple">
-    <label>Asignar a<select name="target" [(ngModel)]="target" (ngModelChange)="clearSelection()" [disabled]="controlsDisabled()"><option value="">Selecciona usuario activo</option><option *ngFor="let user of users()" [value]="user.id">{{ user.username }}</option></select></label>
-    <button *ngIf="hasRange()" class="secondary" type="button" (click)="selectRange()" [disabled]="!target || controlsDisabled()">{{ selectingRange() ? 'Buscando elegibles…' : 'Seleccionar todo el rango' }}</button>
-    <button class="secondary" type="button" (click)="toggleEligible()" [disabled]="!target || controlsDisabled()">Seleccionar esta página</button>
-    <span class="selection-count" role="status">{{ selected().length }} / {{ selectionLimit }} seleccionados</span>
-    <button *ngIf="selected().length" class="secondary" type="button" (click)="clearSelection()" [disabled]="controlsDisabled()">Limpiar selección</button>
-    <button class="primary" type="button" (click)="assign(selected())" [disabled]="!target || !selected().length || controlsDisabled()">{{ busy() ? 'Asignando…' : 'Asignar seleccionados' }}</button>
-    <p class="hint" *ngIf="!target">Elige a quién asignar los registros para activar la selección.</p>
-    <p class="hint" role="status" *ngIf="selectionNotice()">{{ selectionNotice() }}</p>
-  </section>
-
-  <p *ngIf="loading()" role="status" aria-live="polite" class="empty">Cargando registros…</p>
-  <div *ngIf="!loading()" class="table-scroll" role="region" tabindex="0" aria-labelledby="assignment-table-caption">
-    <table>
-      <caption id="assignment-table-caption">Registros de producción para asignar</caption>
-      <thead><tr><th scope="col"><span class="visually-hidden">Seleccionar</span></th><th scope="col">ID</th><th scope="col">Caja PROC</th><th scope="col">Líder</th><th scope="col">Responsable actual</th><th scope="col">Estado</th><th scope="col">Asignado el</th><th scope="col">Registrado por</th><th scope="col">Fecha del resultado</th><th scope="col">Resultado</th><th scope="col">Asignar</th></tr></thead>
-      <tbody>
-        <tr *ngFor="let row of rows()" [class.selected-row]="isSelected(row.id)">
-          <td><input type="checkbox" [checked]="isSelected(row.id)" [disabled]="controlsDisabled() || row.isLocked || !target || row.assignedUserId === +target || (!isSelected(row.id) && selected().length >= selectionLimit)" (change)="toggle(row.id)" [attr.aria-label]="'Seleccionar ' + row.id"></td>
-          <th scope="row"><code>{{ row.id }}</code></th><td>{{ row.processingBox || '—' }}</td><td>{{ row.leaderName || '—' }}</td>
-          <td>{{ row.assignedUsername || (row.assignedUserId ? 'Cuenta sin acceso' : 'Sin asignar') }}</td>
-          <td><span class="status" [class.locked]="row.isLocked">{{ row.status }}<span *ngIf="row.isLocked"> · protegido</span></span></td>
-          <td>{{ row.assignedAt ? (row.assignedAt | date:'short') : (row.assignedUserId ? 'Sin determinar' : '—') }}</td>
-          <td>{{ row.evidence ? (row.evidence.username || ('Cuenta ' + row.evidence.userId)) : '—' }}</td>
-          <td>{{ row.evidence?.recordedAt | date:'short' }}</td>
-          <td><button *ngIf="row.evidence as load" type="button" class="row-action" (click)="showResult(load.resultId)">{{ load.matchType }} · #{{ load.resultId }}</button></td>
-          <td><button type="button" class="row-action" [disabled]="!target || row.isLocked || row.assignedUserId === +target || controlsDisabled()" (click)="assign([row.id])">Asignar</button><span *ngIf="outcomeFor(row.id)" class="row-result" role="status">{{ resultLabel(outcomeFor(row.id)) }}</span></td>
-        </tr>
-        <tr *ngIf="rows().length === 0"><td colspan="11" class="empty">No hay registros para estos filtros.</td></tr>
-      </tbody>
-    </table>
-  </div>
-  <section *ngIf="resultId() as id" aria-live="polite">
-    <h3>Archivos del resultado #{{ id }}</h3>
-    <button type="button" class="secondary" (click)="resultId.set(null)">Cerrar detalle</button>
-    <ng-container *ngIf="files() as list; else loadingFiles">
-      <ul><li *ngFor="let file of list">{{ file.fileName }} · {{ file.pages }} páginas</li></ul>
-      <p *ngIf="!list.length">Sin archivos registrados.</p>
-    </ng-container>
-    <ng-template #loadingFiles><p>Cargando archivos…</p></ng-template>
-  </section>
-  <footer class="pagination" *ngIf="total() > 0"><span>Mostrando {{ (page - 1) * pageSize + 1 }}–{{ rangeEnd() }} de {{ total() }}</span>
-    <div><button class="secondary" type="button" (click)="changePage(page - 1)" [disabled]="page <= 1 || controlsDisabled()">Anterior</button><span>Página {{ page }} de {{ pageCount() }}</span><button class="secondary" type="button" (click)="changePage(page + 1)" [disabled]="page * pageSize >= total() || controlsDisabled()">Siguiente</button></div>
-  </footer>
+  @if (selected().size) {
+    <div class="action-bar" role="region" aria-label="Asignar cajas seleccionadas">
+      <div class="action-count"><strong class="num">{{ n(selected().size) }}</strong>
+        <span>{{ selected().size === 1 ? 'caja seleccionada' : 'cajas seleccionadas' }} · {{ n(selectedRecords()) }} expedientes</span></div>
+      <div class="filter-field filter-select-field action-target">
+        <mat-form-field class="filter-select" appearance="outline" subscriptSizing="dynamic">
+          <mat-select appSearchableSelect panelClass="dashboard-filter-panel" aria-label="Usuario de calidad" placeholder="Asignar a…"
+            [ngModel]="target()" (ngModelChange)="target.set($event)" [disabled]="busy()">
+            <mat-option value="">Selecciona un usuario de calidad</mat-option>
+            @for (user of recipients(); track user.id) { <mat-option [value]="user.id.toString()">{{ user.username }}</mat-option> }
+          </mat-select>
+        </mat-form-field>
+      </div>
+      <button type="button" class="btn btn-primary" [class.is-loading]="busy()" [disabled]="!canAssign()" (click)="assign()">Asignar cajas</button>
+      <button type="button" class="btn btn-ghost" [disabled]="busy()" (click)="clearSelection()">Cancelar</button>
+      @if (selected().size >= limit) { <span class="muted small">Máximo {{ n(limit) }} por operación.</span> }
+    </div>
+  }
 </section>
+
+<app-assignment-excel-dialog kind="quality" [open]="excelOpen()" (closed)="excelOpen.set(false)" (imported)="load()" />

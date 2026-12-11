@@ -1,0 +1,78 @@
+<section class="card" aria-labelledby="quality-boxes-title">
+  <header class="card-head">
+    <div>
+      <h2 id="quality-boxes-title">Cajas asignadas</h2>
+      <p class="card-sub">Haz clic en una caja para abrir su detalle en una pestaña nueva.</p>
+    </div>
+    <span class="chip num">{{ n(visible().length) }}{{ boxes() && visible().length !== boxes()!.length ? ' de ' + n(boxes()!.length) : '' }}</span>
+  </header>
+
+  <form class="list-filters" role="search" aria-label="Filtrar cajas" (ngSubmit)="search(false)">
+    <label class="list-filter list-filter--search">
+      <span>Buscar caja</span>
+      <input name="query" type="search" [(ngModel)]="query" (ngModelChange)="search()" maxlength="250" placeholder="Código de Caja PROC" autocomplete="off">
+    </label>
+    <label class="list-filter">
+      <span>Estado</span>
+      <select name="state" [(ngModel)]="state" (ngModelChange)="search(false)">
+        <option value="all">Todos</option>
+        <option value="pending">Pendiente</option>
+        <option value="open">Abierta</option>
+        <option value="in-progress">En proceso</option>
+        <option value="completed">Finalizada</option>
+      </select>
+    </label>
+    <div class="list-filter">
+      <span id="alert-filter-label">Alertas</span>
+      <div class="segmented" role="group" aria-labelledby="alert-filter-label">
+        <button type="button" [attr.aria-pressed]="alert() === 'all'" (click)="alert.set('all')">Todas</button>
+        <button type="button" [attr.aria-pressed]="alert() === 'tiff'" (click)="alert.set('tiff')">TIFF <span class="num">({{ alertCounts().tiff }})</span></button>
+        <button type="button" [attr.aria-pressed]="alert() === 'dpi'" (click)="alert.set('dpi')">DPI bajo <span class="num">({{ alertCounts().dpi }})</span></button>
+        <button type="button" [attr.aria-pressed]="alert() === 'none'" (click)="alert.set('none')">Sin alertas</button>
+      </div>
+    </div>
+    @if (hasFilters()) { <button type="button" class="btn btn-ghost btn-sm list-filter-clear" (click)="clear()">Limpiar</button> }
+  </form>
+
+  @if (error()) {
+    <div class="inline-alert inline-alert--danger" role="alert"><span>{{ error() }}</span>
+      <button type="button" class="btn btn-secondary btn-sm" (click)="retry.emit()">Reintentar</button></div>
+  }
+
+  @if (loading() && !boxes()) {
+    <app-skeleton [rows]="5" [columns]="5" label="Cargando cajas…" />
+  } @else if (visible().length) {
+    <ul class="box-rows" [class.is-refreshing]="loading()" aria-label="Cajas asignadas">
+      @for (box of visible(); track box.boxCode) {
+        <li>
+          <a class="box-row" [href]="boxUrl(box.boxCode)" target="_blank" (click)="open(box, $event)"
+            [attr.aria-label]="'Abrir caja ' + box.boxCode + ' en una pestaña nueva'">
+            <div class="box-row-main">
+              <span class="box-row-code code">{{ box.boxCode }}</span>
+              <div class="box-row-tags">
+                <span class="chip num">{{ n(box.recordCount) }} {{ box.recordCount === 1 ? 'expediente' : 'expedientes' }}</span>
+              </div>
+            </div>
+            <div class="box-row-meta">
+              <span class="muted small">Asignada</span>
+              <span class="num nowrap">{{ dt(box.assignedAt, 'Sin fecha') }}</span>
+            </div>
+            <div class="box-row-status">
+              <app-status-badge [kind]="box.state" />
+              @if (box.hasInvalidFormat) { <app-status-badge kind="tiff" hint="Hay expedientes TIFF u otro formato no PDF: bloquean iniciar y finalizar." /> }
+              @if (pendingDpi(box)) { <app-status-badge kind="low-dpi" [label]="'DPI bajo · ' + pendingDpi(box)" hint="Expedientes por debajo del DPI mínimo sin excepción aprobada." /> }
+              @if (box.approvedDpiOverridesCount) { <app-status-badge kind="dpi-approved" [label]="'DPI aprobado · ' + box.approvedDpiOverridesCount" /> }
+            </div>
+            <span class="box-row-open" aria-hidden="true">↗</span>
+          </a>
+        </li>
+      }
+    </ul>
+  } @else if (!error()) {
+    @if (hasFilters()) {
+      <app-empty-state title="Ninguna caja coincide con los filtros" text="Prueba con otro código o estado." actionLabel="Limpiar filtros" (action)="clear()" />
+    } @else {
+      <app-empty-state title="No tienes cajas asignadas" text="Cuando tu coordinador te asigne cajas aparecerán aquí. Revisa también el periodo seleccionado." />
+    }
+  }
+</section>

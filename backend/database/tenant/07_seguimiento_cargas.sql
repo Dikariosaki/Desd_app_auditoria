@@ -2,6 +2,31 @@ IF COL_LENGTH(N'dbo.production_record', N'assigned_at') IS NULL
     ALTER TABLE dbo.production_record ADD assigned_at datetimeoffset NULL;
 GO
 
+IF OBJECT_ID(N'dbo.production_file_link', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.production_file_link
+    (
+        empresa_id int NOT NULL,
+        result_file_id int NOT NULL,
+        production_record_id nvarchar(250) NOT NULL,
+        linked_by_user_id int NOT NULL,
+        linked_at_utc datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),
+        CONSTRAINT PK_production_file_link PRIMARY KEY (empresa_id, result_file_id),
+        CONSTRAINT UQ_production_file_link_record UNIQUE (empresa_id, production_record_id)
+    );
+END;
+GO
+
+-- La tabla de enlaces históricos se puede instalar después del esquema base.
+IF OBJECT_ID(N'dbo.production_record_result', N'U') IS NULL
+    EXEC(N'CREATE OR ALTER VIEW dbo.production_persisted_links AS
+          SELECT CAST(NULL AS int) AS empresa_id, CAST(NULL AS nvarchar(250)) AS production_record_id,
+                 CAST(NULL AS int) AS result_id WHERE 1 = 0;');
+ELSE
+    EXEC(N'CREATE OR ALTER VIEW dbo.production_persisted_links AS
+          SELECT empresa_id, production_record_id, result_id FROM dbo.production_record_result;');
+GO
+
 CREATE OR ALTER VIEW dbo.production_load_evidence AS
 WITH Fuentes AS
 (
@@ -12,9 +37,21 @@ WITH Fuentes AS
     SELECT f.empresa_id, f.result_id, f.filename COLLATE Latin1_General_100_BIN2, 1, 0
     FROM dbo.result_file f
     UNION ALL
+    -- Rendimiento: result_item guarda una fila por prediccion de pagina (cientos por archivo) y todas
+    -- comparten nombre_archivo/production_record_id. Se interpreta el JSON de un solo item por
+    -- (result_id, result_file_id) usando ix_result_item_file, y de todos los items sin archivo
+    -- (que si pueden traer nombres distintos). Ver 12_optimizar_vista_evidencia.sql.
     SELECT DISTINCT i.empresa_id, COALESCE(i.result_id, f.result_id),
            v.valor COLLATE Latin1_General_100_BIN2, 1 - v.explicito, v.explicito
-    FROM dbo.result_item i
+    FROM (
+        SELECT it.empresa_id, it.result_id, it.result_file_id, it.[data]
+        FROM (SELECT result_id, result_file_id, MIN(id) AS id FROM dbo.result_item
+              WHERE result_file_id IS NOT NULL GROUP BY result_id, result_file_id) first_item
+        JOIN dbo.result_item it ON it.id = first_item.id
+        UNION ALL
+        SELECT it.empresa_id, it.result_id, it.result_file_id, it.[data]
+        FROM dbo.result_item it WHERE it.result_file_id IS NULL
+    ) i
     LEFT JOIN dbo.result_file f ON f.empresa_id = i.empresa_id AND f.id = i.result_file_id
     CROSS APPLY OPENJSON(CASE WHEN ISJSON(i.[data]) = 1 THEN i.[data] ELSE N'{}' END)
         WITH (filename nvarchar(4000), nombre_archivo nvarchar(4000), production_record_id nvarchar(4000)) j
@@ -55,14 +92,27 @@ Inventario AS
     FROM dbo.production_record p
     CROSS APPLY (VALUES (N'ID', p.id), (N'Caja PROC', TRIM(p.processing_box))) v(tipo_vinculo, referencia)
 ),
-Intentos AS
+Vinculos AS
 (
-    SELECT DISTINCT p.empresa_id, p.id AS production_record_id, c.result_id, c.tipo_vinculo,
-           r.user_id, COALESCE(s.[status], 'UNKNOWN') AS estado,
-           TODATETIMEOFFSET(COALESCE(s.last_updated, r.created_at), '+00:00') AS fecha
+    SELECT p.empresa_id, p.id AS production_record_id, c.result_id, c.tipo_vinculo, 0 AS prioridad
     FROM Referencias c
     JOIN Inventario p ON p.empresa_id = c.empresa_id AND p.tipo_vinculo = c.tipo_vinculo AND p.referencia = c.referencia
-    JOIN dbo.[result] r ON r.empresa_id = c.empresa_id AND r.id = c.result_id AND r.deleted_at IS NULL
+    UNION ALL
+    SELECT l.empresa_id, l.production_record_id, l.result_id, N'ID', 1
+    FROM dbo.production_persisted_links l
+    UNION ALL
+    SELECT l.empresa_id, l.production_record_id, f.result_id, N'ID', -1
+    FROM dbo.production_file_link l
+    JOIN dbo.result_file f ON f.empresa_id = l.empresa_id AND f.id = l.result_file_id
+    JOIN dbo.production_record p ON p.empresa_id = l.empresa_id AND p.id = l.production_record_id
+),
+Intentos AS
+(
+    SELECT DISTINCT v.empresa_id, v.production_record_id, v.result_id, v.tipo_vinculo, v.prioridad,
+           r.user_id, COALESCE(s.[status], 'UNKNOWN') AS estado,
+           TODATETIMEOFFSET(COALESCE(s.last_updated, r.created_at), '+00:00') AS fecha
+    FROM Vinculos v
+    JOIN dbo.[result] r ON r.empresa_id = v.empresa_id AND r.id = v.result_id AND r.deleted_at IS NULL
     OUTER APPLY (
         SELECT TOP (1) st.[status], st.last_updated
         FROM dbo.result_status st
@@ -74,9 +124,10 @@ Ordenados AS
 (
     SELECT *, ROW_NUMBER() OVER (
         PARTITION BY empresa_id, production_record_id
-        ORDER BY CASE WHEN estado = 'COMPLETED' THEN 0 ELSE 1 END,
+        ORDER BY CASE WHEN prioridad = -1 THEN 0 ELSE 1 END,
+                 CASE WHEN estado = 'COMPLETED' THEN 0 ELSE 1 END,
                  CASE WHEN estado = 'COMPLETED' THEN fecha END ASC,
-                 fecha DESC, result_id, tipo_vinculo
+                 fecha DESC, result_id, prioridad, tipo_vinculo
     ) AS posicion
     FROM Intentos
 )

@@ -9,6 +9,7 @@ public sealed class Empresa
     public string? NombreProducto { get; set; }
     public string? Descripcion { get; set; }
     public int NivelConfianza { get; set; } = DefaultConfidence;
+    public int? MinDpi { get; set; }
     public bool IsActive { get; set; } = true;
 }
 
@@ -42,6 +43,13 @@ public sealed class AuditResultFile
     public string FileName { get; set; } = "";
     public int Pages { get; set; }
     public long SizeBytes { get; set; }
+    public string? FileFormat { get; set; }
+    public double? DpiX { get; set; }
+    public double? DpiY { get; set; }
+    public bool? HasOcr { get; set; }
+    public int? DpiApprovedByUserId { get; set; }
+    public DateTimeOffset? DpiApprovedAtUtc { get; set; }
+    public string? DpiApprovalReason { get; set; }
 }
 
 public sealed class AuditResultItem

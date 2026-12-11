@@ -7,6 +7,7 @@ using SeguimientoProduccion.Domain;
 namespace SeguimientoProduccion.Api.Controllers;
 
 [Route("api/admin/companies")]
+[Route("api/empresas")]
 [Authorize(Policy = CompaniesController.Policy)]
 public sealed class CompaniesController(EmpresaService empresas) : ApiControllerBase
 {
@@ -36,10 +37,11 @@ public sealed class CompaniesController(EmpresaService empresas) : ApiController
         NombreProducto = string.IsNullOrWhiteSpace(request.NombreProducto) ? null : request.NombreProducto.Trim(),
         Descripcion = string.IsNullOrWhiteSpace(request.Descripcion) ? null : request.Descripcion.Trim(),
         NivelConfianza = request.NivelConfianza,
+        MinDpi = request.MinDpi,
         IsActive = request.IsActive
     };
 
     private static EmpresaResponse ToResponse(Empresa company) =>
         new(company.Id, company.Codigo, company.Nombre, company.NombreProducto, company.Descripcion,
-            company.NivelConfianza, company.IsActive);
+            company.NivelConfianza, company.IsActive, company.MinDpi);
 }

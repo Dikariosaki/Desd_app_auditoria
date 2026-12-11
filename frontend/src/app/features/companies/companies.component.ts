@@ -1,3 +1,4 @@
+import { ToastService } from '../../shared/toast.service';
 import { CommonModule } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -16,6 +17,7 @@ import { Company, CompanySettings } from '../../core/models';
 })
 export class CompaniesComponent {
   private readonly api = inject(ApiService);
+  private readonly toast = inject(ToastService);
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   readonly companies = signal<Company[]>([]);
@@ -29,6 +31,7 @@ export class CompaniesComponent {
   productName = '';
   description = '';
   confidence: number | null = 60;
+  minDpi: number | null = null;
   active = true;
 
   constructor() { this.load(); }
@@ -49,6 +52,7 @@ export class CompaniesComponent {
     this.productName = company.nombreProducto ?? '';
     this.description = company.descripcion ?? '';
     this.confidence = company.nivelConfianza;
+    this.minDpi = company.minDpi;
     this.active = company.isActive;
     this.error.set('');
     this.message.set('');
@@ -60,6 +64,7 @@ export class CompaniesComponent {
     this.productName = '';
     this.description = '';
     this.confidence = 60;
+    this.minDpi = null;
     this.active = true;
     this.error.set('');
   }
@@ -75,6 +80,7 @@ export class CompaniesComponent {
       nombreProducto: this.productName.trim() || null,
       descripcion: this.description.trim() || null,
       nivelConfianza,
+      minDpi: this.minDpi === null || this.minDpi === 0 ? null : this.minDpi,
       isActive: this.active,
     };
     this.saving.set(true);
@@ -86,7 +92,7 @@ export class CompaniesComponent {
         this.companies.update(rows => [...rows.filter(row => row.id !== company.id), company]
           .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')));
         this.reset();
-        this.message.set(editing ? `Cambios guardados para ${company.nombre}.` : `Empresa ${company.nombre} creada.`);
+        this.toast.success(editing ? `Cambios guardados para ${company.nombre}.` : `Producto ${company.nombre} creado.`);
         this.saving.set(false);
       },
       error: error => { this.saving.set(false); this.fail(error); },
@@ -99,7 +105,7 @@ export class CompaniesComponent {
     this.api.updateCompany(company.id, { ...company, isActive: !company.isActive }).subscribe({
       next: saved => {
         this.companies.update(rows => rows.map(row => row.id === saved.id ? saved : row));
-        this.message.set(`Empresa ${saved.isActive ? 'activada' : 'desactivada'}.`);
+        this.toast.success(`Producto ${saved.isActive ? 'activado' : 'desactivado'}.`);
         this.busyCompanyId.set(null);
       },
       error: error => { this.busyCompanyId.set(null); this.fail(error); },

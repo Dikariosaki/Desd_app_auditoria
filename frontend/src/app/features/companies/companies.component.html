@@ -2,10 +2,10 @@
   <header class="platform-heading">
     <div>
       <p class="eyebrow">Administración global</p>
-      <h2 id="platform-title">Empresas y proyectos</h2>
-      <p class="muted">Administra empresas y sus accesos desde la plataforma.</p>
+      <h2 id="platform-title">Productos</h2>
+      <p class="muted">Administra productos y sus accesos desde la plataforma.</p>
     </div>
-    <span class="company-total">{{ companies().length }} empresas</span>
+    <span class="company-total">{{ companies().length }} productos</span>
   </header>
 
   <p *ngIf="error()" class="feedback error" role="alert">{{ error() }}</p>
@@ -14,8 +14,8 @@
   <section class="company-form-card bento-card" aria-labelledby="company-form-title">
     <div class="form-heading">
       <div>
-        <p class="eyebrow">{{ editing() ? 'Editar empresa ' + editing()!.codigo : 'Nueva empresa' }}</p>
-        <h3 id="company-form-title">{{ editing() ? 'Actualizar datos' : 'Crear empresa' }}</h3>
+        <p class="eyebrow">{{ editing() ? 'Editar producto ' + editing()!.codigo : 'Nuevo producto' }}</p>
+        <h3 id="company-form-title">{{ editing() ? 'Actualizar datos' : 'Crear producto' }}</h3>
         <p class="muted">El código se genera automáticamente.</p>
       </div>
     </div>
@@ -39,13 +39,19 @@
             required min="0" max="100" step="1" aria-describedby="company-confidence-hint">
           <p id="company-confidence-hint" class="hint">Número entero entre 0 y 100.</p>
         </div>
-        <label class="checkbox"><input name="active" type="checkbox" [(ngModel)]="active"> Empresa activa</label>
+        <div class="field">
+          <label for="company-min-dpi">DPI mínimo permitido</label>
+          <input id="company-min-dpi" name="minDpi" type="number" [(ngModel)]="minDpi"
+            min="0" step="1" aria-describedby="company-min-dpi-hint">
+          <p id="company-min-dpi-hint" class="hint">En Calidad bloquea finalizar una caja si algún expediente tiene menos DPI que este valor, salvo excepción aprobada por el coordinador. Cero o vacío desactiva la validación.</p>
+        </div>
+        <label class="checkbox"><input name="active" type="checkbox" [(ngModel)]="active"> Producto activo</label>
       </fieldset>
 
       <div class="form-actions">
         <button class="primary" type="submit" [disabled]="saving() || loading() || companyForm.invalid || !name.trim()
           || confidence === null || confidence % 1 !== 0">
-          {{ saving() ? 'Guardando…' : editing() ? 'Guardar cambios' : 'Crear empresa' }}
+          {{ saving() ? 'Guardando…' : editing() ? 'Guardar cambios' : 'Crear producto' }}
         </button>
         <button *ngIf="editing()" class="secondary" type="button" (click)="reset()" [disabled]="saving()">Cancelar</button>
       </div>
@@ -53,11 +59,11 @@
   </section>
 
   <div class="companies-list-heading">
-    <div><h3>Empresas registradas</h3><p class="muted">Selecciona una empresa para administrar sus usuarios o ingresar.</p></div>
+    <div><h3>Productos registrados</h3><p class="muted">Selecciona un producto para administrar sus usuarios o ingresar.</p></div>
     <button class="secondary" type="button" (click)="load()" [disabled]="loading() || saving()">Actualizar</button>
   </div>
-  <p class="loading-state" role="status" *ngIf="loading()">Cargando empresas…</p>
-  <div class="company-grid" *ngIf="!loading() && companies().length" aria-label="Empresas registradas">
+  <p class="loading-state" role="status" *ngIf="loading()">Cargando productos…</p>
+  <div class="company-grid" *ngIf="!loading() && companies().length" aria-label="Productos registrados">
     <article class="company-card bento-card" *ngFor="let company of companies()">
       <div class="company-card-heading">
         <span class="company-mark" aria-hidden="true">{{ company.nombre.slice(0, 1).toUpperCase() }}</span>
@@ -70,6 +76,7 @@
       <dl class="company-details">
         <div><dt>Producto</dt><dd>{{ company.nombreProducto || 'Sin producto' }}</dd></div>
         <div><dt>Confianza</dt><dd>{{ company.nivelConfianza }}%</dd></div>
+        <div><dt>DPI mínimo</dt><dd>{{ company.minDpi || 'Sin validar' }}</dd></div>
         <div class="description" *ngIf="company.descripcion"><dt>Descripción</dt><dd>{{ company.descripcion }}</dd></div>
       </dl>
       <div class="company-actions">
@@ -79,10 +86,10 @@
           {{ company.isActive ? 'Desactivar' : 'Activar' }}
         </button>
         <button class="text-button" type="button" [disabled]="!company.isActive || busyCompanyId() === company.id" (click)="enter(company)">
-          {{ busyCompanyId() === company.id ? 'Abriendo…' : 'Entrar a empresa' }}
+          {{ busyCompanyId() === company.id ? 'Abriendo…' : 'Entrar al producto' }}
         </button>
       </div>
     </article>
   </div>
-  <p class="empty-state" *ngIf="!loading() && companies().length === 0">Aún no hay empresas registradas.</p>
+  <p class="empty-state" *ngIf="!loading() && companies().length === 0">Aún no hay productos registrados.</p>
 </section>

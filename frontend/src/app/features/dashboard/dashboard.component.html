@@ -1,237 +1,337 @@
-<section class="dashboard" aria-labelledby="dashboard-title">
-  <header class="dashboard-heading">
-    <div>
-      <h2 id="dashboard-title">Resumen operativo</h2>
-      <p>Actividad y resultados de la empresa activa.</p>
+<section class="dashboard page" aria-labelledby="dashboard-title">
+  <header class="page-header">
+    <div class="page-title">
+      <h1 id="dashboard-title">Producción</h1>
+      <p class="page-sub">
+        @if (lastUpdated(); as updated) { Actualizado {{ formatDateTime(updated) }} }
+        @else if (pending().dashboard) { Consultando producción… }
+        @else { Seguimiento de cajas, expedientes y calidad }
+      </p>
     </div>
-    <button class="refresh-button" type="button" (click)="load()" [disabled]="loading() || resultsLoading()">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5m-3.1-2a7 7 0 0 1 11.7-2.6L20 12M4 12l2.4 4.6A7 7 0 0 0 18 14" /></svg>
-      <span>Actualizar</span>
-    </button>
+    <div class="page-actions">
+      @if (isCoordinator()) {
+        <button type="button" class="btn btn-secondary" (click)="excelOpen.set(true)">Asignar desde Excel</button>
+      }
+      @if (canImportInventory()) {
+        <button type="button" class="btn btn-secondary" aria-controls="production-inventory-upload"
+                [attr.aria-expanded]="inventoryUploadOpen()" (click)="inventoryUploadOpen.set(!inventoryUploadOpen())">
+          {{ inventoryUploadOpen() ? 'Ocultar carga' : 'Cargar inventario' }}
+        </button>
+      }
+      <button class="btn btn-primary refresh-button" type="button" (click)="refreshAll()" [class.is-loading]="pending().dashboard" [disabled]="pending().dashboard">
+        Actualizar
+      </button>
+    </div>
   </header>
 
-  <details class="filter-box" open>
-    <summary>Filtros</summary>
-    <form (ngSubmit)="submitFilters()" aria-labelledby="dashboard-filters-title">
-      <fieldset>
-        <legend class="visually-hidden" id="dashboard-filters-title">Filtros de producción</legend>
-        <div class="filter-grid">
-          <div *ngIf="canFilterPeople()">
-            <label for="dashboard-person">Persona</label>
-            <select id="dashboard-person" name="person" [(ngModel)]="selectedUserId">
-              <option value="">Todas las personas permitidas</option>
-              <option *ngFor="let person of people()" [value]="person.id">{{ person.username }}</option>
-            </select>
-          </div>
-          <div>
-            <label for="dashboard-from">Desde resultado</label>
-            <input id="dashboard-from" name="from" type="date" [(ngModel)]="from">
-          </div>
-          <div>
-            <label for="dashboard-to">Hasta resultado</label>
-            <input id="dashboard-to" name="to" type="date" [(ngModel)]="to">
-          </div>
-          <div class="filter-actions">
-            <button class="apply-button" type="submit" [disabled]="loading()">
-              {{ loading() ? 'Actualizando…' : 'Aplicar filtros' }}
-            </button>
-            <button class="clear-button" type="button" (click)="clearFilters()" [disabled]="loading()">
-              Limpiar
-            </button>
-          </div>
-        </div>
-      </fieldset>
+  @if (canImportInventory()) {
+    <div id="production-inventory-upload" class="card" [hidden]="!inventoryUploadOpen()">
+      <app-import-center kind="inventory" (imported)="load()" />
+    </div>
+  }
+
+  @if (canViewCoordinatorDashboard()) {
+    <app-coordinator-kpis [metrics]="kpis()" [loading]="metricsLoading() || (!kpis() && !!pending().dashboard)" />
+  }
+
+  <details class="filter-disclosure card">
+    <summary>
+      <span>Filtros</span>
+      @if (activeFilterCount()) { <span class="chip chip--active num">{{ activeFilterCount() }} activos</span> }
+      <span class="muted small">Busca por expediente, caja, estado, líder, responsable o fecha de asignación</span>
+    </summary>
+    <form class="filter-panel" (ngSubmit)="load()" aria-label="Filtros del dashboard">
+    <div class="filter-fields">
+      <label class="filter-field filter-search">
+        <span>Búsqueda rápida</span>
+        <input name="query" type="search" [(ngModel)]="query" (ngModelChange)="load(true)" maxlength="250" placeholder="Ej. EXP-4101 o CAJA-2026-041">
+      </label>
+      <label class="filter-field">
+        <span>Caja</span>
+        <input name="processingBox" type="search" [(ngModel)]="processingBox" (ngModelChange)="load(true)" maxlength="250" placeholder="Código PROC o PYS">
+      </label>
+      <div class="filter-field filter-select-field"><span>Estado del expediente</span><mat-form-field class="filter-select" appearance="outline" subscriptSizing="dynamic"><mat-select panelClass="dashboard-filter-panel" aria-label="Estado del expediente" name="loadStatus" [(ngModel)]="loadStatus" (ngModelChange)="load()">
+          <mat-option value="">Todos</mat-option><mat-option value="COMPLETED">Procesados</mat-option>
+          <mat-option value="NOT_COMPLETED">Pendientes</mat-option>
+        </mat-select></mat-form-field></div>
+      @if (isCoordinator()) {
+        <div class="filter-field filter-select-field"><span>Responsable de Calidad</span><mat-form-field class="filter-select" appearance="outline" subscriptSizing="dynamic"><mat-select appSearchableSelect panelClass="dashboard-filter-panel" aria-label="Responsable de Calidad" name="assignedFilter" [(ngModel)]="assignedFilter" (ngModelChange)="load()">
+            <mat-option value="">Todos</mat-option>
+            @for (person of qualityPeople(); track person.id) { <mat-option [value]="person.id.toString()">{{ person.username }}</mat-option> }
+          </mat-select></mat-form-field></div>
+        <label class="filter-field"><span>Asignado desde</span><input name="metricsFrom" type="date" [(ngModel)]="metricsFrom" [max]="metricsTo || '9999-12-30'" (ngModelChange)="load()"></label>
+        <label class="filter-field"><span>Asignado hasta</span><input name="metricsTo" type="date" [(ngModel)]="metricsTo" [min]="metricsFrom || '0001-01-01'" (ngModelChange)="load()"></label>
+      }
+    </div>
+    <div class="filter-footer">
+      <p>Una caja está realizada cuando todos sus expedientes visibles tienen la carga completada.</p>
+      <div class="filter-actions">
+        <button class="btn btn-ghost btn-sm" type="button" (click)="clearFilters()" [disabled]="!activeFilterCount() && !boxState">Limpiar filtros</button>
+        <button class="btn btn-primary btn-sm" type="submit" [class.is-loading]="pending().dashboard" [disabled]="pending().dashboard">Aplicar filtros</button>
+      </div>
+    </div>
     </form>
   </details>
 
-  <div class="feedback error" role="alert" *ngIf="error()">
-    <span>{{ error() }}</span><button class="text-action" type="button" (click)="load()">Intentar de nuevo</button>
-  </div>
-  <p class="loading-state" *ngIf="loading()">{{ metrics() ? 'Actualizando indicadores…' : 'Cargando indicadores…' }}</p>
+  @if (errors().dashboard; as error) {
+    <div class="inline-alert inline-alert--danger" role="alert">
+      <span>{{ error }}</span>
+      <button type="button" class="btn btn-secondary btn-sm" (click)="load()">Intentar de nuevo</button>
+    </div>
+  }
 
-  <ng-container *ngIf="metrics() as data">
-    <section class="production-summary" aria-label="Indicadores de producción">
-      <button *ngFor="let card of cards" type="button" [class.summary-total]="card.status === 'all'"
-        [attr.aria-pressed]="activeCard() === card.status" (click)="filterByCard(card.status)">
-        <span>{{ card.label }}</span>
-        <strong>{{ data[card.count] }}</strong>
-      </button>
-    </section>
+  @if (isCoordinator()) {
+    <app-coordinator-queues [filters]="queueFilters()" [people]="people()" [overview]="overview()" [refresh]="queueRefresh()"
+      (viewFiles)="viewBoxFiles($event)" (openExcel)="excelOpen.set(true)" />
+  }
 
-    <section *ngIf="activeCard() as status" class="audit-section" aria-labelledby="dashboard-records-title"
-      [attr.aria-busy]="loading()">
-      <div class="section-heading">
-        <h3 id="dashboard-records-title">Detalle de {{ status === 'loads' ? 'cargas' : 'registros' }}</h3>
-      </div>
-      <ng-container *ngIf="!loading() && !error() && data.records as detail">
-        <p class="section-note" role="status">{{ detail.total }} {{ status === 'loads' ? 'cargas' : 'registros' }}</p>
-        <div *ngIf="detail.items.length; else noRecords" class="table-wrapper" role="region" tabindex="0"
-          aria-labelledby="dashboard-records-title">
-          <table>
-            <thead><tr><th scope="col">{{ status === 'loads' ? 'Caja o ID' : 'ID' }}</th>
-              <th scope="col" *ngIf="status !== 'loads'">Caja PROC</th>
-              <th scope="col" *ngIf="status !== 'loads'">Responsable</th><th scope="col">Estado</th>
-              <th scope="col">Registrado por</th><th scope="col">Fecha del resultado</th>
-              <th scope="col">Archivos procesados / total</th>
-              <th scope="col">Páginas procesadas / total</th>
-              <th scope="col">Páginas con éxito / total</th></tr></thead>
-            <tbody><tr *ngFor="let row of detail.items">
-              <th scope="row">{{ row.reference }}</th>
-              <td *ngIf="status !== 'loads'">{{ row.processingBox || '—' }}</td>
-              <td *ngIf="status !== 'loads'">{{ row.assignedUsername || 'Sin asignar' }}</td>
-              <td>{{ row.status }}</td><td>{{ row.uploadedBy || '—' }}</td>
-              <td>{{ row.recordedAt ? formatDateTime(row.recordedAt) : '—' }}</td>
-              <td>{{ row.progress ? (row.progress.filesProcessed ?? '—') + ' / ' + row.progress.totalFiles : '—' }}</td>
-              <td>{{ row.progress ? row.progress.pagesProcessed + ' / ' + row.progress.totalPages : '—' }}</td>
-              <td>{{ row.progress ? row.progress.pagesSucceeded + ' / ' + row.progress.totalPages : '—' }}</td>
-            </tr></tbody>
-          </table>
-        </div>
-        <p *ngIf="detail.items.length" class="section-note">El avance corresponde al resultado asociado. Si varios IDs comparten una carga, verás las mismas cifras en cada fila. Durante el procesamiento, las páginas con éxito son las que ya tienen un resultado de auditoría guardado.</p>
-        <ng-template #noRecords><p class="empty-state">No hay resultados para este filtro.</p></ng-template>
-        <nav *ngIf="detail.total > detail.pageSize" aria-label="Páginas del detalle">
-          <button class="text-action" type="button" (click)="changePage(detail.page - 1)" [disabled]="detail.page === 1">Anterior</button>
-          <span>Página {{ detail.page }}</span>
-          <button class="text-action" type="button" (click)="changePage(detail.page + 1)"
-            [disabled]="detail.total <= detail.page * detail.pageSize">Siguiente</button>
-        </nav>
-      </ng-container>
-    </section>
-
-    <section class="audit-section" aria-labelledby="audit-results-title">
-      <div class="section-heading">
-        <div>
-          <h3 id="audit-results-title">Colecciones de auditoría</h3>
-          <p>Resultados recientes de la empresa activa.</p>
-        </div>
-        <div class="results-controls">
-          <div class="results-owner-filter" *ngIf="canFilterPeople()">
-            <label for="results-owner">Responsable</label>
-            <select id="results-owner" name="resultsOwner" [(ngModel)]="resultsSelectedUserId">
-              <option value="">Todas las personas permitidas</option>
-              <option *ngFor="let person of people()" [value]="person.id">{{ person.username }}</option>
-            </select>
-            <button class="text-action" type="button" (click)="loadAuditResults()" [disabled]="resultsLoading()">Aplicar</button>
-          </div>
-          <span class="collection-count" *ngIf="auditResults() as results">{{ results.collections }} colecciones</span>
-        </div>
-      </div>
-
-      <p class="loading-state" *ngIf="resultsLoading()">Cargando resultados…</p>
-      <div class="feedback error" role="alert" *ngIf="resultsError()">
-        <span>{{ resultsError() }}</span>
-        <button class="text-action" type="button" (click)="loadAuditResults()">Intentar de nuevo</button>
-      </div>
-
-      <ng-container *ngIf="auditResults() as results">
-        <div class="result-summary" aria-label="Indicadores de auditoría">
-          <article><span>Archivos procesados</span><strong>{{ results.filesProcessed }} <small>/ {{ results.files }}</small></strong></article>
-          <article><span>Páginas procesadas por la auditoría</span><strong>{{ results.itemsProcessed }} <small>/ {{ results.items }}</small></strong><small class="metric-hint">Avance que reporta el proceso de la carga.</small></article>
-          <article><span>Páginas con predicción guardada</span><strong>{{ results.predictedPages }}</strong><small class="metric-hint">Tienen un resultado de modelo guardado.</small></article>
-          <article><span>Duplicados</span><strong>{{ results.duplicateItems }}</strong></article>
-          <article class="failed-metric"><span>Colecciones fallidas</span><strong>{{ results.failedCollections }}</strong></article>
-        </div>
-
-        <div class="table-wrapper results-table" role="region" tabindex="0" aria-labelledby="results-table-caption">
-          <table>
-            <caption id="results-table-caption">Actividad reciente</caption>
-            <thead>
-              <tr>
-                <th scope="col">Colección</th>
-                <th scope="col">Responsable</th>
-                <th scope="col">Creada</th>
-                <th scope="col">Estado</th>
-                <th scope="col">Archivos</th>
-                <th scope="col">Páginas procesadas / total</th>
-                <th scope="col">Páginas con predicción</th>
-                <th scope="col">Duplicados</th>
-              </tr>
-            </thead>
+  @if (overview(); as data) {
+    <div class="overview-grid">
+      <section class="card" aria-labelledby="people-heading">
+        <header class="card-head"><h2 id="people-heading">Asignación y carga por persona</h2></header>
+        <div class="table-wrapper scroll-batch" tabindex="0" role="region" aria-labelledby="people-heading"
+             (scroll)="advanceOnScroll($event, !!pending().people || !!errors().people, peoplePage() * overviewBatchSize < data.peopleTotal, nextPeople)">
+          <table class="data-table data-table--compact">
+            <thead><tr><th scope="col">Persona</th><th scope="col" class="num">Asignados</th><th scope="col" class="num">Atendidos</th>
+              <th scope="col" class="num">Pendientes de revisión</th><th scope="col" class="num">Páginas pendientes</th><th scope="col" class="num">Cargas</th></tr></thead>
             <tbody>
-              <ng-container *ngFor="let result of results.recent">
-              <tr>
-                <th scope="row" class="collection-id" [title]="result.collectionId">{{ result.collectionId }}</th>
-                <td>{{ result.username }}</td>
-                <td class="date-cell">{{ formatDateTime(result.createdAt) }}</td>
-                <td><span class="result-status" [class.result-status--failed]="result.status === 'FAILED'">{{ result.status }}</span></td>
-                <td class="number-cell"><button class="text-action file-count-button" type="button" [attr.aria-expanded]="expandedResultId() === result.resultId" [attr.aria-label]="(expandedResultId() === result.resultId ? 'Ocultar archivos de ' : 'Ver archivos de ') + result.collectionId" (click)="toggleResultFiles(result.resultId)">{{ result.filesProcessed }} / {{ result.files }}</button></td>
-                <td class="number-cell">{{ result.itemsProcessed }} / {{ result.items }}</td>
-                <td class="number-cell">{{ result.predictedPages }}</td>
-                <td class="number-cell">{{ result.duplicates }}</td>
-              </tr>
-              <tr *ngIf="expandedResultId() === result.resultId"><td colspan="8" class="drilldown-cell">
-                <p *ngIf="detailLoading()" role="status">Cargando detalle…</p>
-                <p *ngIf="detailError()" class="feedback error" role="alert">{{ detailError() }}</p>
-                <p *ngIf="!detailLoading() && !detailError() && resultFiles().length === 0" class="empty-cell">Esta colección no tiene archivos.</p>
-                <ul class="file-list" *ngIf="!detailLoading() && resultFiles().length">
-                  <li *ngFor="let file of resultFiles()"><div class="file-summary"><div><strong>{{ file.fileName }}</strong><span>{{ file.pages }} páginas · {{ file.predictions }} predicciones · {{ file.items }} páginas procesadas · {{ file.duplicates }} duplicados</span></div>
-                    <button class="text-action" type="button" [attr.aria-expanded]="expandedFileId() === file.id" (click)="toggleFilePages(result.resultId, file.id)">{{ expandedFileId() === file.id ? 'Ocultar páginas' : 'Ver páginas' }}</button></div>
-                    <div class="page-list" *ngIf="expandedFileId() === file.id"><p *ngIf="detailLoading()" role="status">Cargando páginas…</p><p *ngIf="!detailLoading() && !detailError() && resultPages().length === 0">No hay predicciones asociadas a páginas para este archivo.</p>
-                      <ul class="page-predictions" *ngIf="!detailLoading() && resultPages().length"><li *ngFor="let page of resultPages()"><strong class="page-number">Pág. {{ page.page }}</strong><div class="model-badges" [attr.aria-label]="'Resultados de modelos para página ' + page.page"><span class="model-badge" [class.model-detected]="page.rotation" [title]="page.rotationConfidence !== null ? 'Confianza: ' + page.rotationConfidence + '%' : 'Sin confianza disponible'">Rotación {{ page.rotation ? 'sí' : 'no' }}<ng-container *ngIf="page.rotationConfidence !== null"> · {{ page.rotationConfidence }}%</ng-container></span><span class="model-badge" [class.model-detected]="page.inclination" [title]="page.inclinationConfidence !== null ? 'Confianza: ' + page.inclinationConfidence + '%' : 'Sin confianza disponible'">Inclinación {{ page.inclination ? 'sí' : 'no' }}<ng-container *ngIf="page.inclinationConfidence !== null"> · {{ page.inclinationConfidence }}%</ng-container></span><span class="model-badge" [class.model-detected]="page.crop" [title]="page.cropConfidence !== null ? 'Confianza: ' + page.cropConfidence + '%' : 'Sin confianza disponible'">Corte {{ page.crop ? 'sí' : 'no' }}<ng-container *ngIf="page.cropConfidence !== null"> · {{ page.cropConfidence }}%</ng-container></span><span class="model-badge" [class.model-detected]="page.legibility" [title]="page.legibilityConfidence !== null ? 'Confianza: ' + page.legibilityConfidence + '%' : 'Sin confianza disponible'">Legibilidad {{ page.legibility ? 'alerta' : 'ok' }}<ng-container *ngIf="page.legibilityConfidence !== null"> · {{ page.legibilityConfidence }}%</ng-container></span><span class="model-badge" [class.model-detected]="page.blank" [title]="page.blankConfidence !== null ? 'Confianza: ' + page.blankConfidence + '%' : 'Sin confianza disponible'">En blanco {{ page.blank ? 'sí' : 'no' }}<ng-container *ngIf="page.blankConfidence !== null"> · {{ page.blankConfidence }}%</ng-container></span></div></li></ul></div>
-                  </li>
-                </ul>
-              </td></tr>
-              </ng-container>
-              <tr *ngIf="results.recent.length === 0">
-                <td colspan="8" class="empty-cell">No hay colecciones para este responsable.</td>
-              </tr>
+              @for (person of data.people; track person.userId) {
+                <tr><th scope="row">{{ person.person }}</th><td class="num">{{ formatNumber(person.assignedFiles) }}</td>
+                  <td class="num">{{ formatNumber(person.attendedFiles) }}</td><td class="num">{{ formatNumber(person.pendingFiles) }}</td>
+                  <td class="num">{{ formatNumber(person.pendingPages) }} <small *ngIf="person.unknownPageFiles">{{ person.unknownPageFiles }} expedientes sin total</small></td>
+                  <td class="num">{{ formatNumber(person.loads) }}</td></tr>
+              } @empty { <tr><td colspan="6" class="table-empty">No hay asignaciones para estos filtros.</td></tr> }
             </tbody>
           </table>
         </div>
-      </ng-container>
-    </section>
+        <ng-container *ngTemplateOutlet="batchStatus; context: { $implicit: 'people' }"></ng-container>
+        <nav class="pagination" aria-label="Páginas de responsables" *ngIf="data.peopleTotal > overviewBatchSize">
+          <button type="button" class="btn btn-secondary btn-sm" [disabled]="peoplePage() <= 1 || pending().people" (click)="changeOverview('people', peoplePage() - 1)">Anterior</button>
+          <span class="num">Página {{ peoplePage() }} de {{ totalPages(data.peopleTotal, overviewBatchSize) }}</span>
+          <button type="button" class="btn btn-secondary btn-sm" [disabled]="peoplePage() * overviewBatchSize >= data.peopleTotal || pending().people" (click)="nextPeople()">Siguiente</button>
+        </nav>
+      </section>
+      <section class="card audit-panel" aria-labelledby="audit-heading">
+        <header class="card-head"><h2 id="audit-heading">Avance de auditoría</h2></header>
+        <div class="progress-row">
+          <div class="progress-label"><span>Expedientes con todas sus páginas procesadas</span><strong class="num">{{ formatNumber(data.filesProcessed) }} / {{ formatNumber(data.files) }}</strong></div>
+          <div class="progress-bar" role="progressbar" aria-label="Expedientes procesados" [attr.aria-valuenow]="data.filesProcessed" aria-valuemin="0" [attr.aria-valuemax]="data.files">
+            <span [style.width.%]="data.files ? data.filesProcessed / data.files * 100 : 0"></span></div>
+        </div>
+        <div class="progress-row">
+          <div class="progress-label"><span>Páginas procesadas por la auditoría</span><strong class="num">{{ formatNumber(data.itemsProcessed) }} / {{ formatNumber(data.items) }}</strong></div>
+          <div class="progress-bar" role="progressbar" aria-label="Páginas procesadas" [attr.aria-valuenow]="data.itemsProcessed" aria-valuemin="0" [attr.aria-valuemax]="data.items">
+            <span [style.width.%]="data.items ? data.itemsProcessed / data.items * 100 : 0"></span></div>
+        </div>
+        <dl class="fact-list">
+          <div><dt>Páginas con predicción</dt><dd class="num">{{ formatNumber(data.predictedPages) }}</dd></div>
+          <div><dt>Duplicados</dt><dd class="num">{{ formatNumber(data.duplicateItems) }}</dd></div>
+          <div><dt>Colecciones fallidas</dt><dd class="num" [class.text-danger]="data.failedCollections > 0">{{ formatNumber(data.failedCollections) }}</dd></div>
+        </dl>
+      </section>
+    </div>
 
-    <section class="analytics-section" aria-label="Detalle de producción">
-      <details class="analytics-panel">
-        <summary>Producción por día</summary>
-        <div class="analytics-content">
-          <p class="section-note">Cargas por caja o ID en la zona horaria de Colombia.</p>
-          <div class="chart-scroll" *ngIf="data.timeline.length > 0; else noTimeline">
-            <svg class="chart" [attr.viewBox]="'0 0 ' + chartWidth() + ' 200'" [style.width.px]="chartWidth()" role="img" aria-labelledby="timeline-title timeline-description">
-              <title id="timeline-title">Producción completada por día</title>
-              <desc id="timeline-description">Barras que comparan los cargas realizadas cada día.</desc>
-              <line x1="20" y1="170" [attr.x2]="chartWidth() - 10" class="chart-axis" />
-              <g *ngFor="let item of data.timeline; let index = index">
-                <rect [attr.x]="barX(index)" [attr.y]="170 - barHeight(item.completed)" width="28" [attr.height]="barHeight(item.completed)" rx="4" class="chart-bar" />
-                <text [attr.x]="barX(index) + 14" y="188" text-anchor="middle">{{ formatDate(item.date) }}</text>
-              </g>
-            </svg>
+    <section class="card" aria-labelledby="activity-heading">
+      <header class="card-head"><h2 id="activity-heading">Actividad reciente por colección</h2></header>
+      <div class="table-wrapper scroll-batch" tabindex="0" role="region" aria-labelledby="activity-heading"
+           (scroll)="advanceOnScroll($event, !!pending().activity || !!errors().activity, activityPage() * overviewBatchSize < data.collections, nextActivity)">
+        <table class="data-table">
+          <thead><tr><th scope="col">Colección</th><th scope="col">Responsable</th><th scope="col">Fecha de creación</th>
+            <th scope="col">Estado</th><th scope="col" class="num">Expedientes proc. / total</th><th scope="col" class="num">Páginas proc. / total</th>
+            <th scope="col" class="num">Con predicción</th><th scope="col" class="num">Duplicados</th></tr></thead>
+          <tbody>
+            @for (result of data.recent; track result.resultId) {
+              <tr><th scope="row"><span class="code">{{ result.collectionId }}</span></th>
+                <td>{{ result.username }}</td><td class="nowrap num">{{ formatDateTime(result.createdAt) }}</td>
+                <td><app-status-badge [kind]="result.status === 'FAILED' ? 'blocked' : result.status === 'COMPLETED' ? 'completed' : 'in-progress'"
+                  [label]="result.status === 'FAILED' ? 'Fallida' : result.status === 'COMPLETED' ? 'Completada' : result.status" /></td>
+                <td class="num">{{ formatNumber(result.filesProcessed) }} / {{ formatNumber(result.files) }}</td>
+                <td class="num">{{ formatNumber(result.itemsProcessed) }} / {{ formatNumber(result.items) }}</td>
+                <td class="num">{{ formatNumber(result.predictedPages) }}</td><td class="num">{{ formatNumber(result.duplicates) }}</td></tr>
+            } @empty { <tr><td colspan="8" class="table-empty">No hay colecciones vinculadas para estos filtros.</td></tr> }
+          </tbody>
+        </table>
+      </div>
+      <ng-container *ngTemplateOutlet="batchStatus; context: { $implicit: 'activity' }"></ng-container>
+      <nav class="pagination" aria-label="Páginas de colecciones" *ngIf="data.collections > overviewBatchSize">
+        <button type="button" class="btn btn-secondary btn-sm" [disabled]="activityPage() <= 1 || pending().activity" (click)="changeOverview('activity', activityPage() - 1)">Anterior</button>
+        <span class="num">Página {{ activityPage() }} de {{ totalPages(data.collections, overviewBatchSize) }}</span>
+        <button type="button" class="btn btn-secondary btn-sm" [disabled]="activityPage() * overviewBatchSize >= data.collections || pending().activity" (click)="nextActivity()">Siguiente</button>
+      </nav>
+    </section>
+  } @else if (pending().dashboard) {
+    <div class="overview-grid">
+      <div class="card"><app-skeleton [rows]="5" [columns]="6" label="Cargando carga por persona…" /></div>
+      <div class="card"><app-skeleton variant="lines" [rows]="4" [columns]="1" label="Cargando avance de auditoría…" /></div>
+    </div>
+  }
+
+  <section class="card inventory-panel" aria-labelledby="inventory-heading">
+      <header class="card-head">
+        <div>
+          <h2 id="inventory-heading">Detalle del inventario</h2>
+          <p class="card-sub">Selecciona una caja para ver sus expedientes, metadatos y validaciones de calidad.</p>
+        </div>
+        <div class="card-actions" role="group" aria-label="Acciones del inventario">
+          <div class="segmented" role="group" aria-label="Estado de la caja">
+            <button type="button" [attr.aria-pressed]="boxState === ''" (click)="boxState = ''; load()">Todas</button>
+            <button type="button" [attr.aria-pressed]="boxState === 'completed'" (click)="filterBoxes('completed')">Realizadas</button>
+            <button type="button" [attr.aria-pressed]="boxState === 'pending'" (click)="filterBoxes('pending')">Pendientes</button>
           </div>
-          <ng-template #noTimeline><p class="empty-state">Aún no hay cargas realizadas para este período.</p></ng-template>
-          <details class="daily-data" *ngIf="data.timeline.length">
-            <summary>Ver cifras por día</summary>
-            <div class="table-wrapper" role="region" tabindex="0" aria-labelledby="timeline-table-caption">
-              <table>
-                <caption id="timeline-table-caption">Cargas realizadas por día</caption>
-                <thead><tr><th scope="col">Fecha</th><th scope="col">Completados</th></tr></thead>
-                <tbody><tr *ngFor="let item of data.timeline"><th scope="row">{{ formatDate(item.date) }}</th><td>{{ item.completed }}</td></tr></tbody>
-              </table>
+          <label class="page-size-field">Filas
+            <select [ngModel]="pageSize" (ngModelChange)="changePageSize($event)" aria-label="Filas por página">
+              <option [ngValue]="25">25</option><option [ngValue]="50">50</option>
+            </select>
+          </label>
+          <button type="button" class="btn btn-secondary btn-sm" (click)="downloadInventory()" [class.is-loading]="exporting()" [disabled]="exporting()">
+            {{ exporting() ? 'Preparando Excel…' : 'Exportar inventario' }}
+          </button>
+        </div>
+      </header>
+      @if (inventory(); as stock) {
+      <div class="inventory-grid">
+        <div class="box-sidebar">
+          <h3 id="boxes-heading" class="subhead">Cajas <span class="muted num">{{ formatNumber(stock.total) }}</span></h3>
+          <div class="box-list scroll-batch" tabindex="0" role="region" aria-labelledby="boxes-heading"
+               (scroll)="advanceOnScroll($event, !!pending().boxes || !!errors().boxes, stock.page * stock.pageSize < stock.total, nextBoxes)">
+            @for (box of stock.items; track box.processingBox) {
+              <button class="box-toggle" type="button" (click)="toggleBox(box.processingBox)" [attr.aria-expanded]="expandedBox() === box.processingBox">
+                <strong class="code">{{ box.processingBox }}</strong>
+                <app-status-badge [kind]="box.completed ? 'completed' : 'pending'" [label]="box.completed ? 'Realizada' : 'Pendiente'" />
+                <small class="num">{{ formatNumber(box.fileCount) }} expedientes<span *ngIf="isCoordinator() && box.unassignedFiles"> · {{ formatNumber(box.unassignedFiles) }} sin asignar</span></small>
+              </button>
+            } @empty {
+              <app-empty-state title="No hay cajas para estos filtros" text="Ajusta la búsqueda o el estado de la caja." actionLabel="Limpiar filtros" (action)="clearFilters()" />
+            }
+          </div>
+          <ng-container *ngTemplateOutlet="batchStatus; context: { $implicit: 'boxes' }"></ng-container>
+          <nav class="pagination" aria-label="Páginas de cajas" *ngIf="stock.total > stock.pageSize">
+            <button type="button" class="btn btn-secondary btn-sm" [disabled]="stock.page <= 1 || pending().boxes" (click)="changeBoxes(stock.page - 1)">Anterior</button>
+            <span class="num">{{ stock.page }} / {{ totalPages(stock.total, stock.pageSize) }}</span>
+            <button type="button" class="btn btn-secondary btn-sm" [disabled]="stock.page * stock.pageSize >= stock.total || pending().boxes" (click)="nextBoxes()">Siguiente</button>
+          </nav>
+        </div>
+
+        <div class="box-detail">
+          @if (expandedBox(); as box) {
+            <div class="box-detail-head">
+              <h3 id="selected-box" class="code">{{ box }}</h3>
+              @if (isCoordinator()) {
+                <a class="btn btn-ghost btn-sm" [href]="boxUrl(box)" target="_blank" rel="noopener"
+                  title="Abre el detalle de la caja en una pestaña nueva (modo lectura)">Ver detalle de calidad ↗</a>
+              }
             </div>
-          </details>
+            @if (isCoordinator() && selectedIds().size) {
+              <div class="bulk-toolbar">
+                <strong class="num">{{ selectedIds().size }} seleccionados</strong>
+                <label>Asignar a
+                  <select [(ngModel)]="assignUserId" [disabled]="assigning()">
+                    <option value="">Selecciona una persona</option>
+                    @for (person of qualityPeople(); track person.id) { <option [value]="person.id">{{ person.username }}</option> }
+                  </select>
+                </label>
+                <button class="btn btn-primary btn-sm" type="button" (click)="assignSelected()" [class.is-loading]="assigning()" [disabled]="assigning() || !assignUserId">Asignar</button>
+                <button class="btn btn-ghost btn-sm" type="button" (click)="clearSelection()" [disabled]="assigning()">Limpiar</button>
+              </div>
+            }
+            @if (pending().files && !filePage()) { <app-skeleton [rows]="5" [columns]="6" label="Cargando expedientes…" /> }
+            <ng-container *ngTemplateOutlet="batchStatus; context: { $implicit: 'files', skipLoading: true }"></ng-container>
+            @if (filePage(); as files) {
+              <div class="table-wrapper scroll-batch" tabindex="0" role="region" aria-labelledby="selected-box"
+                   (scroll)="advanceOnScroll($event, !!pending().files || !!errors().files, files.page * files.pageSize < files.total, nextFiles)">
+                <table class="data-table file-table">
+                  <thead><tr><th scope="col" *ngIf="isCoordinator()"><span class="visually-hidden">Selección</span></th><th scope="col">ID</th><th scope="col">Expediente</th>
+                    <th scope="col">Responsable</th><th scope="col" class="num">Páginas</th><th scope="col">Estado</th><th scope="col"><span class="visually-hidden">Detalle</span></th></tr></thead>
+                  <tbody>
+                    @for (file of files.items; track file.id) {
+                      <tr [class.is-selected]="expandedFileId() === file.id"><td *ngIf="isCoordinator()"><input type="checkbox" [checked]="selectedIds().has(file.id)"
+                          [disabled]="assigning() || (selectedIds().size >= 100 && !selectedIds().has(file.id))"
+                          (change)="toggleSelected(file.id, $any($event.target).checked)" [attr.aria-label]="'Seleccionar ' + file.id"></td>
+                        <th scope="row"><span class="code">{{ file.id }}</span></th><td class="truncate" [attr.title]="file.fileName">{{ file.fileName || 'Sin expediente vinculado' }}</td>
+                        <td>{{ personName(file.assignedUserId) }}</td><td class="num">{{ file.totalPages ?? '—' }}</td>
+                        <td><app-status-badge [kind]="file.processed ? 'completed' : 'pending'" [label]="file.processed ? 'Procesado' : 'Pendiente'" /></td>
+                        <td><button type="button" class="link-btn" [attr.aria-expanded]="expandedFileId() === file.id" (click)="toggleFile(file.id)">
+                          {{ expandedFileId() === file.id ? 'Ocultar' : 'Ver detalle' }}</button></td></tr>
+                    } @empty { <tr><td [attr.colspan]="isCoordinator() ? 7 : 6" class="table-empty">No hay expedientes para estos filtros.</td></tr> }
+                  </tbody>
+                </table>
+              </div>
+              <nav class="pagination" aria-label="Páginas de expedientes" *ngIf="files.total > files.pageSize">
+                <button type="button" class="btn btn-secondary btn-sm" [disabled]="files.page <= 1 || pending().files" (click)="loadBox(files.page - 1)">Anterior</button>
+                <span class="num">Página {{ files.page }} de {{ totalPages(files.total, files.pageSize) }}</span>
+                <button type="button" class="btn btn-secondary btn-sm" [disabled]="files.page * files.pageSize >= files.total || pending().files" (click)="nextFiles()">Siguiente</button>
+              </nav>
+            }
+            @for (id of [expandedFileId()]; track id) {
+              @if (id) { <app-production-tracking [recordId]="id" /> }
+            }
+            @if (pending().metadata) { <app-skeleton variant="lines" [rows]="3" [columns]="3" label="Cargando metadatos…" /> }
+            <ng-container *ngTemplateOutlet="batchStatus; context: { $implicit: 'metadata', skipLoading: true }"></ng-container>
+            @if (fileDetail(); as detail) {
+              <div class="metadata-head">
+                <h4>Metadatos de {{ detail.fileName || expandedFileId() }}</h4>
+                @if (isBlockedFormat(detail.fileFormat)) {
+                  <app-status-badge [kind]="isTiff(detail.fileFormat) ? 'tiff' : 'blocked'" [label]="blockedFormatLabel(detail.fileFormat)"
+                    hint="Solo se aceptan PDF: este expediente bloquea iniciar y finalizar la caja." />
+                }
+              </div>
+              <dl class="metadata-grid">
+                @for (field of metadataFields(detail); track field[0]) {
+                  <div><dt>{{ field[0] }}</dt><dd class="num">{{ field[1] ?? 'Sin dato' }}</dd></div>
+                }
+              </dl>
+              @if (isCoordinator()) {
+                <section class="dpi-override" aria-labelledby="quality-validation-title">
+                  <h4 id="quality-validation-title">Validación de calidad</h4>
+                  @if (pending().validation) { <app-skeleton variant="lines" [rows]="2" [columns]="1" label="Consultando DPI…" /> }
+                  <ng-container *ngTemplateOutlet="batchStatus; context: { $implicit: 'validation', skipLoading: true }"></ng-container>
+                  @if (validationFor(detail.id); as validated) {
+                    <div class="validation-badges">
+                      @if (validated.hasInvalidFormat) {
+                        <app-status-badge [kind]="isTiff(validated.normalizedFormat) ? 'tiff' : 'blocked'" [label]="blockedFormatLabel(validated.normalizedFormat)" />
+                      }
+                      @if (validated.hasLowDpi && !validated.hasApprovedDpiOverride) { <app-status-badge kind="low-dpi" /> }
+                      @if (validated.hasApprovedDpiOverride) { <app-status-badge kind="dpi-approved" /> }
+                      @if (validated.hasUnknownDpi) { <app-status-badge kind="unknown-dpi" hint="La falta de DPI no bloquea el cierre." /> }
+                      @if (!validated.hasInvalidFormat && !validated.hasLowDpi && !validated.hasUnknownDpi) { <app-status-badge kind="completed" label="Sin alertas" /> }
+                    </div>
+                    @if (validated.hasInvalidFormat) {
+                      <p class="inline-alert inline-alert--danger">{{ validated.fileName }}: solo se aceptan PDF. No se puede iniciar ni finalizar la caja hasta reemplazarlo.</p>
+                    }
+                    @if (validated.hasLowDpi) {
+                      <div class="inline-alert" [class.inline-alert--warning]="!validated.hasApprovedDpiOverride" [class.inline-alert--success]="validated.hasApprovedDpiOverride">
+                        <span>DPI <strong class="num">{{ validated.dpiX ?? '—' }} × {{ validated.dpiY ?? '—' }}</strong> · mínimo requerido <strong class="num">{{ validated.requiredMinDpi ?? '—' }}</strong>
+                          @if (validated.hasApprovedDpiOverride) { · Excepción aprobada: {{ detail.dpiApprovalReason || 'motivo registrado' }} }</span>
+                        @if (validated.hasApprovedDpiOverride) {
+                          <button type="button" class="btn btn-secondary btn-sm" (click)="revokeDpiOverride(validated)" [class.is-loading]="dpiOverrideBusy()" [disabled]="dpiOverrideBusy()">Revocar excepción</button>
+                        } @else {
+                          <button type="button" class="btn btn-primary btn-sm" (click)="dpiDialogFile.set(validated)">Aprobar excepción</button>
+                        }
+                      </div>
+                    }
+                  }
+                </section>
+              }
+            } @else if (fileDetail() === null) {
+              <app-empty-state title="Sin expediente vinculado" text="Este ID aún no tiene un expediente de auditoría vinculado." />
+            }
+          } @else {
+            <app-empty-state icon="▤" title="Selecciona una caja" text="Elige una caja de la lista para consultar sus expedientes y validaciones." />
+          }
         </div>
-      </details>
-
-      <details class="analytics-panel">
-        <summary>Producción por persona</summary>
-        <div class="analytics-content">
-          <div class="table-wrapper people-table" role="region" tabindex="0" aria-labelledby="person-table-caption">
-            <table>
-              <caption id="person-table-caption">Seguimiento por responsable y cargas por autor</caption>
-              <thead><tr><th scope="col">Persona</th><th scope="col">Asignados</th><th scope="col">IDs atendidos</th><th scope="col">IDs pendientes</th><th scope="col">IDs cargados por el asignado después de asignar</th><th scope="col">Cargas realizadas por la persona</th></tr></thead>
-              <tbody>
-                <tr *ngFor="let person of data.byPerson">
-                  <th scope="row">{{ person.person }}</th>
-                  <td>{{ person.total }}</td>
-                  <td>{{ person.completed }}</td>
-                  <td>{{ person.total - person.completed }}</td><td>{{ person.newOwnRecords }}</td><td>{{ person.loads }}</td>
-                </tr>
-                <tr *ngIf="data.byPerson.length === 0"><td colspan="6" class="empty-cell">Sin datos para los filtros seleccionados.</td></tr>
-              </tbody>
-            </table>
-          </div>
-          <p class="section-note" *ngIf="data.undatedReceptionRecords > 0">{{ data.undatedReceptionRecords }} registros tienen fecha de recepción sin año; se conserva el valor original y no se usa como fecha completa.</p>
-        </div>
-      </details>
-    </section>
-  </ng-container>
+      </div>
+      } @else if (pending().dashboard) {
+        <app-skeleton [rows]="6" [columns]="4" label="Cargando inventario…" />
+      }
+  </section>
 </section>
+
+<ng-template #batchStatus let-section let-skipLoading="skipLoading">
+  <p *ngIf="!skipLoading && batchPending(section)" class="loading-note" role="status"><span class="spinner" aria-hidden="true"></span> Consultando datos…</p>
+  <div *ngIf="batchError(section)" class="inline-alert inline-alert--danger" role="alert">{{ batchError(section) }}</div>
+</ng-template>
+
+@if (isCoordinator()) {
+  <app-assignment-excel-dialog [open]="excelOpen()" (closed)="excelOpen.set(false)" (imported)="onExcelImported()" />
+  <app-dpi-exception-dialog [file]="dpiDialogFile()" [recordId]="expandedFileId() ?? ''" (closed)="dpiDialogFile.set(null)" (saved)="reloadValidation()" />
+}

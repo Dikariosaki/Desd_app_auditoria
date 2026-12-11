@@ -135,10 +135,10 @@ DEALLOCATE apply_keys;
 COMMIT TRANSACTION;
 
 SELECT target.table_name,
-       STRING_AGG(column_name, N', ') WITHIN GROUP (ORDER BY key_ordinal) AS primary_key_columns
+       STRING_AGG(c.name, N', ') WITHIN GROUP (ORDER BY ic.key_ordinal) AS primary_key_columns
 FROM @Targets target
 JOIN sys.key_constraints kc ON kc.parent_object_id = OBJECT_ID(N'dbo.' + target.table_name) AND kc.type = N'PK'
-JOIN sys.index_columns ic ON ic.object_id = kc.parent_object_id AND ic.index_id = kc.unique_index_id
+JOIN sys.index_columns ic ON ic.object_id = kc.parent_object_id AND ic.index_id = kc.unique_index_id AND ic.key_ordinal > 0
 JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
 GROUP BY target.table_name
 ORDER BY target.table_name;

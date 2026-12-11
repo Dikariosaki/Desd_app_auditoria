@@ -63,7 +63,7 @@ describe('Directorio de usuarios de Plataforma', () => {
 
     await fixture.whenStable();
     const role = root.querySelectorAll<HTMLSelectElement>('.directory-filters select')[1];
-    role.value = 'encargado';
+    role.value = 'admin';
     role.dispatchEvent(new Event('change'));
     expect(component.page()).toBe(1);
     component.projectFilter.set(11);

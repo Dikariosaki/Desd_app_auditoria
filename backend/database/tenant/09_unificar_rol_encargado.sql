@@ -1,6 +1,8 @@
-USE [Desd_app];
+USE [Desd_app_Pruebas];
 GO
 SET XACT_ABORT ON;
+IF DB_NAME() <> N'Desd_app_Pruebas'
+    THROW 51087, N'Selecciona Desd_app_Pruebas antes de actualizar los roles.', 1;
 BEGIN TRANSACTION;
 
 IF OBJECT_ID(N'dbo.empresa_usuario', N'U') IS NOT NULL

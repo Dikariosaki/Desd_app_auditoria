@@ -12,6 +12,10 @@
 .account-details { display: grid; line-height: 1.3; }
 .account-details strong { font-size: .9rem; }
 .account-details > span { color: var(--muted-ink); font-size: .78rem; }
+.role-badge { justify-self: start; padding: .08rem .5rem; border-radius: 999px; background: #eef2f7; color: #334155 !important; font-size: .72rem !important; font-weight: 650; letter-spacing: .01em; white-space: nowrap; }
+.role-badge[data-role='admin'] { background: #ede9fe; color: #5b21b6 !important; }
+.role-badge[data-role='coordinator'] { background: #e0f2fe; color: #075985 !important; }
+.role-badge[data-role='quality'] { background: #dcfce7; color: #166534 !important; }
 .logout-button, .mobile-menu-toggle, .sidebar-toggle, .icon-button { display: inline-flex; align-items: center; justify-content: center; gap: .55rem; min-block-size: 2.75rem; padding: .5rem .75rem; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; transition: background-color var(--motion-fast), border-color var(--motion-fast), color var(--motion-fast); }
 .logout-button svg, .mobile-menu-toggle svg, .sidebar-toggle svg, .icon-button svg { inline-size: 1.2rem; block-size: 1.2rem; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; }
 .logout-button:hover, .mobile-menu-toggle:hover, .sidebar-toggle:hover, .icon-button:hover { background: var(--surface-hover); border-color: var(--border-strong); }

@@ -1,9 +1,10 @@
 import { Injectable } from '@angular/core';
-import { HttpClient, HttpParams } from '@angular/common/http';
-import { Observable } from 'rxjs';
+import { HttpClient, HttpEvent, HttpParams } from '@angular/common/http';
+import { map, Observable } from 'rxjs';
 import {
-  AssignmentBatchResult, AssignmentPage, AuditResultFile, AuditResultPage, AuditResultsDashboard, Company, DashboardMetrics, DashboardStatus, ImportSummary, LeaderMapping, LeaderMappingImpact, LoginResponse, Person, ProductionNote,
-  CompanySettings, ProductionInventoryBoxPage, ProductionInventoryFileDetail, ProductionInventoryFilePage, ProductionRecord, ProjectUser, RecordLookup, UserAccount,
+  ProductionFileMetadata, UnlinkedAuditFilePage, ProductionDashboardQuery, ProductionDashboardOverview, AssignmentBatchResult, AssignmentImportSummary, AssignmentPage, AuditResultFile, AuditResultPage, AuditResultsDashboard, Company, DashboardMetrics, DashboardStatus, ImportSummary, LeaderMapping, LeaderMappingImpact, LoginResponse, Person, ProductionNote, ProductionHistory,
+  BoxAssignmentBatchResult, BoxQualityBatchResult, CoordinatorBoxAssignment, CoordinatorOption,
+  CompanyQualitySettings, CompanySettings, CoordinatorAnalystLoad, CoordinatorBoxSummary, CoordinatorDashboardMetrics, ProductionInventoryBoxPage, ProductionInventoryFileDetail, ProductionInventoryFilePage, ProductionRecord, ProjectUser, QualityBoxSummary, QualityRecordValidation, QualityWorkPage, QualityWorkQuery, RecordLookup, UserAccount,
 } from './models';
 
 @Injectable({ providedIn: 'root' })
@@ -22,9 +23,23 @@ export class ApiService {
     return this.http.get<DashboardMetrics>('/api/dashboard', { params });
   }
 
-  auditResultsDashboard(userId?: number): Observable<AuditResultsDashboard> {
+  productionOverview(filters: ProductionDashboardQuery & { peoplePage?: number; activityPage?: number }): Observable<ProductionDashboardOverview> {
     let params = new HttpParams();
-    if (userId) params = params.set('userId', userId);
+    for (const [key, value] of Object.entries(filters)) if (value !== undefined && value !== '') params = params.set(key, value);
+    return this.http.get<ProductionDashboardOverview>('/api/dashboard/production', { params });
+  }
+
+  unlinkedAuditFiles(query: string, page: number): Observable<UnlinkedAuditFilePage> {
+    return this.http.get<UnlinkedAuditFilePage>('/api/dashboard/results/unlinked-files', { params: { query, page } });
+  }
+
+  linkAuditFile(fileId: number, productionRecordId: string): Observable<boolean> {
+    return this.http.put<boolean>(`/api/dashboard/results/files/${fileId}/production-link`, { productionRecordId });
+  }
+
+  auditResultsDashboard(filters: { userId?: number; from?: string; to?: string; collectionId?: string } = {}): Observable<AuditResultsDashboard> {
+    let params = new HttpParams();
+    for (const [key, value] of Object.entries(filters)) if (value !== undefined && value !== '') params = params.set(key, value);
     return this.http.get<AuditResultsDashboard>('/api/dashboard/results', { params });
   }
   auditResultFiles(resultId: number): Observable<AuditResultFile[]> { return this.http.get<AuditResultFile[]>(`/api/dashboard/results/${resultId}/files`); }
@@ -42,23 +57,121 @@ export class ApiService {
     return this.http.get<ProductionRecord[]>('/api/production', { params });
   }
 
-  productionInventory(filters: { query?: string; userId?: number; from?: string; to?: string; page?: number; pageSize?: number; assignmentState?: string; reviewState?: string }): Observable<ProductionInventoryBoxPage> {
+  qualityWork(filters: QualityWorkQuery): Observable<QualityWorkPage> {
+    let params = new HttpParams().set('state', filters.state).set('page', filters.page);
+    for (const [key, value] of Object.entries({
+      query: filters.query, collection: filters.collection, from: filters.from, to: filters.to,
+    })) {
+      if (value) params = params.set(key, value);
+    }
+    return this.http.get<QualityWorkPage>('/api/production/quality-work', { params });
+  }
+  qualityBoxes(query = '', state = 'all', from = '', to = ''): Observable<QualityBoxSummary[]> {
+    let params = new HttpParams().set('state', state);
+    if (query) params = params.set('query', query);
+    if (from) params = params.set('from', from);
+    if (to) params = params.set('to', to);
+    return this.http.get<QualityBoxSummary[]>('/api/production/quality/my-boxes', { params });
+  }
+  qualityBox(box: string): Observable<QualityBoxSummary> {
+    return this.http.get<QualityBoxSummary>(`/api/production/quality/boxes/${encodeURIComponent(box)}`);
+  }
+  qualityBoxOpen(box: string): Observable<void> { return this.http.post<void>(`/api/production/quality/boxes/${encodeURIComponent(box)}/open`, null); }
+  qualityBoxReview(box: string, action: 'start' | 'complete'): Observable<void> {
+    return this.http.post<void>(`/api/production/quality/boxes/${encodeURIComponent(box)}/${action}`, null);
+  }
+  coordinatorDashboard(filters: { coordinatorUserId?: number; assignedUserId?: number; from?: string; to?: string }): Observable<CoordinatorDashboardMetrics> {
+    let params = new HttpParams();
+    for (const [key, value] of Object.entries(filters)) if (value !== undefined && value !== '') params = params.set(key, value);
+    return this.http.get<CoordinatorDashboardMetrics>('/api/production/coordinator/dashboard', { params });
+  }
+  coordinatorBoxes(filters: { queue: 'assigned' | 'by-user'; assignedUserId?: number; query?: string; from?: string; to?: string }): Observable<CoordinatorBoxSummary[]> {
+    let params = new HttpParams().set('queue', filters.queue);
+    for (const [key, value] of Object.entries(filters)) {
+      if (key !== 'queue' && value !== undefined && value !== '') params = params.set(key, value);
+    }
+    return this.http.get<CoordinatorBoxSummary[]>('/api/production/coordinator/boxes', { params });
+  }
+  /** Per-analyst load; field names are normalized because the API may use `username` or `userName`. */
+  coordinatorAnalysts(filters: { coordinatorUserId?: number; from?: string; to?: string } = {}): Observable<CoordinatorAnalystLoad[]> {
+    let params = new HttpParams();
+    for (const [key, value] of Object.entries(filters)) if (value !== undefined && value !== '') params = params.set(key, value);
+    return this.http.get<Record<string, unknown>[]>('/api/production/coordinator/analysts', { params }).pipe(
+      map(rows => (Array.isArray(rows) ? rows : []).map(row => {
+        const pick = (...keys: string[]) => {
+          for (const key of keys) if (row[key] !== undefined && row[key] !== null) return row[key];
+          return null;
+        };
+        const count = (...keys: string[]) => Number(pick(...keys) ?? 0) || 0;
+        const optional = (...keys: string[]) => {
+          const value = pick(...keys);
+          return value === null ? null : Number(value) || 0;
+        };
+        return {
+          userId: count('userId', 'id'),
+          userName: String(pick('userName', 'username', 'user', 'name') ?? ''),
+          assignedBoxes: count('assignedBoxes', 'totalBoxes', 'boxes'),
+          finishedBoxes: count('finishedBoxes', 'completedBoxes', 'processedBoxes'),
+          assignedFiles: count('assignedFiles', 'totalFiles', 'files'),
+          processedFiles: count('processedFiles', 'completedFiles', 'finishedFiles'),
+          assignedPages: optional('assignedPages', 'totalPages'),
+          processedPages: optional('processedPages', 'completedPages'),
+        } satisfies CoordinatorAnalystLoad;
+      })),
+    );
+  }
+  companyQualitySettings(): Observable<CompanyQualitySettings> {
+    return this.http.get<CompanyQualitySettings>('/api/admin/company/settings');
+  }
+  saveCompanyQualitySettings(settings: CompanyQualitySettings): Observable<CompanyQualitySettings> {
+    return this.http.put<CompanyQualitySettings>('/api/admin/company/settings', settings);
+  }
+  qualityValidation(id: string): Observable<QualityRecordValidation> {
+    return this.http.get<QualityRecordValidation>(`/api/production/${encodeURIComponent(id)}/quality-validation`);
+  }
+  openProductionRecord(id: string): Observable<void> {
+    return this.http.post<void>(`/api/production/${encodeURIComponent(id)}/open`, null);
+  }
+  approveDpiOverride(resultFileId: number, productionRecordId: string, reason: string): Observable<void> {
+    return this.http.post<void>('/api/production/dpi-overrides', { resultFileId, productionRecordId, reason });
+  }
+  revokeDpiOverride(resultFileId: number, productionRecordId: string): Observable<void> {
+    return this.http.delete<void>('/api/production/dpi-overrides', { body: { resultFileId, productionRecordId } });
+  }
+
+  productionInventory(filters: ProductionDashboardQuery & { page?: number; pageSize?: number }): Observable<ProductionInventoryBoxPage> {
     let params = new HttpParams();
     for (const [key, value] of Object.entries(filters)) if (value !== undefined && value !== '') params = params.set(key, value);
     return this.http.get<ProductionInventoryBoxPage>('/api/production/inventory', { params });
   }
-  productionInventoryFiles(box: string, filters: { query?: string; userId?: number; from?: string; to?: string; page?: number; pageSize?: number; assignmentState?: string; reviewState?: string }): Observable<ProductionInventoryFilePage> {
+  exportProductionInventory(): Observable<Blob> {
+    return this.http.get('/api/production/inventory/export', { responseType: 'blob' });
+  }
+
+  productionInventoryFiles(box: string, filters: ProductionDashboardQuery & { page?: number; pageSize?: number }): Observable<ProductionInventoryFilePage> {
     let params = new HttpParams().set('box', box);
     for (const [key, value] of Object.entries(filters)) if (value !== undefined && value !== '') params = params.set(key, value);
     return this.http.get<ProductionInventoryFilePage>('/api/production/inventory/boxes/files', { params });
   }
-  productionInventoryPages(id: string, pendingOnly = false): Observable<ProductionInventoryFileDetail> {
-    return this.http.get<ProductionInventoryFileDetail>(`/api/production/inventory/files/${encodeURIComponent(id)}/pages`, { params: { pendingOnly } });
+  productionFileMetadata(id: string): Observable<ProductionFileMetadata | null> {
+    return this.http.get<ProductionFileMetadata | null>(`/api/production/inventory/files/${encodeURIComponent(id)}/metadata`);
+  }
+
+  productionInventoryPages(id: string, pendingOnly = false, page?: number): Observable<ProductionInventoryFileDetail> {
+    return this.http.get<ProductionInventoryFileDetail>(`/api/production/inventory/files/${encodeURIComponent(id)}/pages`, { params: page === undefined ? { pendingOnly } : { pendingOnly, page } });
   }
 
   record(id: string): Observable<RecordLookup> { return this.http.get<RecordLookup>(`/api/production/${encodeURIComponent(id)}`); }
   addNote(id: string, kind: 'Missing' | 'Observation', text: string): Observable<ProductionNote> {
     return this.http.post<ProductionNote>(`/api/production/${encodeURIComponent(id)}/notes`, { kind, text });
+  }
+
+  productionHistory(id: string): Observable<ProductionHistory> {
+    return this.http.get<ProductionHistory>(`/api/production/${encodeURIComponent(id)}/history`);
+  }
+
+  saveProductionReview(id: string, action: 'start' | 'complete'): Observable<void> {
+    return this.http.post<void>(`/api/production/${encodeURIComponent(id)}/review/${action}`, null);
   }
 
   upload(kind: 'auto' | 'inventory' | 'observations', file: File): Observable<ImportSummary> {
@@ -67,8 +180,43 @@ export class ApiService {
     return this.http.post<ImportSummary>(`/api/imports/${kind}`, form);
   }
 
+  /** Igual que `upload`, pero emite eventos de progreso de subida (`UploadProgress`) y la respuesta final (`Response`). */
+  uploadWithProgress(kind: 'auto' | 'inventory' | 'observations', file: File): Observable<HttpEvent<ImportSummary>> {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    return this.http.post<ImportSummary>(`/api/imports/${kind}`, form, { reportProgress: true, observe: 'events' });
+  }
+
   template(kind: 'inventory' | 'observations'): Observable<Blob> {
     return this.http.get(`/api/imports/template?kind=${kind}`, { responseType: 'blob' });
+  }
+  assignmentTemplate(): Observable<Blob> {
+    return this.http.get('/api/production/assignments/template', { responseType: 'blob' });
+  }
+  coordinatorOptions(): Observable<CoordinatorOption[]> {
+    return this.http.get<CoordinatorOption[]>('/api/production/coordinator-assignments/coordinators');
+  }
+  coordinatorBoxAssignments(filters: { query?: string; state?: string; coordinatorUserId?: number; leader?: string } = {}): Observable<CoordinatorBoxAssignment[]> {
+    let params = new HttpParams();
+    for (const [key, value] of Object.entries(filters)) if (value !== undefined && value !== '') params = params.set(key, String(value));
+    return this.http.get<CoordinatorBoxAssignment[]>('/api/production/coordinator-assignments/boxes', { params });
+  }
+  /** `qualityMode` solo aplica al quitar coordinador: 'keep' respeta lo ya asignado a usuarios de calidad; 'remove' también lo libera. */
+  assignBoxesToCoordinator(boxCodes: string[], coordinatorUserId: number | null, qualityMode?: 'keep' | 'remove'): Observable<BoxAssignmentBatchResult> {
+    return this.http.put<BoxAssignmentBatchResult>('/api/production/coordinator-assignments', { boxCodes, coordinatorUserId, ...(qualityMode ? { qualityMode } : {}) });
+  }
+  coordinatorAssignmentTemplate(): Observable<Blob> {
+    return this.http.get('/api/production/coordinator-assignments/template', { responseType: 'blob' });
+  }
+  uploadCoordinatorAssignments(file: File): Observable<AssignmentImportSummary> {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    return this.http.post<AssignmentImportSummary>('/api/production/coordinator-assignments/import-excel', form);
+  }
+  uploadAssignments(file: File): Observable<AssignmentImportSummary> {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    return this.http.post<AssignmentImportSummary>('/api/production/assignments/import-excel', form);
   }
 
   users(): Observable<UserAccount[]> { return this.http.get<UserAccount[]>('/api/admin/users'); }
@@ -105,6 +253,9 @@ export class ApiService {
     let params = new HttpParams();
     for (const [key, value] of Object.entries(filters)) if (value !== undefined && value !== '') params = params.set(key, value);
     return this.http.get<AssignmentPage>('/api/admin/assignments', { params });
+  }
+  assignBoxesToQuality(boxCodes: string[], userId: number): Observable<BoxQualityBatchResult> {
+    return this.http.put<BoxQualityBatchResult>('/api/production/assignments/boxes', { boxCodes, userId });
   }
   assignRecords(recordIds: string[], userId: number): Observable<AssignmentBatchResult> {
     return this.http.put<AssignmentBatchResult>('/api/admin/production/assignments', { recordIds, userId });

@@ -12,7 +12,6 @@ import { AuthenticationResponse, TenantSelectionResponse } from '../../core/mode
   standalone: true,
   imports: [CommonModule, FormsModule],
   templateUrl: './login.component.html',
-  styleUrl: './login.component.scss',
 })
 export class LoginComponent {
   private readonly router = inject(Router);
@@ -53,12 +52,13 @@ export class LoginComponent {
           const requested = this.route.snapshot.queryParamMap.get('volver') ?? '';
           const target = result.empresa === null
             ? '/plataforma'
-            : /^\/(produccion|inventario|importaciones|administracion|asignaciones)(?:[?#]|$)/.test(requested) ? requested : '/produccion';
+            : /^\/(produccion|mi-trabajo|inventario|importaciones|administracion|asignaciones)(?:[?#]|$)/.test(requested)
+              || /^\/calidad\/cajas\/[^/?#]+(?:[?#]|$)/.test(requested) ? requested : '/produccion';
           void this.router.navigateByUrl(target, { replaceUrl: true });
           return;
         }
         if (result.empresas.length === 0) {
-          this.error.set('Tu cuenta no tiene empresas activas asignadas. Contacta al administrador.');
+          this.error.set('Tu cuenta no tiene productos activos asignados. Contacta al administrador.');
           return;
         }
         this.tenantSelection.set(result);

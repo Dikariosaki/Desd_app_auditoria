@@ -6,7 +6,7 @@ import { AuthService } from '../../core/auth.service';
 import { TenantOption } from '../../core/models';
 import { LoginComponent } from './login.component';
 
-describe('Selección de proyecto al iniciar sesión', () => {
+describe('Selección de producto al iniciar sesión', () => {
   const user = { id: 3, username: 'operario', role: 'user', isAdmin: false, isActive: true, isSuperAdmin: false };
   const first = { id: 10, codigo: 'EMP:10', nombre: 'Cliente A', nombreProducto: 'Digitalización', role: 'user' };
   const second = { id: 11, codigo: 'EMP:11', nombre: 'Cliente B', role: 'user' };
@@ -42,18 +42,18 @@ describe('Selección de proyecto al iniciar sesión', () => {
     expect(TestBed.inject(Router).navigateByUrl).toHaveBeenCalledWith('/produccion', { replaceUrl: true });
   }
 
-  it('entra directamente al único proyecto activo', () => {
+  it('entra directamente al único producto activo', () => {
     const { fixture, requests } = signIn([first]);
     expect(fixture.nativeElement.querySelector('select')).toBeNull();
     expect(fixture.componentInstance.submitting()).toBe(true);
     enterProject(requests, first);
   });
 
-  it('espera la selección cuando hay dos proyectos y muestra el producto disponible', () => {
+  it('espera la selección cuando hay dos productos y muestra el producto disponible', () => {
     const { fixture, requests } = signIn([first, second]);
     const picker = fixture.nativeElement.querySelector('select') as HTMLSelectElement;
     expect(Array.from(picker.options, option => option.text.trim())).toEqual([
-      'Selecciona un proyecto', 'Digitalización · Cliente A', 'Cliente B',
+      'Selecciona un producto', 'Digitalización · Cliente A', 'Cliente B',
     ]);
     requests.expectNone('/api/auth/select-company');
     fixture.componentInstance.selectedEmpresaId = String(second.id);
