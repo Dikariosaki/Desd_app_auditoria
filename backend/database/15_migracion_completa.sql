@@ -28,9 +28,9 @@ SET CONCAT_NULL_YIELDS_NULL ON; SET QUOTED_IDENTIFIER ON; SET NUMERIC_ROUNDABORT
 IF OBJECT_ID('tempdb..#cfg') IS NOT NULL DROP TABLE #cfg;
 CREATE TABLE #cfg (
     empresa_id           int NULL,              -- NULL = usa la unica empresa existente (o crea la de abajo si no hay ninguna)
-    empresa_codigo       nvarchar(80)  NOT NULL, -- solo se usa si hay que crear la empresa
-    empresa_nombre       nvarchar(250) NOT NULL,
-    super_admin          nvarchar(250) NOT NULL, -- cuenta activa que queda como super administrador
+    empresa_codigo       nvarchar(80)  COLLATE DATABASE_DEFAULT NOT NULL, -- solo se usa si hay que crear la empresa
+    empresa_nombre       nvarchar(250) COLLATE DATABASE_DEFAULT NOT NULL,
+    super_admin          nvarchar(250) COLLATE DATABASE_DEFAULT NOT NULL, -- cuenta activa que queda como super administrador
     quitar_dpi           bit NOT NULL,
     permitir_perdida_dpi bit NOT NULL,
     usar_json            bit NOT NULL,
@@ -365,13 +365,16 @@ IF @e IS NULL AND (SELECT COUNT(*) FROM dbo.empresa) > 1
     THROW 51005, N'Hay varias empresas: pon el id en #cfg.empresa_id.', 1;
 IF @e IS NULL
 BEGIN
-    INSERT dbo.empresa (codigo, nombre) SELECT empresa_codigo, empresa_nombre FROM #cfg;
+    IF COL_LENGTH(N'dbo.empresa', N'codigo') IS NOT NULL
+        EXEC (N'INSERT dbo.empresa (codigo, nombre) SELECT empresa_codigo, empresa_nombre FROM #cfg');
+    ELSE
+        EXEC (N'INSERT dbo.empresa (codigo_visible, nombre) SELECT empresa_codigo, empresa_nombre FROM #cfg');
     SET @e = SCOPE_IDENTITY();
 END
 IF NOT EXISTS (SELECT 1 FROM dbo.empresa WHERE id = @e) THROW 51005, N'#cfg.empresa_id no existe en dbo.empresa.', 1;
 UPDATE #cfg SET empresa_id = @e;
 
-UPDATE u SET is_super_admin = 1 FROM dbo.[user] u WHERE u.username = (SELECT super_admin FROM #cfg) AND u.is_active = 1;
+UPDATE u SET is_super_admin = 1 FROM dbo.[user] u WHERE u.username = (SELECT super_admin FROM #cfg) COLLATE DATABASE_DEFAULT AND u.is_active = 1;
 IF @@ROWCOUNT = 0 THROW 51007, N'La cuenta de #cfg.super_admin no existe o esta inactiva.', 1;
 
 INSERT dbo.empresa_usuario (empresa_id, user_id, role)
