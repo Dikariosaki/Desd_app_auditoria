@@ -423,7 +423,8 @@ BEGIN
         SET @s = N'IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE parent_object_id = OBJECT_ID(N''dbo.' + @t + N''')'
             + N' AND referenced_object_id = OBJECT_ID(N''dbo.empresa'') AND name = N''' + @fk + N''')'
             + N' ALTER TABLE dbo.' + QUOTENAME(@t) + N' WITH CHECK ADD CONSTRAINT ' + QUOTENAME(@fk) + N' FOREIGN KEY (empresa_id) REFERENCES dbo.empresa(id);'
-            + N' IF EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID(N''dbo.' + @t + N''') AND name = N''empresa_id'' AND is_nullable = 1)'
+            + N' IF EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID(N''dbo.' + @t + N''') AND name = N''empresa_id'' AND is_nullable = 1'
+            + N' AND NOT EXISTS (SELECT 1 FROM sys.index_columns ic JOIN sys.columns c2 ON c2.object_id = ic.object_id AND c2.column_id = ic.column_id WHERE ic.object_id = OBJECT_ID(N''dbo.' + @t + N''') AND c2.name = N''empresa_id''))'
             + N' ALTER TABLE dbo.' + QUOTENAME(@t) + N' ALTER COLUMN empresa_id int NOT NULL;'
             + N' IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N''dbo.' + @t + N''') AND name = N''' + @ix + N''')'
             + N' CREATE INDEX ' + QUOTENAME(@ix) + N' ON dbo.' + QUOTENAME(@t) + N'(empresa_id);';
