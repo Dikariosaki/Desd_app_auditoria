@@ -50,3 +50,5 @@ button:disabled { cursor: wait; opacity: .6; }
   .company-actions .text-button { margin-inline-start: 0; }
   .companies-list-heading { align-items: flex-start; }
 }
+
+.company-code { overflow-wrap: anywhere; font-size: .75rem; }

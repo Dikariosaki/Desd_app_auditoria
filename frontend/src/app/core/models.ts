@@ -37,6 +37,7 @@ export interface CompanySettings {
   descripcion: string | null;
   nivelConfianza: number;
   minDpi: number | null;
+  clienteUserId?: number | null;
   isActive: boolean;
 }
 

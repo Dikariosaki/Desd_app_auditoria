@@ -6,7 +6,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Router, RouterLink } from '@angular/router';
 import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
-import { Company, CompanySettings } from '../../core/models';
+import { Company, CompanySettings, UserAccount } from '../../core/models';
 
 @Component({
   selector: 'app-companies',
@@ -32,9 +32,18 @@ export class CompaniesComponent {
   description = '';
   confidence: number | null = 60;
   minDpi: number | null = null;
+  clienteUserId: number | null = null;
   active = true;
+  readonly users = signal<UserAccount[]>([]);
 
-  constructor() { this.load(); }
+  constructor() {
+    this.load();
+    this.api.users().subscribe({ next: rows => this.users.set(rows.filter(user => user.isActive && !user.isSuperAdmin)), error: () => undefined });
+  }
+
+  clientName(id: number | null | undefined): string {
+    return id == null ? '—' : this.users().find(user => user.id === id)?.username ?? `ID ${id}`;
+  }
 
   load(): void {
     if (this.saving()) return;
@@ -53,6 +62,7 @@ export class CompaniesComponent {
     this.description = company.descripcion ?? '';
     this.confidence = company.nivelConfianza;
     this.minDpi = company.minDpi;
+    this.clienteUserId = company.clienteUserId ?? null;
     this.active = company.isActive;
     this.error.set('');
     this.message.set('');
@@ -65,6 +75,7 @@ export class CompaniesComponent {
     this.description = '';
     this.confidence = 60;
     this.minDpi = null;
+    this.clienteUserId = null;
     this.active = true;
     this.error.set('');
   }
@@ -81,6 +92,7 @@ export class CompaniesComponent {
       descripcion: this.description.trim() || null,
       nivelConfianza,
       minDpi: this.minDpi === null || this.minDpi === 0 ? null : this.minDpi,
+      clienteUserId: this.clienteUserId,
       isActive: this.active,
     };
     this.saving.set(true);

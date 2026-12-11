@@ -16,9 +16,10 @@ public sealed record EmpresaSaveRequest(
     [StringLength(1000)] string? Descripcion,
     [Range(0, 100)] int NivelConfianza = Empresa.DefaultConfidence,
     [Range(0, int.MaxValue)] int? MinDpi = null,
-    bool IsActive = true);
+    bool IsActive = true,
+    int? ClienteUserId = null);
 public sealed record EmpresaResponse(int Id, string Codigo, string Nombre, string? NombreProducto,
-    string? Descripcion, int NivelConfianza, bool IsActive, int? MinDpi = null);
+    string? Descripcion, int NivelConfianza, bool IsActive, int? MinDpi = null, int? ClienteUserId = null);
 public sealed record BootstrapAdminRequest([Required, StringLength(250)] string Username, [Required, MinLength(12)] string Password);
 public sealed record UserCreateRequest(
     [Required(ErrorMessage = "El usuario es obligatorio."), StringLength(250, ErrorMessage = "El usuario admite hasta 250 caracteres.")] string Username,

@@ -44,10 +44,11 @@ public sealed class EmpresaRepository(ProductionDbContext db) : IEmpresaReposito
         await using var transaction = db.Database.IsRelational()
             ? await db.Database.BeginTransactionAsync(cancellationToken)
             : null;
+        await EnsureClienteAsync(empresa.ClienteUserId, cancellationToken);
+        empresa.Codigo = Guid.NewGuid().ToString();
         db.Empresas.Add(empresa);
         await db.SaveChangesAsync(cancellationToken);
-        empresa.Codigo = $"EMP-{empresa.Id:D6}";
-        await db.SaveChangesAsync(cancellationToken);
+        await AssignClienteAsync(empresa.Id, empresa.ClienteUserId, cancellationToken);
         if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         return empresa;
     }
@@ -61,6 +62,7 @@ public sealed class EmpresaRepository(ProductionDbContext db) : IEmpresaReposito
         existing.Descripcion = empresa.Descripcion;
         existing.NivelConfianza = empresa.NivelConfianza;
         existing.MinDpi = empresa.MinDpi;
+        existing.ClienteUserId = empresa.ClienteUserId;
         existing.IsActive = empresa.IsActive;
         await db.SaveChangesAsync(cancellationToken);
     }
@@ -75,9 +77,31 @@ public sealed class EmpresaRepository(ProductionDbContext db) : IEmpresaReposito
         company.Descripcion = empresa.Descripcion;
         company.NivelConfianza = empresa.NivelConfianza;
         company.MinDpi = empresa.MinDpi;
+        if (empresa.ClienteUserId != company.ClienteUserId) await EnsureClienteAsync(empresa.ClienteUserId, cancellationToken);
+        company.ClienteUserId = empresa.ClienteUserId;
         company.IsActive = empresa.IsActive;
         await db.SaveChangesAsync(cancellationToken);
+        await AssignClienteAsync(company.Id, company.ClienteUserId, cancellationToken);
         return company;
+    }
+
+    private async Task EnsureClienteAsync(int? userId, CancellationToken cancellationToken)
+    {
+        if (userId is null) return;
+        var valid = await db.Users.IgnoreQueryFilters().AsNoTracking()
+            .AnyAsync(user => user.Id == userId && user.IsActive && !user.IsSuperAdmin, cancellationToken);
+        if (!valid) throw new ArgumentException("El cliente debe ser un usuario activo.");
+    }
+
+    /// <summary>El cliente asignado queda como miembro del producto (usuario de calidad) si todavía no lo era.</summary>
+    private async Task AssignClienteAsync(int empresaId, int? userId, CancellationToken cancellationToken)
+    {
+        if (userId is null) return;
+        var membership = await db.EmpresaUsuarios.SingleOrDefaultAsync(item => item.EmpresaId == empresaId && item.UserId == userId, cancellationToken);
+        if (membership is null) db.EmpresaUsuarios.Add(new EmpresaUsuario { EmpresaId = empresaId, UserId = userId.Value, Role = "user", IsActive = true });
+        else if (!membership.IsActive) membership.IsActive = true;
+        else return;
+        await db.SaveChangesAsync(cancellationToken);
     }
 
     public Task<Empresa?> FindEmpresaAsync(int id, CancellationToken cancellationToken) =>

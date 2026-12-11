@@ -38,10 +38,11 @@ public sealed class CompaniesController(EmpresaService empresas) : ApiController
         Descripcion = string.IsNullOrWhiteSpace(request.Descripcion) ? null : request.Descripcion.Trim(),
         NivelConfianza = request.NivelConfianza,
         MinDpi = request.MinDpi,
+        ClienteUserId = request.ClienteUserId,
         IsActive = request.IsActive
     };
 
     private static EmpresaResponse ToResponse(Empresa company) =>
         new(company.Id, company.Codigo, company.Nombre, company.NombreProducto, company.Descripcion,
-            company.NivelConfianza, company.IsActive, company.MinDpi);
+            company.NivelConfianza, company.IsActive, company.MinDpi, company.ClienteUserId);
 }

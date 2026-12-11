@@ -10,6 +10,8 @@ public sealed class Empresa
     public string? Descripcion { get; set; }
     public int NivelConfianza { get; set; } = DefaultConfidence;
     public int? MinDpi { get; set; }
+    /// <summary>Usuario que figura como cliente del producto (asignación).</summary>
+    public int? ClienteUserId { get; set; }
     public bool IsActive { get; set; } = true;
 }
 

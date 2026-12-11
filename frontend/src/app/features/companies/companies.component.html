@@ -26,6 +26,13 @@
           <input id="company-name" name="name" [(ngModel)]="name" required maxlength="250" autocomplete="organization">
         </div>
         <div class="field">
+          <label for="company-client">Cliente asignado (usuario)</label>
+          <select id="company-client" name="clienteUserId" [(ngModel)]="clienteUserId">
+            <option [ngValue]="null">Sin asignar</option>
+            @for (user of users(); track user.id) { <option [ngValue]="user.id">{{ user.username }}</option> }
+          </select>
+        </div>
+        <div class="field">
           <label for="company-product">Nombre del producto</label>
           <input id="company-product" name="productName" [(ngModel)]="productName" maxlength="250">
         </div>
@@ -71,9 +78,10 @@
       </div>
       <div class="company-identity">
         <h4>{{ company.nombre }}</h4>
-        <p>Código {{ company.codigo }}</p>
+        <p [attr.title]="company.codigo" class="company-code">Código {{ company.codigo }}</p>
       </div>
       <dl class="company-details">
+        <div><dt>Cliente asignado</dt><dd>{{ clientName(company.clienteUserId) }}</dd></div>
         <div><dt>Producto</dt><dd>{{ company.nombreProducto || 'Sin producto' }}</dd></div>
         <div><dt>Confianza</dt><dd>{{ company.nivelConfianza }}%</dd></div>
         <div><dt>DPI mínimo</dt><dd>{{ company.minDpi || 'Sin validar' }}</dd></div>
