@@ -1,5 +1,7 @@
 # Reconstruir la base de pruebas de auditoría
 
+> **Camino corto:** con la API en la arquitectura DBML basta **un solo archivo**, [`15_migracion_completa.sql`](15_migracion_completa.sql), sobre un clon de `Desd_app`. Reemplaza los pasos 2 a 16c y `14_arquitectura_dbml.sql` (ya no se necesitan 05, 06, 07, 10, 12, 13 ni `crear_enlace_resultado_produccion.sql`). Cambia el `USE`, pon `confirmo_copia = 1` en `#cfg` y ejecútalo completo: es una sola transacción.
+
 Ejecuta cada archivo completo en SSMS y revisa su resultado antes de abrir el siguiente. Los pasos siguientes parten de `Desd_app` de producción sin empresas. Los cambios de esquema y los poblados se ejecutan sobre `Desd_app_Pruebas`.
 
 1. [`clonar_desd_app.sql`](clonar_desd_app.sql) · En la misma instancia, usa `COPIAR`. Entre instancias, usa `RESPALDAR` en origen y `RESTAURAR` en pruebas con el `.bak` generado. El destino se llama `Desd_app_Pruebas` y debe estar libre. Conserva un respaldo de las pruebas actuales si necesitas sus Excel importados, asignaciones, historial o enlaces manuales.
