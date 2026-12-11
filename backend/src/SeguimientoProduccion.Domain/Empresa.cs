@@ -19,6 +19,7 @@ public sealed class EmpresaUsuario
     public int UserId { get; set; }
     public string Role { get; set; } = "user";
     public bool IsActive { get; set; }
+    public string? LeaderKey { get; set; }
 }
 
 public sealed record EmpresaAccess(Empresa Empresa, string Role);

@@ -2,12 +2,23 @@ namespace SeguimientoProduccion.Domain;
 
 public sealed class ProductionEntry
 {
+    private string processingBox = "", pysBox = "";
+    private DateTimeOffset importedAt;
+    private int importedByUserId;
+
+    public long RecordId { get; set; }
     public int EmpresaId { get; set; }
+    /// <summary>ID de negocio del expediente (columna <c>codigo</c>).</summary>
     public string Id { get; set; } = "";
+    public int BoxId { get; set; }
+    public ProductionBox? Box { get; set; }
+    public ProductionImport? Import { get; set; }
     public string ReceptionDateRaw { get; set; } = "";
     public DateOnly? ReceptionDate { get; set; }
-    public string PysBox { get; set; } = "";
-    public string ProcessingBox { get; set; } = "";
+    /// <summary>Caja PYS (vive en <see cref="ProductionBox"/>).</summary>
+    public string PysBox { get => Box?.PysBox ?? pysBox; set { pysBox = value; (Box ??= new ProductionBox { Code = processingBox }).PysBox = value; } }
+    /// <summary>Caja de procesamiento (vive en <see cref="ProductionBox"/>).</summary>
+    public string ProcessingBox { get => Box?.Code ?? processingBox; set { processingBox = value; (Box ??= new ProductionBox { PysBox = pysBox }).Code = value; } }
     public string SeriesOrSubseries { get; set; } = "";
     public string StorageUnit { get; set; } = "";
     public string Type { get; set; } = "";
@@ -21,8 +32,8 @@ public sealed class ProductionEntry
     public DateTimeOffset? CoordinatorAssignedAt { get; set; }
     public int? CoordinatorAssignedByUserId { get; set; }
     public LoadEvidence? Evidence { get; set; }
-    public DateTimeOffset ImportedAt { get; set; }
-    public int ImportedByUserId { get; set; }
+    public DateTimeOffset ImportedAt { get => Import?.ImportedAt ?? importedAt; set => importedAt = value; }
+    public int ImportedByUserId { get => Import?.ImportedByUserId ?? importedByUserId; set => importedByUserId = value; }
     public int ImportBatchId { get; set; }
     public DateTimeOffset? WorkStartedAt { get; set; }
     public DateTimeOffset? WorkOpenedAt { get; set; }

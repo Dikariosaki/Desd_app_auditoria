@@ -205,9 +205,8 @@ public sealed class CoordinatorAndQualityTests
 
         var record = await db.Entries.AsNoTracking().SingleAsync(entry => entry.Id == "C1");
         Assert.Equal((QualityTwoId, T0), (record.AssignedUserId!.Value, record.AssignedAt!.Value));
-        var change = await db.AssignmentChanges.AsNoTracking().SingleAsync(item => item.ProductionRecordId == "C1");
-        Assert.Equal((CoordinatorId, (int?)null, QualityTwoId, "Prioridad alta"),
-            (change.ChangedByUserId, change.PreviousAssignedUserId, change.NewAssignedUserId, change.Observation));
+        var change = await db.Events.AsNoTracking().SingleAsync(item => item.RecordId == record.RecordId && item.TargetUserId != null);
+        Assert.Equal((CoordinatorId, (int?)QualityTwoId, "Prioridad alta"), (change.UserId, change.TargetUserId, change.Text));
         var batch = await db.Imports.AsNoTracking().SingleAsync(import => import.Kind == "assignment");
         Assert.Equal(("asignaciones.xlsx", 1, 5, CoordinatorId), (batch.FileName, batch.AcceptedRows, batch.RejectedRows, batch.ImportedByUserId));
         var history = (await service.GetProductionHistoryAsync("C1", Coordinator, default)).Value!;
@@ -298,8 +297,8 @@ public sealed class CoordinatorAndQualityTests
         Assert.Equal("assigned", byBox["BOX-A"].Status);
         Assert.Equal(QualityTwoId, (await db.Entries.AsNoTracking().SingleAsync(entry => entry.Id == "A1")).AssignedUserId);
         Assert.Equal(QualityTwoId, (await db.Entries.AsNoTracking().SingleAsync(entry => entry.Id == "A2")).AssignedUserId);
-        Assert.All(db.AssignmentChanges.AsNoTracking().Where(change => change.NewAssignedUserId == QualityTwoId),
-            change => Assert.Equal(CoordinatorId, change.ChangedByUserId));
+        Assert.All(db.Events.AsNoTracking().Where(change => change.TargetUserId == QualityTwoId),
+            change => Assert.Equal(CoordinatorId, change.UserId));
 
         var again = (await service.AssignBoxesToQualityAsync(["BOX-A"], QualityTwoId, Coordinator, default)).Value!;
         Assert.Equal("unchanged", Assert.Single(again.Results).Status);

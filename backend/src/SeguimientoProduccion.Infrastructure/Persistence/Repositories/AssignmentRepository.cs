@@ -12,13 +12,18 @@ namespace SeguimientoProduccion.Infrastructure.Persistence;
 public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRepository
 {
     public async Task<IReadOnlyList<LeaderUserMapping>> GetLeaderMappingsAsync(CancellationToken cancellationToken) =>
-        await db.LeaderMappings.AsNoTracking().OrderBy(mapping => mapping.LeaderName).ToListAsync(cancellationToken);
+        await db.LeaderMappings(asTracking: false).OrderBy(mapping => mapping.LeaderName).ToListAsync(cancellationToken);
 
     public async Task SaveLeaderMappingAsync(LeaderUserMapping mapping, CancellationToken cancellationToken)
     {
-        var existing = await db.LeaderMappings.SingleOrDefaultAsync(item => item.LeaderKey == mapping.LeaderKey, cancellationToken);
-        if (existing is null) db.LeaderMappings.Add(mapping);
-        else { existing.LeaderName = mapping.LeaderName; existing.UserId = mapping.UserId; }
+        // El líder vive en empresa_usuario.leader_key: un usuario tiene un solo líder y un líder pertenece a un solo usuario.
+        var key = mapping.LeaderKey.Trim();
+        var empresaId = db.CurrentEmpresaId;
+        var holder = await db.EmpresaUsuarios.SingleOrDefaultAsync(item => item.EmpresaId == empresaId && item.LeaderKey == key, cancellationToken);
+        if (holder is not null && holder.UserId != mapping.UserId) holder.LeaderKey = null;
+        var membership = await db.EmpresaUsuarios.SingleOrDefaultAsync(item => item.EmpresaId == empresaId && item.UserId == mapping.UserId, cancellationToken);
+        if (membership is null) return;
+        membership.LeaderKey = key;
         await db.SaveChangesAsync(cancellationToken);
     }
 
@@ -37,7 +42,7 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
         if (!string.IsNullOrWhiteSpace(query.Query))
         {
             var term = query.Query.Trim().ToUpper();
-            entries = entries.Where(entry => entry.Id.ToUpper().Contains(term) || entry.ProcessingBox.ToUpper().Contains(term) || entry.LeaderName.ToUpper().Contains(term));
+            entries = entries.Where(entry => entry.Id.ToUpper().Contains(term) || entry.Box!.Code.ToUpper().Contains(term) || entry.LeaderName.ToUpper().Contains(term));
         }
         if (query.AssignmentState == "assigned") entries = entries.Where(entry => entry.AssignedUserId != null);
         else if (query.AssignmentState == "unassigned") entries = entries.Where(entry => entry.AssignedUserId == null);
@@ -48,7 +53,7 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
                 && (entry.AssignedUserId == null || entry.AssignedUserId != eligibleFor));
 
         var total = await entries.CountAsync(cancellationToken);
-        var records = await entries.Include(entry => entry.Evidence).OrderBy(entry => entry.ImportedAt).ThenBy(entry => entry.Id)
+        var records = await entries.Include(entry => entry.Evidence).OrderBy(entry => entry.Import!.ImportedAt).ThenBy(entry => entry.Id)
             .Skip((query.Page - 1) * query.PageSize).Take(query.PageSize).ToListAsync(cancellationToken);
         var ids = records.Where(entry => entry.AssignedUserId != null).Select(entry => entry.AssignedUserId!.Value).Distinct().ToArray();
         var names = ids.Length == 0 ? new Dictionary<int, string>() : await (from membership in db.EmpresaUsuarios.AsNoTracking()
@@ -74,15 +79,10 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
             if (entry.WorkStartedAt is not null || entry.WorkCompletedAt is not null) { result.Add(new(id, "locked")); continue; }
             if (entry.AssignedUserId == userId) { result.Add(new(id, "unchanged")); continue; }
 
-            var change = new ProductionAssignmentChange
-            {
-                EmpresaId = entry.EmpresaId, ProductionRecordId = entry.Id, ChangedByUserId = changedByUserId,
-                PreviousAssignedUserId = entry.AssignedUserId, PreviousAssignedAt = entry.AssignedAt,
-                NewAssignedUserId = userId, ChangedAtUtc = now
-            };
+            var change = ProductionEvents.Assignment(entry, changedByUserId, userId, now);
             entry.AssignedUserId = userId;
             entry.AssignedAt = now;
-            db.AssignmentChanges.Add(change);
+            db.Events.Add(change);
             try
             {
                 await db.SaveChangesAsync(cancellationToken);
@@ -114,21 +114,16 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
             if (owned.Count == 0) { results.Add(new(code, "forbidden", 0, 0)); continue; }
 
             var locked = owned.Count(entry => entry.WorkStartedAt is not null || entry.WorkCompletedAt is not null);
-            var changes = new List<ProductionAssignmentChange>();
+            var changes = new List<ProductionEvent>();
             foreach (var entry in owned.Where(entry => entry.WorkStartedAt is null && entry.WorkCompletedAt is null
                 && entry.AssignedUserId != userId))
             {
-                var change = new ProductionAssignmentChange
-                {
-                    EmpresaId = entry.EmpresaId, ProductionRecordId = entry.Id, ChangedByUserId = changedByUserId,
-                    PreviousAssignedUserId = entry.AssignedUserId, PreviousAssignedAt = entry.AssignedAt,
-                    NewAssignedUserId = userId, ChangedAtUtc = now
-                };
+                var change = ProductionEvents.Assignment(entry, changedByUserId, userId, now);
                 entry.AssignedUserId = userId;
                 entry.AssignedAt = now;
                 changes.Add(change);
             }
-            db.AssignmentChanges.AddRange(changes);
+            db.Events.AddRange(changes);
             try
             {
                 await db.SaveChangesAsync(cancellationToken);
@@ -226,13 +221,8 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
         foreach (var entry in records)
         {
             if (entry.AssignedUserId == destinationId) continue;
-            db.AssignmentChanges.Add(new ProductionAssignmentChange
-            {
-                EmpresaId = entry.EmpresaId, ProductionRecordId = entry.Id, ChangedByUserId = changedByUserId,
-                PreviousAssignedUserId = entry.AssignedUserId, PreviousAssignedAt = entry.AssignedAt,
-                NewAssignedUserId = destinationId, ChangedAtUtc = now,
-                Observation = string.IsNullOrWhiteSpace(row.Observation) ? null : row.Observation.Trim()
-            });
+            db.Events.Add(ProductionEvents.Assignment(entry, changedByUserId, destinationId, now,
+                string.IsNullOrWhiteSpace(row.Observation) ? null : row.Observation.Trim()));
             entry.AssignedUserId = destinationId;
             entry.AssignedAt = now;
         }

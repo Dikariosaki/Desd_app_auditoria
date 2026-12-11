@@ -20,10 +20,9 @@ public sealed class ProductionDbContext(DbContextOptions<ProductionDbContext> op
     public DbSet<AuditResultDuplicate> AuditResultDuplicates => Set<AuditResultDuplicate>();
     public DbSet<ManagerUser> ManagerUsers => Set<ManagerUser>();
     public DbSet<ProductionEntry> Entries => Set<ProductionEntry>();
-    public DbSet<ProductionNote> Notes => Set<ProductionNote>();
+    public DbSet<ProductionBox> Boxes => Set<ProductionBox>();
+    public DbSet<ProductionEvent> Events => Set<ProductionEvent>();
     public DbSet<ProductionImport> Imports => Set<ProductionImport>();
-    public DbSet<ProductionAssignmentChange> AssignmentChanges => Set<ProductionAssignmentChange>();
-    public DbSet<LeaderUserMapping> LeaderMappings => Set<LeaderUserMapping>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -66,6 +65,7 @@ public sealed class ProductionDbContext(DbContextOptions<ProductionDbContext> op
             entity.Property(membership => membership.UserId).HasColumnName("user_id");
             entity.Property(membership => membership.Role).HasColumnName("role").HasMaxLength(50).IsRequired();
             entity.Property(membership => membership.IsActive).HasColumnName("is_active");
+            entity.Property(membership => membership.LeaderKey).HasColumnName("leader_key").HasMaxLength(200);
         });
 
         modelBuilder.Entity<AuditResult>(entity =>
@@ -172,7 +172,7 @@ public sealed class ProductionDbContext(DbContextOptions<ProductionDbContext> op
             entity.HasKey(import => import.Id);
             entity.Property(import => import.Id).HasColumnName("id").ValueGeneratedOnAdd();
             entity.Property(import => import.EmpresaId).HasColumnName("empresa_id");
-            entity.Property(import => import.Kind).HasColumnName("kind").HasMaxLength(32).IsRequired();
+            entity.Property(import => import.Kind).HasColumnName("kind").HasMaxLength(16).IsRequired();
             entity.Property(import => import.FileName).HasColumnName("file_name").HasMaxLength(260).IsRequired();
             entity.Property(import => import.ImportedAt).HasColumnName("imported_at");
             entity.Property(import => import.ImportedByUserId).HasColumnName("imported_by_user_id");
@@ -180,34 +180,46 @@ public sealed class ProductionDbContext(DbContextOptions<ProductionDbContext> op
             entity.Property(import => import.RejectedRows).HasColumnName("rejected_rows");
         });
 
+        modelBuilder.Entity<ProductionBox>(entity =>
+        {
+            entity.ToTable("production_box", "dbo");
+            entity.HasKey(box => box.Id);
+            entity.Property(box => box.Id).HasColumnName("id").ValueGeneratedOnAdd();
+            entity.Property(box => box.EmpresaId).HasColumnName("empresa_id");
+            entity.Property(box => box.Code).HasColumnName("codigo").HasMaxLength(50).IsRequired();
+            entity.Property(box => box.PysBox).HasColumnName("pys_box").HasMaxLength(50).IsRequired();
+            entity.HasIndex(box => new { box.EmpresaId, box.Code }).IsUnique();
+        });
+
         modelBuilder.Entity<LoadEvidence>(entity =>
         {
+            // Vista production_load_evidence recreada sobre production_file_link (ver 14_arquitectura_dbml.sql).
             entity.ToView("production_load_evidence", "dbo");
             entity.HasKey(load => new { load.EmpresaId, load.RecordId });
             entity.HasOne<ProductionEntry>().WithOne(entry => entry.Evidence)
+                .HasPrincipalKey<ProductionEntry>(entry => new { entry.EmpresaId, entry.Id })
                 .HasForeignKey<LoadEvidence>(load => new { load.EmpresaId, load.RecordId });
         });
         modelBuilder.Entity<ProductionEntry>(entity =>
         {
             entity.ToTable("production_record", "dbo");
-            entity.HasKey(record => new { record.EmpresaId, record.Id });
+            entity.HasKey(record => record.RecordId);
+            entity.HasAlternateKey(record => new { record.EmpresaId, record.Id });
+            entity.Property(record => record.RecordId).HasColumnName("id").ValueGeneratedOnAdd();
             entity.Property(record => record.EmpresaId).HasColumnName("empresa_id");
-            entity.Property(record => record.Id).HasColumnName("id").HasMaxLength(250).ValueGeneratedNever();
-            entity.Property(record => record.ReceptionDateRaw).HasColumnName("reception_date_raw").HasMaxLength(4000).IsRequired();
+            entity.Property(record => record.Id).HasColumnName("codigo").HasMaxLength(100).ValueGeneratedNever();
+            entity.Property(record => record.BoxId).HasColumnName("box_id");
+            entity.Property(record => record.ImportBatchId).HasColumnName("import_id");
+            entity.Property(record => record.ReceptionDateRaw).HasColumnName("reception_date_raw").HasMaxLength(50);
             entity.Property(record => record.ReceptionDate).HasColumnName("reception_date");
-            entity.Property(record => record.PysBox).HasColumnName("pys_box").HasMaxLength(4000).IsRequired();
-            entity.Property(record => record.ProcessingBox).HasColumnName("processing_box").HasMaxLength(4000).IsRequired();
-            entity.Property(record => record.SeriesOrSubseries).HasColumnName("series_or_subseries").HasMaxLength(4000).IsRequired();
-            entity.Property(record => record.StorageUnit).HasColumnName("storage_unit").HasMaxLength(4000).IsRequired();
-            entity.Property(record => record.Type).HasColumnName("record_type").HasMaxLength(4000).IsRequired();
-            entity.Property(record => record.Number).HasColumnName("record_number").HasMaxLength(4000).IsRequired();
-            entity.Property(record => record.Observations).HasColumnName("observations").HasMaxLength(4000).IsRequired();
-            entity.Property(record => record.Additional).HasColumnName("additional").HasMaxLength(4000).IsRequired();
-            entity.Property(record => record.LeaderName).HasColumnName("leader_name").HasMaxLength(4000).IsRequired();
+            entity.Property(record => record.SeriesOrSubseries).HasColumnName("series_or_subseries").HasMaxLength(250).IsRequired();
+            entity.Property(record => record.StorageUnit).HasColumnName("storage_unit").HasMaxLength(250).IsRequired();
+            entity.Property(record => record.Type).HasColumnName("record_type").HasMaxLength(50).IsRequired();
+            entity.Property(record => record.Number).HasColumnName("record_number").HasMaxLength(50).IsRequired();
+            entity.Property(record => record.Observations).HasColumnName("observations").HasMaxLength(2000).IsRequired();
+            entity.Property(record => record.Additional).HasColumnName("additional").HasMaxLength(2000).IsRequired();
+            entity.Property(record => record.LeaderName).HasColumnName("leader_name").HasMaxLength(200).IsRequired();
             entity.Property(record => record.AssignedUserId).HasColumnName("assigned_user_id");
-            entity.Property(record => record.ImportedAt).HasColumnName("imported_at");
-            entity.Property(record => record.ImportedByUserId).HasColumnName("imported_by_user_id");
-            entity.Property(record => record.ImportBatchId).HasColumnName("import_batch_id");
             entity.Property(record => record.AssignedAt).HasColumnName("assigned_at");
             entity.Property(record => record.CoordinatorUserId).HasColumnName("coordinator_user_id");
             entity.Property(record => record.CoordinatorAssignedAt).HasColumnName("coordinator_assigned_at");
@@ -220,62 +232,41 @@ public sealed class ProductionDbContext(DbContextOptions<ProductionDbContext> op
             entity.Property(record => record.ConcurrencyToken).HasColumnName("concurrency_token");
             if (Database.IsSqlServer()) entity.Property(record => record.ConcurrencyToken).IsRowVersion();
             else entity.Property(record => record.ConcurrencyToken).IsConcurrencyToken().ValueGeneratedNever();
+            entity.Ignore(record => record.ProcessingBox);
+            entity.Ignore(record => record.PysBox);
+            entity.Ignore(record => record.ImportedAt);
+            entity.Ignore(record => record.ImportedByUserId);
             entity.HasIndex(record => record.AssignedUserId);
             entity.HasIndex(record => record.WorkCompletedAt);
             entity.HasIndex(record => record.ReceptionDate);
-            entity.HasOne<ProductionImport>().WithMany().HasForeignKey(record => record.ImportBatchId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(record => record.Box).WithMany().HasForeignKey(record => record.BoxId).OnDelete(DeleteBehavior.Restrict);
+            entity.Navigation(record => record.Box).AutoInclude();
+            entity.HasOne(record => record.Import).WithMany().HasForeignKey(record => record.ImportBatchId).OnDelete(DeleteBehavior.Restrict);
+            entity.Navigation(record => record.Import).AutoInclude();
         });
 
-        modelBuilder.Entity<ProductionAssignmentChange>(entity =>
+        modelBuilder.Entity<ProductionEvent>(entity =>
         {
-            entity.ToTable("production_assignment_history", "dbo");
-            entity.HasKey(change => change.Id);
-            entity.Property(change => change.Id).HasColumnName("id");
-            entity.Property(change => change.EmpresaId).HasColumnName("empresa_id");
-            entity.Property(change => change.ProductionRecordId).HasColumnName("production_record_id").HasMaxLength(250);
-            entity.Property(change => change.ChangedByUserId).HasColumnName("changed_by_user_id");
-            entity.Property(change => change.PreviousAssignedUserId).HasColumnName("previous_assigned_user_id");
-            entity.Property(change => change.PreviousAssignedAt).HasColumnName("previous_assigned_at");
-            entity.Property(change => change.NewAssignedUserId).HasColumnName("new_assigned_user_id");
-            entity.Property(change => change.ChangedAtUtc).HasColumnName("changed_at_utc");
-            entity.Property(change => change.Observation).HasColumnName("observation").HasMaxLength(500);
-            entity.HasOne<ProductionEntry>().WithMany().HasForeignKey(change => new { change.EmpresaId, change.ProductionRecordId })
-                .OnDelete(DeleteBehavior.Restrict);
-            entity.HasQueryFilter(change => CurrentEmpresaId < 0 || CurrentEmpresaId > 0 && change.EmpresaId == CurrentEmpresaId);
-        });
-
-        modelBuilder.Entity<ProductionNote>(entity =>
-        {
-            entity.ToTable("production_note", "dbo");
-            entity.HasKey(note => note.Id);
-            entity.Property(note => note.Id).HasColumnName("id").ValueGeneratedOnAdd();
-            entity.Property(note => note.EmpresaId).HasColumnName("empresa_id");
-            entity.Property(note => note.ReferenceId).HasColumnName("reference_id").HasMaxLength(250).IsRequired();
-            entity.Property(note => note.Kind).HasColumnName("kind").HasMaxLength(32).IsRequired();
-            entity.Property(note => note.Text).HasColumnName("note").HasMaxLength(4000).IsRequired();
-            entity.Property(note => note.CreatedAt).HasColumnName("created_at");
-            entity.Property(note => note.CreatedByUserId).HasColumnName("created_by_user_id");
-            entity.Property(note => note.ImportBatchId).HasColumnName("import_batch_id");
-            entity.HasIndex(note => new { note.ReferenceId, note.CreatedAt });
-            entity.HasOne<ProductionImport>().WithMany().HasForeignKey(note => note.ImportBatchId).OnDelete(DeleteBehavior.Restrict);
-        });
-
-        modelBuilder.Entity<LeaderUserMapping>(entity =>
-        {
-            entity.ToTable("production_leader_user", "dbo");
-            entity.HasKey(mapping => new { mapping.EmpresaId, mapping.LeaderKey });
-            entity.Property(mapping => mapping.EmpresaId).HasColumnName("empresa_id");
-            entity.Property(mapping => mapping.LeaderKey).HasColumnName("leader_key").HasMaxLength(250);
-            entity.Property(mapping => mapping.LeaderName).HasColumnName("leader_name").HasMaxLength(250).IsRequired();
-            entity.Property(mapping => mapping.UserId).HasColumnName("user_id");
-            entity.HasOne<AppUser>().WithMany().HasForeignKey(mapping => mapping.UserId).OnDelete(DeleteBehavior.Cascade);
+            entity.ToTable("production_event", "dbo");
+            entity.HasKey(item => item.Id);
+            entity.Property(item => item.Id).HasColumnName("id").ValueGeneratedOnAdd();
+            entity.Property(item => item.EmpresaId).HasColumnName("empresa_id");
+            entity.Property(item => item.RecordId).HasColumnName("record_id");
+            entity.Property(item => item.Code).HasColumnName("codigo").HasMaxLength(100);
+            entity.Property(item => item.At).HasColumnName("at");
+            entity.Property(item => item.UserId).HasColumnName("user_id");
+            entity.Property(item => item.TargetUserId).HasColumnName("target_user_id");
+            entity.Property(item => item.Text).HasColumnName("text").HasMaxLength(2000);
+            entity.Property(item => item.IsMissing).HasColumnName("es_faltante");
+            entity.HasIndex(item => new { item.RecordId, item.At });
+            entity.HasOne<ProductionEntry>().WithMany().HasForeignKey(item => item.RecordId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<ManagerUser>().HasQueryFilter(link => CurrentEmpresaId < 0 || CurrentEmpresaId > 0 && link.EmpresaId == CurrentEmpresaId);
         modelBuilder.Entity<ProductionImport>().HasQueryFilter(import => CurrentEmpresaId < 0 || CurrentEmpresaId > 0 && import.EmpresaId == CurrentEmpresaId);
         modelBuilder.Entity<ProductionEntry>().HasQueryFilter(record => CurrentEmpresaId < 0 || CurrentEmpresaId > 0 && record.EmpresaId == CurrentEmpresaId);
-        modelBuilder.Entity<ProductionNote>().HasQueryFilter(note => CurrentEmpresaId < 0 || CurrentEmpresaId > 0 && note.EmpresaId == CurrentEmpresaId);
-        modelBuilder.Entity<LeaderUserMapping>().HasQueryFilter(mapping => CurrentEmpresaId < 0 || CurrentEmpresaId > 0 && mapping.EmpresaId == CurrentEmpresaId);
+        modelBuilder.Entity<ProductionBox>().HasQueryFilter(box => CurrentEmpresaId < 0 || CurrentEmpresaId > 0 && box.EmpresaId == CurrentEmpresaId);
+        modelBuilder.Entity<ProductionEvent>().HasQueryFilter(item => CurrentEmpresaId < 0 || CurrentEmpresaId > 0 && item.EmpresaId == CurrentEmpresaId);
         modelBuilder.Entity<AuditResult>().HasQueryFilter(result => CurrentEmpresaId < 0 || CurrentEmpresaId > 0 && result.EmpresaId == CurrentEmpresaId);
         modelBuilder.Entity<AuditResultFile>().HasQueryFilter(file => CurrentEmpresaId < 0 || CurrentEmpresaId > 0 && file.EmpresaId == CurrentEmpresaId);
         modelBuilder.Entity<AuditResultItem>().HasQueryFilter(item => CurrentEmpresaId < 0 || CurrentEmpresaId > 0 && item.EmpresaId == CurrentEmpresaId);
@@ -299,7 +290,7 @@ public sealed class ProductionDbContext(DbContextOptions<ProductionDbContext> op
     private void StampAndValidateTenantRows()
     {
         if (CurrentEmpresaId < 0) return;
-        foreach (var entry in ChangeTracker.Entries().Where(entry => entry.Entity is ManagerUser or ProductionImport or ProductionAssignmentChange or ProductionEntry or ProductionNote or LeaderUserMapping or AuditResult or AuditResultFile or AuditResultItem or AuditResultStatus or AuditResultPrediction or AuditResultDuplicate))
+        foreach (var entry in ChangeTracker.Entries().Where(entry => entry.Entity is ManagerUser or ProductionImport or ProductionBox or ProductionEvent or ProductionEntry or AuditResult or AuditResultFile or AuditResultItem or AuditResultStatus or AuditResultPrediction or AuditResultDuplicate))
         {
             var property = entry.Property("EmpresaId");
             if (entry.State == EntityState.Added && (int)property.CurrentValue! == 0)

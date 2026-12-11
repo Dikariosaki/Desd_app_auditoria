@@ -159,8 +159,7 @@ public sealed class ProductionServiceTests
     {
         await using var db = CreateDb();
         db.Users.Add(User(10, "operator"));
-        db.EmpresaUsuarios.Add(new EmpresaUsuario { EmpresaId = -1, UserId = 10, IsActive = true });
-        db.LeaderMappings.Add(new LeaderUserMapping { LeaderKey = "ELKIN A. LOPEZ", LeaderName = "ELKIN A. LOPEZ", UserId = 10 });
+        db.EmpresaUsuarios.Add(new EmpresaUsuario { EmpresaId = -1, UserId = 10, IsActive = true, LeaderKey = "ELKIN A. LOPEZ" });
         await db.SaveChangesAsync();
         var service = CreateService(db);
 
@@ -176,7 +175,7 @@ public sealed class ProductionServiceTests
         Assert.Equal(Now, record.AssignedAt);
         Assert.Equal(10, record.ImportedByUserId);
         Assert.Equal(Now, record.ImportedAt);
-        Assert.Equal(1, await db.AssignmentChanges.CountAsync());
+        Assert.Equal(1, await db.Events.CountAsync(item => item.TargetUserId != null));
     }
 
     [Fact]
@@ -317,8 +316,9 @@ public sealed class ProductionServiceTests
         Assert.Equal(4, result.RejectedRows);
         Assert.Contains(result.Errors, error => error.RowNumber == 4 && error.Message.Contains("permiso", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(result.Errors, error => error.RowNumber == 5 && error.Message.Contains("fórmulas", StringComparison.OrdinalIgnoreCase));
-        Assert.Single(await db.Notes.ToListAsync());
-        Assert.Equal("team-record", (await db.Notes.SingleAsync()).ReferenceId);
+        Assert.Single(await db.Events.Where(item => item.TargetUserId == null).ToListAsync());
+        var savedNote = await db.Events.SingleAsync(item => item.TargetUserId == null);
+        Assert.Equal("team-record", savedNote.Code ?? (await db.Entries.SingleAsync(entry => entry.RecordId == savedNote.RecordId)).Id);
     }
 
     [Fact]
