@@ -1,0 +1,16 @@
+.user-accordion { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
+.user-item { border: 1px solid var(--border, #d9dee7); border-radius: .5rem; background: var(--surface, #fff); }
+.user-head { margin: 0; font: inherit; }
+.user-toggle {
+  display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; inline-size: 100%; padding: .65rem .85rem;
+  background: none; border: 0; cursor: pointer; font: inherit; color: inherit; text-align: start;
+  &:hover { background: color-mix(in srgb, currentColor 5%, transparent); }
+  &:focus-visible { outline: 2px solid var(--focus, #2563eb); outline-offset: -2px; border-radius: .5rem; }
+}
+.chevron { display: inline-block; transition: transform .15s; }
+.is-open .chevron { transform: rotate(90deg); }
+.user-name { font-weight: 600; min-inline-size: 9rem; }
+.user-meta { color: var(--muted, #5b6472); font-size: .85rem; }
+.user-toggle .inline-progress { margin-inline-start: auto; min-inline-size: 11rem; }
+.user-panel { padding: 0 .85rem .85rem; border-block-start: 1px solid var(--border, #d9dee7); padding-block-start: .75rem; }
+@media (prefers-reduced-motion: reduce) { .chevron { transition: none; } }

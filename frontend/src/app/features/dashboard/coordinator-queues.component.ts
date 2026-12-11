@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, DestroyRef, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { catchError, of, Subscription } from 'rxjs';
@@ -21,8 +22,9 @@ export interface CoordinatorQueueFilters {
 @Component({
   selector: 'app-coordinator-queues',
   standalone: true,
-  imports: [EmptyStateComponent, SkeletonComponent, StatusBadgeComponent],
+  imports: [NgTemplateOutlet, EmptyStateComponent, SkeletonComponent, StatusBadgeComponent],
   templateUrl: './coordinator-queues.component.html',
+  styleUrl: './coordinator-queues.component.scss',
 })
 export class CoordinatorQueuesComponent {
   private readonly api = inject(ApiService);
@@ -36,7 +38,7 @@ export class CoordinatorQueuesComponent {
   readonly viewFiles = output<string>();
   readonly openExcel = output<void>();
   readonly queue = signal<CoordinatorQueue>('by-user');
-  readonly selectedAnalyst = signal<number | null>(null);
+  readonly expanded = signal<ReadonlySet<number>>(new Set());
   readonly boxes = signal<CoordinatorBoxSummary[] | null>(null);
   readonly analysts = signal<CoordinatorAnalystLoad[] | null>(null);
   readonly analystsFromOverview = signal(false);
@@ -51,9 +53,26 @@ export class CoordinatorQueuesComponent {
     { id: 'by-user', label: 'Asignadas por usuario', hint: 'Carga y avance de cada usuario de calidad.' },
   ];
   readonly activeHint = computed(() => this.tabs.find(tab => tab.id === this.queue())?.hint ?? '');
-  readonly selectedAnalystName = computed(() => {
-    const id = this.selectedAnalyst();
-    return id === null ? '' : this.analysts()?.find(row => row.userId === id)?.userName ?? this.name(id);
+  /** Boxes grouped by each assigned user (a box with several assignees appears under each one). */
+  readonly boxesByUser = computed(() => {
+    const map = new Map<number, CoordinatorBoxSummary[]>();
+    for (const box of this.boxes() ?? []) {
+      for (const id of box.assignedUserIds) map.set(id, [...(map.get(id) ?? []), box]);
+    }
+    return map;
+  });
+  /** Users that currently hold boxes, with their load totals. */
+  readonly userRows = computed(() => {
+    const byUser = this.boxesByUser();
+    const only = this.filters().assignedUserId;
+    const rows = (this.analysts() ?? []).filter(row => byUser.has(row.userId) || row.assignedBoxes > 0);
+    const known = new Set(rows.map(row => row.userId));
+    for (const [userId, list] of byUser) {
+      if (known.has(userId)) continue;
+      rows.push({ userId, userName: this.name(userId), assignedBoxes: list.length, finishedBoxes: list.filter(box => box.state === 'completed').length,
+        assignedFiles: 0, processedFiles: 0, assignedPages: null, processedPages: null });
+    }
+    return rows.filter(row => only === undefined || row.userId === only);
   });
 
   constructor() {
@@ -68,7 +87,7 @@ export class CoordinatorQueuesComponent {
   select(queue: CoordinatorQueue): void {
     if (this.queue() === queue) return;
     this.queue.set(queue);
-    this.selectedAnalyst.set(null);
+    this.expanded.set(new Set());
     this.reload();
   }
 
@@ -82,10 +101,13 @@ export class CoordinatorQueuesComponent {
     (event.currentTarget as HTMLElement).parentElement?.querySelectorAll<HTMLElement>('[role="tab"]')[next]?.focus();
   }
 
-  chooseAnalyst(userId: number | null): void {
-    this.selectedAnalyst.set(this.selectedAnalyst() === userId ? null : userId);
-    this.loadBoxes();
+  toggle(userId: number): void {
+    const next = new Set(this.expanded());
+    if (!next.delete(userId)) next.add(userId);
+    this.expanded.set(next);
   }
+
+  userBoxes(userId: number): CoordinatorBoxSummary[] { return this.boxesByUser().get(userId) ?? []; }
 
   reload(): void {
     this.loadBoxes();
@@ -100,7 +122,7 @@ export class CoordinatorQueuesComponent {
     this.error.set('');
     this.boxesRequest = this.api.coordinatorBoxes({
       queue,
-      assignedUserId: queue === 'by-user' ? (this.selectedAnalyst() ?? filters.assignedUserId) : undefined,
+      assignedUserId: queue === 'by-user' ? filters.assignedUserId : undefined,
       query: filters.query, from: filters.from, to: filters.to,
     }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: rows => { this.boxes.set(rows); this.loading.set(false); },

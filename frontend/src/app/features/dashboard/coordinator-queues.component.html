@@ -21,60 +21,60 @@
   </div>
 
   <div id="queue-panel" role="tabpanel" [attr.aria-labelledby]="'queue-tab-' + queue()" class="tab-panel">
-    @if (queue() === 'by-user') {
-      <div class="analyst-panel">
-        <div class="panel-subhead">
-          <h3>Carga por usuario de calidad</h3>
-          @if (selectedAnalyst() !== null) {
-            <button type="button" class="chip chip--active" (click)="chooseAnalyst(null)" aria-label="Quitar filtro de usuario">
-              {{ selectedAnalystName() }} <span aria-hidden="true">×</span></button>
-          } @else { <span class="muted small">Selecciona un usuario para ver sus cajas.</span> }
-        </div>
-        @if (analystsLoading() && !analysts()) {
-          <app-skeleton [rows]="3" [columns]="5" label="Cargando usuarios…" />
-        } @else if (analysts()?.length) {
-          <div class="table-wrapper table-wrapper--sm" role="region" aria-label="Carga por usuario" tabindex="0">
-            <table class="data-table data-table--interactive">
-              <thead><tr><th scope="col">Usuario</th>
-                @if (!analystsFromOverview()) { <th scope="col" class="num">Cajas</th> }
-                <th scope="col" class="num">Expedientes</th>
-                @if (!analystsFromOverview()) { <th scope="col" class="num">Páginas</th> }
-                <th scope="col" class="col-progress">Avance de expedientes</th></tr></thead>
-              <tbody>
-                @for (analyst of analysts(); track analyst.userId) {
-                  <tr [class.is-selected]="selectedAnalyst() === analyst.userId" (click)="chooseAnalyst(analyst.userId)">
-                    <th scope="row"><button type="button" class="link-btn" [attr.aria-pressed]="selectedAnalyst() === analyst.userId"
-                      (click)="$event.stopPropagation(); chooseAnalyst(analyst.userId)">{{ analyst.userName || name(analyst.userId) }}</button></th>
-                    @if (!analystsFromOverview()) {
-                      <td class="num">{{ n(analyst.finishedBoxes) }} / {{ n(analyst.assignedBoxes) }}</td>
-                    }
-                    <td class="num">{{ n(analyst.processedFiles) }} / {{ n(analyst.assignedFiles) }}</td>
-                    @if (!analystsFromOverview()) {
-                      <td class="num">{{ analyst.assignedPages === null || analyst.assignedPages === undefined ? '—' : n(analyst.processedPages ?? 0) + ' / ' + n(analyst.assignedPages) }}</td>
-                    }
-                    <td class="col-progress">
-                      <div class="inline-progress"><div class="progress-bar progress-bar--sm"><span [style.width.%]="pct(analyst.processedFiles, analyst.assignedFiles)"></span></div>
-                        <span class="num">{{ pct(analyst.processedFiles, analyst.assignedFiles) }} %</span></div>
-                    </td>
-                  </tr>
-                }
-              </tbody>
-            </table>
-          </div>
-        } @else {
-          <app-empty-state title="Sin usuarios con carga" text="Todavía no hay expedientes asignados a usuarios de calidad."
-            actionLabel="Asignar desde Excel" (action)="openExcel.emit()" />
-        }
-      </div>
-    }
-
     @if (error()) {
       <div class="inline-alert inline-alert--danger" role="alert">{{ error() }}
         <button type="button" class="link-btn" (click)="loadBoxes()">Reintentar</button></div>
     }
-    @if (loading() && !boxes()?.length) {
-      <app-skeleton [rows]="5" [columns]="8" label="Cargando cajas…" />
-    } @else if (boxes()?.length) {
+
+    @if (queue() === 'by-user') {
+      @if ((analystsLoading() && !analysts()) || (loading() && !boxes())) {
+        <app-skeleton [rows]="4" [columns]="4" label="Cargando usuarios…" />
+      } @else if (userRows().length) {
+        <ul class="user-accordion" aria-label="Usuarios con cajas asignadas">
+          @for (row of userRows(); track row.userId) {
+            <li class="user-item" [class.is-open]="expanded().has(row.userId)">
+              <h3 class="user-head">
+                <button type="button" class="user-toggle" [attr.aria-expanded]="expanded().has(row.userId)"
+                  [attr.aria-controls]="'user-panel-' + row.userId" (click)="toggle(row.userId)">
+                  <span class="chevron" aria-hidden="true">▸</span>
+                  <span class="user-name">{{ row.userName || name(row.userId) }}</span>
+                  <span class="user-meta num">{{ n(userBoxes(row.userId).length) }} {{ userBoxes(row.userId).length === 1 ? 'caja' : 'cajas' }}</span>
+                  @if (row.assignedFiles > 0) {
+                    <span class="user-meta num">{{ n(row.processedFiles) }} / {{ n(row.assignedFiles) }} expedientes</span>
+                    <span class="inline-progress"><span class="progress-bar progress-bar--sm"><span [style.width.%]="pct(row.processedFiles, row.assignedFiles)"></span></span>
+                      <span class="num">{{ pct(row.processedFiles, row.assignedFiles) }} %</span></span>
+                  }
+                </button>
+              </h3>
+              @if (expanded().has(row.userId)) {
+                <div class="user-panel" [id]="'user-panel-' + row.userId">
+                  @if (userBoxes(row.userId).length) {
+                    <ng-container *ngTemplateOutlet="boxTable; context: { $implicit: userBoxes(row.userId) }" />
+                  } @else {
+                    <p class="muted small">Sin cajas con los filtros actuales.</p>
+                  }
+                </div>
+              }
+            </li>
+          }
+        </ul>
+      } @else if (!error()) {
+        <app-empty-state title="Sin usuarios con cajas" text="Todavía no hay cajas asignadas a usuarios de calidad."
+          actionLabel="Asignar desde Excel" (action)="openExcel.emit()" />
+      }
+    } @else {
+      @if (loading() && !boxes()?.length) {
+        <app-skeleton [rows]="5" [columns]="8" label="Cargando cajas…" />
+      } @else if (boxes()?.length) {
+        <ng-container *ngTemplateOutlet="boxTable; context: { $implicit: boxes() }" />
+      } @else if (!error()) {
+        <app-empty-state title="No hay cajas en esta bandeja" text="Prueba otra bandeja o limpia los filtros." />
+      }
+    }
+  </div>
+</section>
+
+<ng-template #boxTable let-list>
       <div class="table-wrapper" role="region" aria-label="Cajas de la bandeja" tabindex="0" [class.is-refreshing]="loading()">
         <table class="data-table">
           <thead><tr><th scope="col">Caja PROC</th><th scope="col">Estado</th><th scope="col" class="col-progress">Avance</th>
@@ -82,7 +82,7 @@
             <th scope="col">Asignación</th><th scope="col">Apertura</th><th scope="col">Inicio</th><th scope="col">Cierre</th>
             <th scope="col"><span class="visually-hidden">Acciones</span></th></tr></thead>
           <tbody>
-            @for (box of boxes(); track box.boxCode) {
+            @for (box of list; track box.boxCode) {
               <tr>
                 <th scope="row"><span class="code">{{ box.boxCode }}</span></th>
                 <td><app-status-badge [kind]="boxState(box)" /></td>
@@ -103,10 +103,4 @@
           </tbody>
         </table>
       </div>
-    } @else if (!error()) {
-      <app-empty-state title="No hay cajas en esta bandeja"
-        [text]="queue() === 'by-user' && selectedAnalyst() !== null ? 'Este usuario no tiene cajas con los filtros actuales.' : 'Prueba otra bandeja o limpia los filtros.'"
-        [actionLabel]="queue() === 'by-user' ? 'Asignar desde Excel' : ''" (action)="openExcel.emit()" />
-    }
-  </div>
-</section>
+</ng-template>
