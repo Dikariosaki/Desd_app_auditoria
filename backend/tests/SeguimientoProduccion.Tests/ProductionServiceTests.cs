@@ -166,7 +166,7 @@ public sealed class ProductionServiceTests
         var result = await service.ImportInventoryAsync("entrada.xlsx", [Row("99959", reception: "26-nov", box: "000001")],
             new Actor(10, "user", false), CancellationToken.None);
 
-        var record = await db.Entries.SingleAsync();
+        var record = await db.Entries.Include(entry => entry.Import).SingleAsync();
         Assert.True(result.Succeeded);
         Assert.Equal("000001", record.PysBox);
         Assert.Equal("26-nov", record.ReceptionDateRaw);

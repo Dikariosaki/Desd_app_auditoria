@@ -252,7 +252,6 @@ public sealed class ProductionDbContext(DbContextOptions<ProductionDbContext> op
             entity.HasOne(record => record.Box).WithMany().HasForeignKey(record => record.BoxId).OnDelete(DeleteBehavior.Restrict);
             entity.Navigation(record => record.Box).AutoInclude();
             entity.HasOne(record => record.Import).WithMany().HasForeignKey(record => record.ImportBatchId).OnDelete(DeleteBehavior.Restrict);
-            entity.Navigation(record => record.Import).AutoInclude();
         });
 
         modelBuilder.Entity<ProductionEvent>(entity =>

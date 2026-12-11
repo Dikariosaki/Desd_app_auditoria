@@ -46,3 +46,12 @@ GROUP BY empresa_id;
 ```
 
 Si restauras un respaldo que **ya tiene tenants**, conserva sus empresas, asignaciones y vínculos. Verifica el esquema y aplica solo los pasos pendientes. Si ya funcionan Producción, Configuración de empresas y los roles actuales, aplica el paso 15 y verifica con el paso 16. La primera reasignación conserva la fecha y el responsable anteriores cuando esos datos existan. La pantalla muestra **Autor no registrado** para una asignación histórica sin autor.
+
+## Arquitectura DBML (`14_arquitectura_dbml.sql`)
+
+Rama `feat/arquitectura-tablas-dbml`. Convierte una **copia** de la base a `production_import`, `production_box`, `production_record` (`id bigint`, el ID del Excel en `codigo`), `production_file_link` (con la aprobación DPI) y `production_event` (asignaciones y notas), más `empresa_usuario.leader_key`. Las tablas anteriores quedan como `*_old`.
+
+- Ejecutar solo sobre una copia (el script se niega en `Desd_app` y `Desd_app_Pruebas`). Una transacción: si algo falla se revierte todo.
+- La vista `production_load_evidence` se recrea sobre `production_file_link`. **La otra aplicación debe insertar el vínculo** (`production_file_link`) de cada archivo nuevo; los nombres de archivo solo se vinculan automáticamente durante la conversión.
+- La API omite `Schema.sql`/`Tracking.sql` cuando la base ya está convertida (`production_record.codigo` existe).
+- Se pierde: `previous_assigned_*` del historial de asignación y la relación nota ↔ importación.

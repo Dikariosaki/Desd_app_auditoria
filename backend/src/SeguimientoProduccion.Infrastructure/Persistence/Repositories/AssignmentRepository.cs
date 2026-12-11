@@ -53,7 +53,7 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
                 && (entry.AssignedUserId == null || entry.AssignedUserId != eligibleFor));
 
         var total = await entries.CountAsync(cancellationToken);
-        var records = await entries.Include(entry => entry.Evidence).OrderBy(entry => entry.Import!.ImportedAt).ThenBy(entry => entry.Id)
+        var records = await entries.Include(entry => entry.Evidence).Include(entry => entry.Import).OrderBy(entry => entry.Import!.ImportedAt).ThenBy(entry => entry.Id)
             .Skip((query.Page - 1) * query.PageSize).Take(query.PageSize).ToListAsync(cancellationToken);
         var ids = records.Where(entry => entry.AssignedUserId != null).Select(entry => entry.AssignedUserId!.Value).Distinct().ToArray();
         var names = ids.Length == 0 ? new Dictionary<int, string>() : await (from membership in db.EmpresaUsuarios.AsNoTracking()

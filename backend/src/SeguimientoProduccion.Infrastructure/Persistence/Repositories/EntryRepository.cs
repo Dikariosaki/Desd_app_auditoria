@@ -87,7 +87,7 @@ public sealed class EntryRepository(ProductionDbContext db) : IEntryRepository
 
     public async Task<ProductionHistory?> GetProductionHistoryAsync(string id, CancellationToken cancellationToken)
     {
-        var entry = await db.Entries.AsNoTracking().SingleOrDefaultAsync(row => row.Id == id, cancellationToken);
+        var entry = await db.Entries.AsNoTracking().Include(row => row.Import).SingleOrDefaultAsync(row => row.Id == id, cancellationToken);
         if (entry is null) return null;
         var fileName = await db.Imports.Where(batch => batch.Id == entry.ImportBatchId)
             .Select(batch => batch.FileName).SingleOrDefaultAsync(cancellationToken);
