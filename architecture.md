@@ -102,7 +102,7 @@ El registro de inventario conserva el responsable y la fecha **vigentes** para c
 
 El cambio del responsable y su evento se guardan en la misma transacción. El `rowversion` del expediente detecta cambios concurrentes. La API comprueba que el actor sea Coordinador de calidad y que el destinatario sea Usuario de calidad activo del proyecto. El inicio de la revisión bloquea la reasignación.
 
-En la copia verificada, `production_record.id` es la PK física y `(empresa_id, id)` es una clave única adicional. El paso [05 de la reconstrucción](backend/database/tenant/05_claves_compuestas_empresa.sql) puede establecer ese par como PK en una base nueva. Las relaciones compuestas usan el mismo par en ambos casos.
+En la copia verificada, `production_record.id` es la PK física y `(empresa_id, id)` es una clave única adicional. El [script de migración completa](backend/database/15_migracion_completa.sql) define la estructura vigente. Las relaciones compuestas usan el mismo par en ambos casos.
 
 ## 2. Vínculos entre el inventario y la auditoría
 
@@ -220,6 +220,5 @@ Los mapeos de `production_leader_user` sirven como referencia. Las notas usan el
 **Scripts de referencia**
 
 - [Flujo de evidencia y vínculos por archivo](backend/database/tenant/07_seguimiento_cargas.sql)
-- [Vínculos persistidos entre inventario y resultados](backend/database/crear_enlace_resultado_produccion.sql)
-- [Migración del historial de asignaciones](backend/database/tenant/10_historial_asignaciones.sql)
+- [Migración completa a la arquitectura DBML](backend/database/15_migracion_completa.sql)
 - [Orden de reconstrucción de la base de pruebas](backend/database/README.md)

@@ -326,7 +326,15 @@ BEGIN
     IF EXISTS (SELECT 1 FROM sys.key_constraints WHERE name = N'UQ_empresa_codigo' AND parent_object_id = OBJECT_ID(N'dbo.empresa'))
         ALTER TABLE dbo.empresa DROP CONSTRAINT UQ_empresa_codigo;
     ALTER TABLE dbo.empresa ALTER COLUMN codigo nvarchar(80) NULL;
-    ALTER TABLE dbo.empresa ADD codigo_visible AS ISNULL([codigo], N'EMP:' + CONVERT(nvarchar(11), [id])) PERSISTED;
+    ALTER TABLE dbo.empresa ADD codigo_visible nvarchar(100) NULL;
+    EXEC (N'UPDATE dbo.empresa SET codigo_visible = ISNULL([codigo], N''EMP:'' + CONVERT(nvarchar(11), [id]))');
+    EXEC (N'ALTER TABLE dbo.empresa ALTER COLUMN codigo_visible nvarchar(100) NOT NULL');
+END;
+-- Cliente (usuario) asignado al producto.
+IF COL_LENGTH(N'dbo.empresa', N'cliente_user_id') IS NULL
+BEGIN
+    ALTER TABLE dbo.empresa ADD cliente_user_id int NULL;
+    EXEC (N'ALTER TABLE dbo.empresa ADD CONSTRAINT FK_empresa_cliente_user FOREIGN KEY (cliente_user_id) REFERENCES dbo.[user](id)');
 END;
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'dbo.empresa') AND name = N'UX_empresa_codigo_visible')
     EXEC(N'CREATE UNIQUE INDEX UX_empresa_codigo_visible ON dbo.empresa (codigo_visible);');
@@ -375,7 +383,7 @@ IF @e IS NULL AND (SELECT COUNT(*) FROM dbo.empresa) > 1
 IF @e IS NULL
 BEGIN
     IF COL_LENGTH(N'dbo.empresa', N'codigo') IS NOT NULL
-        EXEC (N'INSERT dbo.empresa (codigo, nombre) SELECT empresa_codigo, empresa_nombre FROM #cfg');
+        EXEC (N'INSERT dbo.empresa (codigo, codigo_visible, nombre) SELECT empresa_codigo, empresa_codigo, empresa_nombre FROM #cfg');
     ELSE
         EXEC (N'INSERT dbo.empresa (codigo_visible, nombre) SELECT empresa_codigo, empresa_nombre FROM #cfg');
     SET @e = SCOPE_IDENTITY();
