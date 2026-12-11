@@ -7,21 +7,9 @@
         <h1 id="box-title" class="code">{{ header()?.boxCode || boxCode }}</h1>
       </div>
       @if (header(); as box) { <app-status-badge [kind]="box.state" /> }
-      @if (readMode()) { <span class="chip" title="Solo el usuario de calidad asignado puede iniciar o finalizar la caja">Modo lectura</span> }
+      @if (readMode()) { <span class="chip" title="Vista de solo lectura">Modo lectura</span> }
     </div>
     <div class="box-sticky-actions">
-      @if (!readMode()) {
-        <span class="action-wrap" [attr.title]="startBlocker() || 'Registra el inicio del procesamiento de toda la caja'">
-          <button type="button" class="btn btn-secondary" [class.is-loading]="saving() === 'start'" [disabled]="!!startBlocker() || !!saving()"
-            [attr.aria-describedby]="startBlocker() ? 'start-blocker' : null" (click)="review('start')">Iniciar procesamiento</button>
-        </span>
-        <span class="action-wrap" [attr.title]="closeBlocker() || 'Registra el cierre de la caja'">
-          <button type="button" class="btn btn-primary" [class.is-loading]="saving() === 'complete'" [disabled]="!!closeBlocker() || !!saving()"
-            [attr.aria-describedby]="closeBlocker() ? 'close-blocker' : null" (click)="review('complete')">Finalizar caja</button>
-        </span>
-        <span id="start-blocker" class="visually-hidden">{{ startBlocker() }}</span>
-        <span id="close-blocker" class="visually-hidden">{{ closeBlocker() }}</span>
-      }
       <button type="button" class="btn btn-ghost btn-sm" [class.is-loading]="loading()" [disabled]="loading()" (click)="load()" title="Volver a consultar la caja">Actualizar</button>
     </div>
   </header>
@@ -47,7 +35,7 @@
     @if (blockingFiles().length) {
       <section class="banner banner--danger" role="alert" aria-labelledby="blocking-title">
         <h2 id="blocking-title">{{ blockingFiles().length }} {{ blockingFiles().length === 1 ? 'expediente bloquea' : 'expedientes bloquean' }} la caja</h2>
-        <p>Solo se aceptan expedientes PDF. Mientras existan estos expedientes no se puede iniciar ni finalizar el procesamiento; pide que se reemplacen por PDF.</p>
+        <p>Solo se aceptan expedientes PDF (el procesamiento se hace en la otra aplicación). Pide que se reemplacen por PDF.</p>
         <ul>
           @for (alert of blockingFiles(); track alert.file.fileId) {
             <li><app-status-badge [kind]="isTiff(alert.file.normalizedFormat) ? 'tiff' : 'blocked'" [label]="blockedLabel(alert.file.normalizedFormat)" />
@@ -61,7 +49,7 @@
       <section class="banner banner--warning" role="status" aria-labelledby="dpi-title">
         <h2 id="dpi-title">{{ lowDpiFiles().length }} {{ lowDpiFiles().length === 1 ? 'expediente' : 'expedientes' }} por debajo del DPI mínimo
           @if (pendingDpi()) { <span class="small">· {{ pendingDpi() }} sin excepción</span> }</h2>
-        <p>{{ pendingDpi() ? 'Los expedientes sin excepción aprobada por el coordinador bloquean la finalización de la caja.' : 'Todos tienen excepción aprobada; no bloquean el cierre.' }}</p>
+        <p>{{ pendingDpi() ? 'Hay expedientes sin excepción aprobada por el coordinador; revisa la calidad del escaneo.' : 'Todos tienen excepción aprobada por el coordinador.' }}</p>
         <ul>
           @for (alert of lowDpiFiles(); track alert.file.fileId) {
             <li>

@@ -16,6 +16,7 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
     public async Task<CoordinatorDashboardMetrics> GetCoordinatorDashboardAsync(int? coordinatorUserId, int? assignedUserId,
         DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken)
     {
+        await WorkStateSync.RunAsync(db, cancellationToken);
         if (!db.Database.IsRelational())
         {
             var records = await coordinatorData.GetKpiRecordsAsync(coordinatorUserId, assignedUserId, fromUtc, toUtc, false, cancellationToken);
@@ -101,6 +102,7 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
     public async Task<IReadOnlyList<CoordinatorAnalystLoad>> GetCoordinatorAnalystsAsync(int? coordinatorUserId,
         DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken)
     {
+        await WorkStateSync.RunAsync(db, cancellationToken);
         var records = await coordinatorData.GetKpiRecordsAsync(coordinatorUserId, null, fromUtc, toUtc, true, cancellationToken);
         if (records.Count == 0) return [];
         var files = await coordinatorData.GetRecordFileLinksAsync(records.Select(item => (item.Record.RecordId, item.ResultId)).ToArray(),
@@ -115,6 +117,7 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
         int? assignedUserId, string assignmentState, string? query, DateTimeOffset? fromUtc, DateTimeOffset? toUtc,
         CancellationToken cancellationToken, bool pendingOnly = false)
     {
+        await WorkStateSync.RunAsync(db, cancellationToken);
         var records = db.Entries.AsNoTracking();
         if (coordinatorUserId is int coordinator) records = records.Where(entry => entry.CoordinatorUserId == coordinator);
         if (assignedUserId is int userId) records = records.Where(entry => entry.AssignedUserId == userId);
@@ -144,5 +147,19 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
                     completed == boxRows.Length ? "completed" : completed > 0 ? "in-progress" : "pending");
             }).OrderBy(box => box.State == "completed" ? 2 : box.State == "in-progress" ? 1 : 0)
             .ThenBy(box => box.BoxCode, StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+
+    public async Task<IReadOnlyList<CoordinatorRecordRow>> GetCoordinatorRecordsAsync(int coordinatorUserId,
+        CancellationToken cancellationToken)
+    {
+        var rows = await db.Entries.AsNoTracking().Where(entry => entry.CoordinatorUserId == coordinatorUserId)
+            .Select(entry => new { Box = entry.Box!.Code, Id = entry.Id, entry.AssignedUserId })
+            .ToListAsync(cancellationToken);
+        var userIds = rows.Where(row => row.AssignedUserId != null).Select(row => row.AssignedUserId!.Value).Distinct().ToArray();
+        var names = userIds.Length == 0 ? [] : await db.Users.IgnoreQueryFilters().AsNoTracking()
+            .Where(user => userIds.Contains(user.Id)).ToDictionaryAsync(user => user.Id, user => user.Username, cancellationToken);
+        return rows.OrderBy(row => row.Box, StringComparer.OrdinalIgnoreCase).ThenBy(row => row.Id, StringComparer.OrdinalIgnoreCase)
+            .Select(row => new CoordinatorRecordRow(row.Box.Trim(), row.Id,
+                row.AssignedUserId is int id ? names.GetValueOrDefault(id) : null)).ToArray();
     }
 }

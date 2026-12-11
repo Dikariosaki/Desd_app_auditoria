@@ -49,6 +49,12 @@ public sealed class ProductionController(ProductionService production) : ApiCont
         : File(reader.CreateAssignmentTemplate(),
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "plantilla-asignaciones.xlsx");
 
+    [HttpGet("assignments/coordinator-records")]
+    public async Task<IActionResult> CoordinatorRecordsTemplate(AssignmentSpreadsheetReader reader, CancellationToken cancellationToken) =>
+        FromResult(await production.GetCoordinatorRecordsAsync(CurrentActor, cancellationToken),
+            rows => File(reader.CreateCoordinatorRecordsTemplate(rows),
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "cajas-asignadas.xlsx"));
+
     [HttpPost("assignments/import-excel")]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(ProductionSpreadsheetReader.MaximumFileBytes + 1024 * 1024)]
@@ -174,17 +180,9 @@ public sealed class ProductionController(ProductionService production) : ApiCont
         FromResult(await production.GetCoordinatorBoxesAsync(queue, assignedUserId, assignmentState, query,
             from, to, CurrentActor, cancellationToken));
 
-    [HttpPost("quality/boxes/{boxCode}/start")]
-    public async Task<IActionResult> StartQualityBox(string boxCode, CancellationToken cancellationToken) =>
-        FromResult(await production.SaveQualityBoxReviewAsync(boxCode, false, CurrentActor, cancellationToken), _ => NoContent());
-
     [HttpPost("quality/boxes/{boxCode}/open")]
     public async Task<IActionResult> OpenQualityBox(string boxCode, CancellationToken cancellationToken) =>
         FromResult(await production.RecordQualityBoxOpenAsync(boxCode, CurrentActor, cancellationToken), _ => NoContent());
-
-    [HttpPost("quality/boxes/{boxCode}/complete")]
-    public async Task<IActionResult> CompleteQualityBox(string boxCode, CancellationToken cancellationToken) =>
-        FromResult(await production.SaveQualityBoxReviewAsync(boxCode, true, CurrentActor, cancellationToken), _ => NoContent());
 
     [HttpGet("inventory/export")]
     public async Task<IActionResult> ExportInventory(CancellationToken cancellationToken)
@@ -246,11 +244,4 @@ public sealed class ProductionController(ProductionService production) : ApiCont
     public async Task<IActionResult> History(string id, CancellationToken cancellationToken) =>
         FromResult(await production.GetProductionHistoryAsync(id, CurrentActor, cancellationToken));
 
-    [HttpPost("{id}/review/start")]
-    public async Task<IActionResult> StartReview(string id, CancellationToken cancellationToken) =>
-        FromResult(await production.SaveReviewAsync(id, false, CurrentActor, cancellationToken), _ => NoContent());
-
-    [HttpPost("{id}/review/complete")]
-    public async Task<IActionResult> CompleteReview(string id, CancellationToken cancellationToken) =>
-        FromResult(await production.SaveReviewAsync(id, true, CurrentActor, cancellationToken), _ => NoContent());
 }

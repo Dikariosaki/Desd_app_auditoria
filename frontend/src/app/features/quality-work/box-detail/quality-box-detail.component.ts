@@ -58,7 +58,6 @@ export class QualityBoxDetailComponent implements OnInit {
   readonly people = signal<Person[]>([]);
   readonly loading = signal(true);
   readonly error = signal('');
-  readonly saving = signal<'start' | 'complete' | null>(null);
   readonly revoking = signal<number | null>(null);
   readonly dpiFile = signal<FileAlert | null>(null);
   readonly n = formatNumber;
@@ -80,30 +79,6 @@ export class QualityBoxDetailComponent implements OnInit {
       files: files.length || header?.fileCount || 0,
       pages: files.length ? files.reduce((sum, file) => sum + (file.pages ?? 0), 0) : header?.totalPages ?? 0,
     };
-  });
-
-  readonly startBlocker = computed(() => {
-    const header = this.header();
-    if (!header) return 'Cargando la caja…';
-    if (this.readMode()) return 'Modo lectura: solo el usuario de calidad asignado puede iniciar el procesamiento.';
-    if (header.state === 'completed') return 'La caja ya está finalizada.';
-    if (header.state === 'in-progress') return 'El procesamiento ya está iniciado.';
-    if (!this.recordsLoaded()) return 'Espera a que terminen de cargar las validaciones.';
-    if (this.blockingFiles().length) return `Hay ${this.blockingFiles().length} expediente(s) TIFF o no PDF que bloquean la caja.`;
-    return '';
-  });
-
-  readonly closeBlocker = computed(() => {
-    const header = this.header();
-    if (!header) return 'Cargando la caja…';
-    if (this.readMode()) return 'Modo lectura: solo el usuario de calidad asignado puede finalizar la caja.';
-    if (header.state === 'completed') return 'La caja ya está finalizada.';
-    if (header.state !== 'in-progress') return 'Primero inicia el procesamiento.';
-    if (!this.recordsLoaded()) return 'Espera a que terminen de cargar las validaciones.';
-    if (this.blockingFiles().length) return `Hay ${this.blockingFiles().length} expediente(s) TIFF o no PDF que bloquean el cierre.`;
-    if (this.pendingDpi()) return `${this.pendingDpi()} expediente(s) con DPI bajo necesitan una excepción del coordinador.`;
-    if (header.canClose === false) return 'La caja no cumple las validaciones para finalizar.';
-    return '';
   });
 
   readonly timeline = computed<TimelineStep[]>(() => {
@@ -221,30 +196,6 @@ export class QualityBoxDetailComponent implements OnInit {
         map(pages => ({ id, pages })), catchError(() => of({ id, pages: null }))), 3),
       takeUntilDestroyed(this.destroyRef),
     ).subscribe(({ id, pages }) => patch(id, { pages, predictionsLoading: false }));
-  }
-
-  async review(action: 'start' | 'complete'): Promise<void> {
-    if (this.saving() || (action === 'start' ? this.startBlocker() : this.closeBlocker())) return;
-    if (action === 'complete') {
-      const accepted = await this.toast.confirm({
-        title: 'Finalizar caja',
-        message: `Se registrará el cierre de la caja ${this.boxCode} con ${this.n(this.rows().length)} expedientes. Después no podrás modificar su procesamiento.`,
-        confirmLabel: 'Finalizar caja',
-      });
-      if (!accepted) return;
-    }
-    this.saving.set(action);
-    this.api.qualityBoxReview(this.boxCode, action).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: () => {
-        this.saving.set(null);
-        this.toast.success(action === 'start' ? 'Procesamiento iniciado' : 'Caja finalizada', `Caja ${this.boxCode}`);
-        this.load();
-      },
-      error: error => {
-        this.saving.set(null);
-        this.toast.error(action === 'start' ? 'No se pudo iniciar el procesamiento' : 'No se pudo finalizar la caja', errorText(error, 'Intenta de nuevo.'));
-      },
-    });
   }
 
   async revoke(alert: FileAlert): Promise<void> {

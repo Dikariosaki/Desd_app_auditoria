@@ -77,9 +77,6 @@ export class ApiService {
     return this.http.get<QualityBoxSummary>(`/api/production/quality/boxes/${encodeURIComponent(box)}`);
   }
   qualityBoxOpen(box: string): Observable<void> { return this.http.post<void>(`/api/production/quality/boxes/${encodeURIComponent(box)}/open`, null); }
-  qualityBoxReview(box: string, action: 'start' | 'complete'): Observable<void> {
-    return this.http.post<void>(`/api/production/quality/boxes/${encodeURIComponent(box)}/${action}`, null);
-  }
   coordinatorDashboard(filters: { coordinatorUserId?: number; assignedUserId?: number; from?: string; to?: string }): Observable<CoordinatorDashboardMetrics> {
     let params = new HttpParams();
     for (const [key, value] of Object.entries(filters)) if (value !== undefined && value !== '') params = params.set(key, value);
@@ -189,6 +186,9 @@ export class ApiService {
 
   template(kind: 'inventory' | 'observations'): Observable<Blob> {
     return this.http.get(`/api/imports/template?kind=${kind}`, { responseType: 'blob' });
+  }
+  coordinatorRecordsTemplate(): Observable<Blob> {
+    return this.http.get('/api/production/assignments/coordinator-records', { responseType: 'blob' });
   }
   assignmentTemplate(): Observable<Blob> {
     return this.http.get('/api/production/assignments/template', { responseType: 'blob' });

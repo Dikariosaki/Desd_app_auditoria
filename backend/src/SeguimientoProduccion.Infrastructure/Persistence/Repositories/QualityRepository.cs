@@ -16,6 +16,7 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
 
     public async Task<QualityWorkPage> GetQualityWorkAsync(QualityWorkQuery query, int userId, CancellationToken cancellationToken)
     {
+        await WorkStateSync.RunAsync(db, cancellationToken);
         var sql = InventorySql.FilesCte + """
 
             SELECT id AS Id, ProcessingBoxKey AS Box, FileName, collection_id AS Collection,
@@ -161,6 +162,7 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
     public async Task<IReadOnlyList<QualityBoxSummary>> GetQualityBoxesAsync(int userId, string? query, string state,
         DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken)
     {
+        await WorkStateSync.RunAsync(db, cancellationToken);
         var records = await db.Entries.AsNoTracking().Include(entry => entry.Evidence)
             .Where(entry => entry.AssignedUserId == userId && entry.Box!.Code != "")
             .Where(entry => query == null || entry.Box!.Code.Contains(query) || entry.Id.Contains(query))
