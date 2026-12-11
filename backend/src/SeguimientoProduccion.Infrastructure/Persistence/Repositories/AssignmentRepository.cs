@@ -170,8 +170,8 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
             else if (row.Observation?.Length > 500) error = "La observación no puede superar 500 caracteres.";
             var userText = row.User.Trim();
             var destination = error is null
-                ? users.FirstOrDefault(user => int.TryParse(userText, out var id) ? user.Id == id
-                    : user.Username.Equals(userText, StringComparison.OrdinalIgnoreCase))
+                ? users.FirstOrDefault(user => user.Username.Equals(userText, StringComparison.OrdinalIgnoreCase))
+                    ?? (int.TryParse(userText, out var id) ? users.FirstOrDefault(user => user.Id == id) : null)
                 : null;
             if (error is null && destination is null) error = "El usuario no está activo como Usuario de calidad en esta empresa.";
 
@@ -408,8 +408,8 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
             else if (repeated.Contains(box)) error = "La caja aparece más de una vez en el archivo; ninguna de sus filas se aplicó.";
             else if (!boxNames.Contains(box)) error = "La caja no existe en esta empresa.";
             var destination = error is null
-                ? coordinators.FirstOrDefault(user => int.TryParse(userText, out var id) ? user.UserId == id
-                    : user.Username.Equals(userText, StringComparison.OrdinalIgnoreCase))
+                ? coordinators.FirstOrDefault(user => user.Username.Equals(userText, StringComparison.OrdinalIgnoreCase))
+                    ?? (int.TryParse(userText, out var id) ? coordinators.FirstOrDefault(user => user.UserId == id) : null)
                 : null;
             if (error is null && destination is null) error = "El coordinador no está activo con rol de Coordinador en esta empresa.";
             if (error is not null) { errors.Add(new(row.RowNumber, null, error)); continue; }

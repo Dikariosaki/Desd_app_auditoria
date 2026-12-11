@@ -12,4 +12,5 @@ public interface ICoordinatorRepository
     Task<IReadOnlyList<CoordinatorBoxSummary>> GetCoordinatorBoxesAsync(int? coordinatorUserId,
         int? assignedUserId, string assignmentState, string? query, DateTimeOffset? fromUtc, DateTimeOffset? toUtc,
         CancellationToken cancellationToken, bool pendingOnly = false);
+    Task<IReadOnlyList<CoordinatorRecordRow>> GetCoordinatorRecordsAsync(int coordinatorUserId, CancellationToken cancellationToken);
 }

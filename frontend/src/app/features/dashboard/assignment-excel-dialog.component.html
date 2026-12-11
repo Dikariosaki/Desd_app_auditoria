@@ -29,6 +29,7 @@
           <li><code>OBSERVACION</code> <span class="muted">opcional, queda en el historial</span></li>
         </ul>
       }
+      <p class="muted small">Tip: «Descargar mis cajas con ID» trae una fila por expediente de tus cajas; completa <code>USUARIO</code> (borra las filas que no quieras asignar) y súbelo.</p>
       <p class="callout">Las filas con error se rechazan una por una y las válidas se aplican. Si otra persona cambió la misma caja durante la carga, no se aplica ningún cambio y debes volver a subir el expediente.</p>
     </div>
   } @else {
@@ -71,8 +72,14 @@
   <ng-container modal-footer>
     @if (step() === 1) {
       <button type="button" class="btn btn-ghost" (click)="step.set(2)">Ya tengo la plantilla</button>
+      @if (kind() !== 'coordinator') {
+        <button type="button" class="btn btn-secondary" [disabled]="downloading()" (click)="downloadTemplate(true)"
+          title="Excel con las cajas y los ID que te asignaron; solo completa la columna USUARIO">
+          Descargar mis cajas con ID
+        </button>
+      }
       <button type="button" class="btn btn-primary" [class.is-loading]="downloading()" [disabled]="downloading()" (click)="downloadTemplate()">
-        Descargar plantilla
+        Descargar plantilla vacía
       </button>
     } @else {
       <button type="button" class="btn btn-secondary" [disabled]="uploading()" (click)="close()">{{ result() ? 'Cerrar' : 'Cancelar' }}</button>

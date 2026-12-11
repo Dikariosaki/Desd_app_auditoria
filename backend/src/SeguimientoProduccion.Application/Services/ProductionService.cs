@@ -462,6 +462,12 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
             normalized, userId, actor.UserId, clock.GetUtcNow(), cancellationToken, actor.UserId));
     }
 
+    public async Task<ServiceResult<IReadOnlyList<CoordinatorRecordRow>>> GetCoordinatorRecordsAsync(Actor actor,
+        CancellationToken cancellationToken) => !actor.IsQualityCoordinator
+        ? ServiceResult<IReadOnlyList<CoordinatorRecordRow>>.Fail("Solo el coordinador de calidad puede descargar sus cajas.", 403)
+        : ServiceResult<IReadOnlyList<CoordinatorRecordRow>>.Ok(
+            await coordinatorRepository.GetCoordinatorRecordsAsync(actor.UserId, cancellationToken));
+
     public async Task<ServiceResult<AssignmentImportSummary>> ImportAssignmentsAsync(string fileName,
         IReadOnlyList<AssignmentSpreadsheetRow> rows, Actor actor, CancellationToken cancellationToken)
     {

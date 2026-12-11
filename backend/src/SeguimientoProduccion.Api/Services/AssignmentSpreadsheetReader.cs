@@ -55,6 +55,34 @@ public sealed class AssignmentSpreadsheetReader
         return new(rows, []);
     }
 
+    /// <summary>Plantilla de asignación prellenada con las cajas y expedientes del coordinador; solo falta completar USUARIO.</summary>
+    public byte[] CreateCoordinatorRecordsTemplate(IReadOnlyList<CoordinatorRecordRow> records)
+    {
+        using var workbook = new XLWorkbook();
+        var sheet = workbook.Worksheets.Add("Asignaciones");
+        string[] headers = ["CAJA PROC", "ID", "USUARIO", "OBSERVACION"];
+        for (var index = 0; index < headers.Length; index++)
+        {
+            var cell = sheet.Cell(1, index + 1);
+            cell.Value = headers[index];
+            cell.Style.Font.Bold = true;
+            cell.Style.Fill.BackgroundColor = XLColor.FromHtml("#dbeafe");
+        }
+        for (var index = 0; index < records.Count; index++)
+        {
+            var row = index + 2;
+            sheet.Cell(row, 1).SetValue(records[index].Box);
+            sheet.Cell(row, 2).SetValue(records[index].Id);
+            sheet.Cell(row, 3).SetValue(records[index].AssignedUsername ?? "");
+        }
+        sheet.Column(3).Style.Fill.BackgroundColor = XLColor.FromHtml("#fef9c3");
+        sheet.SheetView.FreezeRows(1);
+        sheet.Columns().AdjustToContents(8, 48);
+        using var output = new MemoryStream();
+        workbook.SaveAs(output);
+        return output.ToArray();
+    }
+
     public byte[] CreateCoordinatorTemplate() => CreateAssignmentTemplate(coordinator: true);
 
     public byte[] CreateAssignmentTemplate(bool coordinator = false)

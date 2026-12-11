@@ -43,16 +43,16 @@ export class AssignmentExcelDialogComponent {
     this.closed.emit();
   }
 
-  downloadTemplate(): void {
+  downloadTemplate(withRecords = false): void {
     if (this.downloading()) return;
     this.downloading.set(true);
     const coordinator = this.kind() === 'coordinator';
-    (coordinator ? this.api.coordinatorAssignmentTemplate() : this.api.assignmentTemplate()).pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.downloading.set(false))).subscribe({
+    (coordinator ? this.api.coordinatorAssignmentTemplate() : withRecords ? this.api.coordinatorRecordsTemplate() : this.api.assignmentTemplate()).pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.downloading.set(false))).subscribe({
       next: blob => {
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
         link.href = url;
-        link.download = coordinator ? 'plantilla-coordinadores.xlsx' : 'plantilla-asignaciones.xlsx';
+        link.download = coordinator ? 'plantilla-coordinadores.xlsx' : withRecords ? 'cajas-asignadas.xlsx' : 'plantilla-asignaciones.xlsx';
         link.click();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
         this.toast.success('Plantilla descargada', 'Complétala y súbela en el paso 2.');
