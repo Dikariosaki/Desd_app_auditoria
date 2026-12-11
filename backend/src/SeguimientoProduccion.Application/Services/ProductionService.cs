@@ -40,8 +40,8 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
 
         var valid = rows.Where(row => !rejected.ContainsKey(row.RowNumber)).ToArray();
         var results = rows.Select(row => rejected.TryGetValue(row.RowNumber, out var reason)
-            ? new ImportRowResult(row.RowNumber, row.Id.Trim(), "Rechazado", reason)
-            : new ImportRowResult(row.RowNumber, row.Id.Trim(), "Cargado", "")).ToArray();
+            ? new ImportRowResult(row.RowNumber, row.Id.Trim(), "Rechazado", reason, row.ProcessingBox.Trim())
+            : new ImportRowResult(row.RowNumber, row.Id.Trim(), "Cargado", "", row.ProcessingBox.Trim())).ToArray();
         var rowErrors = results.Where(item => item.Status == "Rechazado")
             .Select(item => new ImportRowError(item.RowNumber, item.Id, item.Reason)).ToArray();
         if (valid.Length == 0)
@@ -118,9 +118,12 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         }
         var rowResults = rows.Select(row => badRows.Contains(row.RowNumber)
             ? new ImportRowResult(row.RowNumber, row.Id.Trim(), "Rechazado",
-                string.Join(" ", errors.Where(error => error.RowNumber == row.RowNumber).Select(error => error.Message)))
+                string.Join(" ", errors.Where(error => error.RowNumber == row.RowNumber).Select(error => error.Message)),
+                BoxOf(row.Id))
             : new ImportRowResult(row.RowNumber, row.Id.Trim(), "Cargado",
-                existing.Contains(row.Id.Trim()) ? "Observación registrada." : "El ID no está en el inventario; se registró como faltante.")).ToArray();
+                existing.Contains(row.Id.Trim()) ? "Observación registrada." : "El ID no está en el inventario; se registró como faltante.",
+                BoxOf(row.Id))).ToArray();
+        string? BoxOf(string id) => entriesById.TryGetValue(id.Trim(), out var found) ? found.ProcessingBox?.Trim() : null;
         return new(errors.Count == 0, "Observaciones", rows.Count, accepted.Length, rejectedCount, errors,
             accepted.Select(row => row.Id.Trim()).Where(id => !existing.Contains(id)).ToArray(), rowResults);
     }

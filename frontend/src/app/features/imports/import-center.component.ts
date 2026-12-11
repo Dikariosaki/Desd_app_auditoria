@@ -81,11 +81,11 @@ export class ImportCenterComponent {
   }
 
   /** Filas rechazadas (para la vista previa del resumen). */
-  rejected(): { rowNumber: number; id: string | null; reason: string }[] {
+  rejected(): { rowNumber: number; id: string | null; box: string | null; reason: string }[] {
     const report = this.result();
     if (!report) return [];
-    if (report.rows?.length) return report.rows.filter(row => row.status === 'Rechazado').map(row => ({ rowNumber: row.rowNumber, id: row.id, reason: row.reason }));
-    return report.errors.map(item => ({ rowNumber: item.rowNumber, id: item.id, reason: item.message }));
+    if (report.rows?.length) return report.rows.filter(row => row.status === 'Rechazado').map(row => ({ rowNumber: row.rowNumber, id: row.id, box: row.box ?? null, reason: row.reason }));
+    return report.errors.map(item => ({ rowNumber: item.rowNumber, id: item.id, box: null, reason: item.message }));
   }
 
   /** Reporte CSV (UTF-8 con BOM, separador «;» para Excel en español) de las filas cargadas y rechazadas. */
@@ -93,11 +93,11 @@ export class ImportCenterComponent {
     const report = this.result();
     if (!report) return;
     const rows = report.rows?.length ? report.rows
-      : report.errors.map(item => ({ rowNumber: item.rowNumber, id: item.id, status: 'Rechazado' as const, reason: item.message }));
+      : report.errors.map(item => ({ rowNumber: item.rowNumber, id: item.id, box: null as string | null, status: 'Rechazado' as const, reason: item.message }));
     if (!rows.length) return;
     const cell = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`;
-    const lines = [['Fila', 'ID', 'Estado', 'Motivo'].map(cell).join(';'),
-      ...rows.map(row => [row.rowNumber, row.id, row.status, row.reason].map(cell).join(';'))];
+    const lines = [['Fila', 'ID', 'Caja', 'Estado', 'Motivo'].map(cell).join(';'),
+      ...rows.map(row => [row.rowNumber, row.id, row.box, row.status, row.reason].map(cell).join(';'))];
     const url = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement('a');
     link.href = url;

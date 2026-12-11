@@ -24,15 +24,13 @@
   [subtitle]="busy() ? (fileName() || '') : (result()?.kind ?? '')">
   @if (busy()) {
     <div class="load-progress" role="status" aria-live="polite">
-      <div class="ring" [class.is-spinning]="progress() >= 100" role="progressbar" aria-label="Progreso de la carga"
-        aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="progress() < 100 ? progress() : null">
+      <div class="ring is-spinning" role="progressbar" aria-label="Procesando la carga">
         <svg viewBox="0 0 120 120" aria-hidden="true">
           <circle class="ring-track" cx="60" cy="60" r="52" />
           <circle class="ring-value" cx="60" cy="60" r="52" [style.stroke-dashoffset]="ringOffset()" />
         </svg>
         <div class="ring-label">
-          @if (progress() < 100) { <strong>{{ progress() }}<small>%</small></strong><span>Subiendo</span> }
-          @else { <span class="ring-wait">Procesando</span> }
+          <span class="ring-wait">{{ progress() < 100 ? 'Subiendo' : 'Procesando' }}</span>
         </div>
       </div>
       <ol class="phases" aria-label="Etapas">
@@ -62,8 +60,8 @@
         <h3>Filas no cargadas</h3>
         <div class="rejected-wrap" role="region" aria-label="Filas no cargadas" tabindex="0">
           <table class="rejected-table">
-            <thead><tr><th scope="col">Fila</th><th scope="col">ID</th><th scope="col">Motivo</th></tr></thead>
-            <tbody><tr *ngFor="let item of list | slice:0:50"><td>{{ item.rowNumber || '—' }}</td><td><code>{{ item.id || '—' }}</code></td><td>{{ item.reason }}</td></tr></tbody>
+            <thead><tr><th scope="col">Fila</th><th scope="col">ID</th><th scope="col">Caja</th><th scope="col">Motivo</th></tr></thead>
+            <tbody><tr *ngFor="let item of list | slice:0:50"><td>{{ item.rowNumber || '—' }}</td><td><code>{{ item.id || '—' }}</code></td><td>{{ item.box || '—' }}</td><td>{{ item.reason }}</td></tr></tbody>
           </table>
         </div>
         <p *ngIf="list.length > 50" class="muted">Se muestran 50 de {{ list.length }}; el reporte CSV trae todas.</p>

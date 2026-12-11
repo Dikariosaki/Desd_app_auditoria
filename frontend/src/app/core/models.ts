@@ -285,7 +285,7 @@ export interface ImportSummary {
   rows?: ImportRowResult[];
 }
 
-export interface ImportRowResult { rowNumber: number; id: string | null; status: 'Cargado' | 'Rechazado'; reason: string; }
+export interface ImportRowResult { rowNumber: number; id: string | null; status: 'Cargado' | 'Rechazado'; reason: string; box?: string | null; }
 
 export interface AssignmentImportSummary {
   acceptedRows: number;
