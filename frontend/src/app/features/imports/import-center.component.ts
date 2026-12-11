@@ -25,6 +25,9 @@ export class ImportCenterComponent {
   readonly dialogOpen = signal(false);
   /** Porcentaje de subida (0-100); al llegar a 100 el servidor sigue validando y guardando. */
   readonly progress = signal(0);
+  readonly fileName = signal('');
+  /** Desplazamiento del trazo del anillo: circunferencia (r=52) menos el avance. */
+  ringOffset(): number { return 326.73 * (1 - Math.min(this.progress(), 100) / 100); }
   readonly inventoryTemplateLoading = signal(false);
   readonly notesTemplateLoading = signal(false);
 

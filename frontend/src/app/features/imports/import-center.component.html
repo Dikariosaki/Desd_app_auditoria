@@ -20,17 +20,37 @@
 </article>
 
 <app-modal [open]="dialogOpen()" [busy]="busy()" (closed)="closeDialog()"
-  [title]="busy() ? 'Cargando archivo…' : 'Resultado de la carga'"
-  [subtitle]="result()?.kind ?? ''">
+  [title]="busy() ? 'Cargando archivo' : 'Resultado de la carga'"
+  [subtitle]="busy() ? (fileName() || '') : (result()?.kind ?? '')">
   @if (busy()) {
     <div class="load-progress" role="status" aria-live="polite">
-      <div class="progress-bar" role="progressbar" aria-label="Progreso de la carga" aria-valuemin="0" aria-valuemax="100"
-        [attr.aria-valuenow]="progress() < 100 ? progress() : null" [class.is-indeterminate]="progress() >= 100">
-        <span [style.width.%]="progress() < 100 ? progress() : 100"></span>
+      <div class="ring" [class.is-spinning]="progress() >= 100" role="progressbar" aria-label="Progreso de la carga"
+        aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="progress() < 100 ? progress() : null">
+        <svg viewBox="0 0 120 120" aria-hidden="true">
+          <circle class="ring-track" cx="60" cy="60" r="52" />
+          <circle class="ring-value" cx="60" cy="60" r="52" [style.stroke-dashoffset]="ringOffset()" />
+        </svg>
+        <div class="ring-label">
+          @if (progress() < 100) { <strong>{{ progress() }}<small>%</small></strong><span>Subiendo</span> }
+          @else { <span class="ring-wait">Procesando</span> }
+        </div>
       </div>
-      <p>{{ progress() < 100 ? 'Subiendo archivo… ' + progress() + ' %' : 'Validando filas y guardando en la base de datos…' }}</p>
+      <ol class="phases" aria-label="Etapas">
+        <li [class.is-done]="progress() >= 100" [class.is-active]="progress() < 100"><span></span>Subir el archivo</li>
+        <li [class.is-active]="progress() >= 100"><span></span>Validar filas y guardar</li>
+        <li><span></span>Generar el reporte</li>
+      </ol>
+      <p class="muted">No cierres esta ventana hasta que termine.</p>
     </div>
   } @else if (result(); as report) {
+    <div class="result-head" [class.is-ok]="report.rejectedRows === 0" [class.is-partial]="report.acceptedRows > 0 && report.rejectedRows > 0" [class.is-fail]="report.acceptedRows === 0">
+      <span class="result-icon" aria-hidden="true">{{ report.rejectedRows === 0 ? '✓' : report.acceptedRows > 0 ? '!' : '✕' }}</span>
+      <div>
+        <strong>{{ report.rejectedRows === 0 ? 'Carga completa' : report.acceptedRows > 0 ? 'Carga parcial' : 'No se cargó ninguna fila' }}</strong>
+        <p>{{ report.acceptedRows }} de {{ report.totalRows || report.acceptedRows + report.rejectedRows }} filas se cargaron.
+          {{ report.rejectedRows ? 'Descarga el reporte para ver el motivo de cada una.' : '' }}</p>
+      </div>
+    </div>
     <div class="load-summary" role="status">
       <div class="summary-stat summary-stat--success"><span>Cargadas</span><strong>{{ report.acceptedRows }}</strong></div>
       <div class="summary-stat" [class.summary-stat--danger]="report.rejectedRows > 0"><span>No cargadas</span><strong>{{ report.rejectedRows }}</strong></div>
@@ -38,15 +58,20 @@
     </div>
     <p *ngIf="report.missingIds?.length" class="muted">{{ report.missingIds?.length }} IDs no estaban en el inventario y se registraron como faltantes.</p>
     <ng-container *ngIf="rejected() as list">
-      <h3 *ngIf="list.length">Filas no cargadas y motivo</h3>
-      <ul class="rejected-list" *ngIf="list.length">
-        <li *ngFor="let item of list | slice:0:50"><strong *ngIf="item.rowNumber">Fila {{ item.rowNumber }}</strong> <code *ngIf="item.id">{{ item.id }}</code> · {{ item.reason }}</li>
-      </ul>
-      <p *ngIf="list.length > 50" class="muted">Se muestran 50 de {{ list.length }}; el reporte CSV trae todas.</p>
+      <ng-container *ngIf="list.length">
+        <h3>Filas no cargadas</h3>
+        <div class="rejected-wrap" role="region" aria-label="Filas no cargadas" tabindex="0">
+          <table class="rejected-table">
+            <thead><tr><th scope="col">Fila</th><th scope="col">ID</th><th scope="col">Motivo</th></tr></thead>
+            <tbody><tr *ngFor="let item of list | slice:0:50"><td>{{ item.rowNumber || '—' }}</td><td><code>{{ item.id || '—' }}</code></td><td>{{ item.reason }}</td></tr></tbody>
+          </table>
+        </div>
+        <p *ngIf="list.length > 50" class="muted">Se muestran 50 de {{ list.length }}; el reporte CSV trae todas.</p>
+      </ng-container>
     </ng-container>
   }
   <ng-container modal-footer>
-    <button type="button" class="btn btn-secondary" *ngIf="!busy() && result()" (click)="downloadReport()">Descargar reporte CSV</button>
-    <button type="button" class="btn btn-primary" [disabled]="busy()" (click)="closeDialog()">{{ busy() ? 'Procesando…' : 'Cerrar' }}</button>
+    <button type="button" class="btn btn-primary" *ngIf="!busy() && result()" (click)="downloadReport()">Descargar reporte CSV</button>
+    <button type="button" class="btn btn-ghost" [disabled]="busy()" (click)="closeDialog()">{{ busy() ? 'Procesando…' : 'Cerrar' }}</button>
   </ng-container>
 </app-modal>
