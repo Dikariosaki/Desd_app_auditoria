@@ -21,7 +21,7 @@
 
   <div class="toolbar">
     <form class="filters" (ngSubmit)="load()" aria-label="Filtros de cajas">
-      <div class="form-row"><label for="box-query">Caja PROC</label>
+      <div class="form-row form-row--search"><label for="box-query">Caja PROC</label>
         <input id="box-query" name="query" type="search" [(ngModel)]="query" maxlength="250" placeholder="Buscar caja"></div>
       <div class="form-row"><span class="field-label" id="box-state-label">Estado</span><mat-form-field class="filter-select" appearance="outline" subscriptSizing="dynamic"><mat-select appSearchableSelect panelClass="dashboard-filter-panel" [attr.aria-labelledby]="'box-state-label'" name="state" [(ngModel)]="state" (ngModelChange)="load()">
           <mat-option value="all">Todas</mat-option><mat-option value="unassigned">Sin coordinador</mat-option><mat-option value="assigned">Con coordinador</mat-option>
@@ -46,12 +46,12 @@
         </mat-select></mat-form-field></div>
       <button type="button" class="btn btn-primary" [class.is-loading]="busy()" [disabled]="!canAssign()" (click)="assign()">Asignar</button>
       <button type="button" class="btn btn-secondary" [disabled]="selected().size === 0 || busy()" (click)="unassign()">Quitar coordinador</button>
-    </div>
     @if (coordinators().length === 0) {
       <p class="callout selection-note">No hay coordinadores activos en este producto. Crea o activa un usuario con rol Coordinador de calidad.</p>
     } @else {
       <p class="selection-note">Máximo {{ n(limit) }} cajas por operación.</p>
     }
+    </div>
     @if (outcomes().length) {
       <ul class="inline-alert inline-alert--warning outcome-list selection-note" role="alert">
         @for (item of outcomes(); track item.boxCode) { <li><code>{{ item.boxCode }}</code> · {{ statusText(item.status) }}</li> }
