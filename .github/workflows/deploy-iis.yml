@@ -21,6 +21,8 @@ jobs:
     steps:
       - name: Checkout source on GitHub-hosted runner
         uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256   # el repositorio usa SHA-256; checkout@v4 crea SHA-1 por defecto
 
       - name: Check IIS deployment script in disposable folders
         shell: powershell
@@ -38,6 +40,8 @@ jobs:
     steps:
       - name: Checkout source on GitHub-hosted runner
         uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256   # el repositorio usa SHA-256; checkout@v4 crea SHA-1 por defecto
 
       - name: Set up .NET SDK
         uses: actions/setup-dotnet@v4
