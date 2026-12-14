@@ -66,8 +66,9 @@ guardará en `applicationHost.config` para que no se pierda al copiar una versi�
 ## 6. Despliegue automático (GitHub Actions)
 
 Cada `push` a `main` ejecuta `.github/workflows/deploy-iis.yml`: compila en GitHub, prueba el script
-y publica desde un runner instalado en el servidor. Solo detiene la API de DESD (`app_offline.htm`),
-no usa `iisreset`; si algo falla, restaura la versión anterior.
+y publica desde un runner instalado en el servidor, igual que en PYS: ejecuta `iisreset` (detiene **todos** los
+sitios del servidor mientras copia) y, si la cuenta del runner no tiene permiso, detiene solo la API con
+`app_offline.htm`. Si algo falla, restaura la versión anterior.
 
 Preparación (una vez):
 

@@ -30,6 +30,11 @@ function Invoke-WebRequest {
     return [pscustomobject]@{ StatusCode = 200; Content = (@{ service = 'SeguimientoProduccion.Api'; status = 'ok'; deploymentId = $id } | ConvertTo-Json) }
 }
 
+# Keep deployment checks isolated from IIS on the Windows runner executing them.
+function iisreset {
+    $global:LASTEXITCODE = 0
+}
+
 function robocopy {
     $arguments = @($args)
     $context = $global:DeployCheckContext
