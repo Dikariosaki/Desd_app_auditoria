@@ -13,7 +13,8 @@ public sealed class ProductionEntry
     public int BoxId { get; set; }
     public ProductionBox? Box { get; set; }
     public ProductionImport? Import { get; set; }
-    public string ReceptionDateRaw { get; set; } = "";
+    /// <summary>Texto original de la fecha de recepción; solo se guarda cuando no se pudo interpretar (si no, NULL).</summary>
+    public string? ReceptionDateRaw { get; set; }
     public DateOnly? ReceptionDate { get; set; }
     /// <summary>Caja PYS (vive en <see cref="ProductionBox"/>).</summary>
     public string PysBox { get => Box?.PysBox ?? pysBox; set { pysBox = value; (Box ??= new ProductionBox { Code = processingBox }).PysBox = value; } }

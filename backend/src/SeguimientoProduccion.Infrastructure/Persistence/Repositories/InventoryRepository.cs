@@ -30,17 +30,13 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
 
             WITH ProcessedFiles AS
             (
-                SELECT scopedFile.FileId, COUNT(DISTINCT CASE WHEN page.Number BETWEEN 1 AND scopedFile.Pages
-                                                        THEN page.Number END) AS Processed,
-                       COUNT(duplicate.id) AS Duplicates
+                -- Páginas procesadas = filas de result_page (una por página); duplicados = pares de result_duplicate.
+                SELECT scopedFile.FileId,
+                       (SELECT COUNT(*) FROM dbo.result_page page
+                        WHERE page.result_file_id = scopedFile.FileId AND page.pagina BETWEEN 1 AND scopedFile.Pages) AS Processed,
+                       (SELECT COUNT(*) FROM dbo.result_duplicate duplicate
+                        WHERE duplicate.result_file_id = scopedFile.FileId) AS Duplicates
                 FROM #production_files scopedFile
-                JOIN dbo.result_item item ON item.empresa_id = @empresaId AND item.result_id = scopedFile.result_id
-                                         AND item.result_file_id = scopedFile.FileId
-                CROSS APPLY (VALUES (TRY_CONVERT(int, JSON_VALUE(
-                    CASE WHEN ISJSON(item.[data]) = 1 THEN item.[data] END, '$.pagina')))) page(Number)
-                LEFT JOIN dbo.result_duplicate duplicate
-                    ON duplicate.empresa_id = item.empresa_id AND duplicate.result_item_id = item.id
-                GROUP BY scopedFile.FileId
             ), FileProgress AS
             (
                 SELECT scopedFile.*, COALESCE(p.Processed, 0) AS Processed, COALESCE(p.Duplicates, 0) AS Duplicates
@@ -218,7 +214,8 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
             SELECT CONVERT(bit, CASE WHEN entry.BoxPending = 0 THEN 1 ELSE 0 END) AS BoxCompleted,
                    CONVERT(bit, CASE WHEN entry.EvidenceStatus = 'COMPLETED' THEN 1 ELSE 0 END) AS FileProcessed,
                    entry.ProcessingBoxKey AS ProcessingBox, entry.pys_box AS PysBox, p.codigo AS RecordId,
-                   p.reception_date_raw AS ReceptionDate, p.series_or_subseries AS Series, p.storage_unit AS StorageUnit,
+                   COALESCE(p.reception_date_raw, CONVERT(nvarchar(10), p.reception_date, 103), N'') AS ReceptionDate,
+                   p.series_or_subseries AS Series, p.storage_unit AS StorageUnit,
                    p.record_type AS RecordType, p.record_number AS RecordNumber, p.observations AS Observations,
                    p.additional AS Additional, p.leader_name AS Leader, u.username AS AssignedTo,
                    entry.result_id AS ResultId, entry.collection_id AS CollectionId, entry.EvidenceStatus AS LoadStatus,
@@ -249,22 +246,13 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
                    CONVERT(datetime2, f.created_at) AS CreatedAt, f.file_format AS FileFormat,
                    TRY_CONVERT(float, f.dpi_x) AS DpiX, TRY_CONVERT(float, f.dpi_y) AS DpiY,
                    TRY_CONVERT(bit, f.has_ocr) AS HasOcr, CONVERT(nvarchar(250), f.compression) AS Compression,
-                   CASE WHEN overrideEvent.action = 'DPI_OVERRIDE_APPROVED' THEN link.dpi_ok_by END AS DpiApprovedByUserId,
-                   CASE WHEN overrideEvent.action = 'DPI_OVERRIDE_APPROVED' THEN link.dpi_ok_at END AS DpiApprovedAtUtc,
-                   CASE WHEN overrideEvent.action = 'DPI_OVERRIDE_APPROVED' THEN link.dpi_ok_motivo END AS DpiApprovalReason,
+                   link.dpi_ok_by AS DpiApprovedByUserId, link.dpi_ok_at AS DpiApprovedAtUtc,
+                   link.dpi_ok_motivo AS DpiApprovalReason,
                    f.empresa_id AS EmpresaId
             FROM dbo.result_file f
             {AuditFileKeys.Sql}
             LEFT JOIN dbo.production_file_link link ON link.result_file_id = f.id
             LEFT JOIN dbo.production_record linked ON linked.id = link.record_id
-            OUTER APPLY (
-                SELECT TOP (1) e.action
-                FROM dbo.activity_event e
-                WHERE e.empresa_id = f.empresa_id AND e.result_file_id = f.id
-                  AND e.production_record_id = @recordId
-                  AND e.action IN ('DPI_OVERRIDE_APPROVED', 'DPI_OVERRIDE_REVOKED')
-                ORDER BY e.occurred_at DESC, e.id DESC
-            ) overrideEvent
             WHERE f.empresa_id = @empresaId AND f.result_id = @resultId
               AND (linked.codigo = @recordId OR (link.result_file_id IS NULL
                    AND TRIM(fileKey.Value) COLLATE Latin1_General_100_CI_AS = @recordId COLLATE Latin1_General_100_CI_AS))
@@ -306,10 +294,9 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
             var offset = (batch - 1) * pageSize;
             var count = Math.Min(pageSize, pageCount - offset);
             if (count <= 0) return [];
-            var predictions = await db.AuditResultPredictions.AsNoTracking()
-                .Where(p => p.ResultId == resultId && p.ResultFileId == fileId && p.Page > offset && p.Page <= offset + count)
-                .GroupBy(p => p.Page)
-                .Select(g => g.OrderByDescending(p => p.Id).First())
+            var predictions = await db.AuditResultPages.AsNoTracking()
+                .Where(p => p.ResultFileId == fileId && p.File!.ResultId == resultId && !p.Failed
+                    && p.Page > offset && p.Page <= offset + count)
                 .ToListAsync(cancellationToken);
             var byPage = predictions.ToDictionary(p => p.Page, p => new AuditResultPageRow(p.Page,
                 p.Rotation, p.RotationConfidence, p.Inclination, p.InclinationConfidence, p.Crop, p.CropConfidence,
@@ -321,9 +308,9 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
                     prediction is null ? "Pendiente de revisión" : "Revisada", prediction);
             }).Where(row => !pendingOnly || row.Prediction is null).ToArray();
         }
-        var predictedPages = await db.AuditResultPredictions.AsNoTracking()
-            .Where(prediction => prediction.ResultId == resultId && prediction.ResultFileId == fileId)
-            .Select(prediction => prediction.Page).Distinct().ToListAsync(cancellationToken);
+        var predictedPages = await db.AuditResultPages.AsNoTracking()
+            .Where(page => page.ResultFileId == fileId && page.File!.ResultId == resultId && !page.Failed)
+            .Select(page => page.Page).ToListAsync(cancellationToken);
         var predicted = predictedPages.ToHashSet();
         return Enumerable.Range(1, pageCount)
             .Where(page => !pendingOnly || !predicted.Contains(page))
@@ -361,34 +348,12 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
                           AND s.total_items_processed >= s.total_items_expected THEN 1 ELSE 0 END
             )) success(AllExpectedItemsProcessed)
             CROSS APPLY (
-                SELECT COUNT(*) AS PagesProcessed, COALESCE(SUM(HasPrediction), 0) AS PagesSucceeded
-                FROM (
-                    SELECT FileId, Page, MAX(HasPrediction) AS HasPrediction
-                    FROM (
-                        SELECT p.result_file_id AS FileId, p.pagina AS Page, 1 AS HasPrediction
-                        FROM dbo.result_prediction p
-                        JOIN dbo.result_file f ON f.empresa_id = p.empresa_id AND f.id = p.result_file_id
-                                              AND f.result_id = r.id
-                        WHERE p.empresa_id = r.empresa_id AND p.result_id = r.id
-                        UNION ALL
-                        SELECT f.id, TRY_CONVERT(int, JSON_VALUE(i.[data], '$.pagina')), 0
-                        FROM dbo.result_item i
-                        CROSS APPLY (
-                            SELECT MIN(candidateFile.id) AS Id
-                            FROM dbo.result_file candidateFile
-                            WHERE candidateFile.empresa_id = i.empresa_id AND candidateFile.result_id = r.id
-                              AND (candidateFile.id = i.result_file_id OR (
-                                  i.result_file_id IS NULL AND i.result_id = r.id AND candidateFile.task_id = i.task_id
-                                  AND candidateFile.filename = COALESCE(JSON_VALUE(i.[data], '$.nombre_archivo'),
-                                                               JSON_VALUE(i.[data], '$.filename'))
-                              ))
-                            HAVING COUNT(*) = 1
-                        ) f
-                        WHERE i.empresa_id = r.empresa_id AND (i.result_id IS NULL OR i.result_id = r.id)
-                    ) candidates
-                    WHERE Page IS NOT NULL
-                    GROUP BY FileId, Page
-                ) distinct_pages
+                -- result_page tiene una fila por página procesada; fallo = 0 es una página con predicción.
+                SELECT COUNT(*) AS PagesProcessed,
+                       COALESCE(SUM(CASE WHEN page.fallo = 0 THEN 1 ELSE 0 END), 0) AS PagesSucceeded
+                FROM dbo.result_file f
+                JOIN dbo.result_page page ON page.result_file_id = f.id
+                WHERE f.empresa_id = r.empresa_id AND f.result_id = r.id
             ) progress
             WHERE r.empresa_id = {db.CurrentEmpresaId} AND r.deleted_at IS NULL
                 AND r.id IN (SELECT CONVERT(int, [value]) FROM OPENJSON({System.Text.Json.JsonSerializer.Serialize(resultIds)}))

@@ -351,26 +351,14 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
         try
         {
             await db.SaveChangesAsync(cancellationToken);
-            if (db.Database.IsRelational())
-            {
-                var actorName = await db.Users.IgnoreQueryFilters().Where(user => user.Id == changedByUserId)
-                    .Select(user => user.Username).SingleAsync(cancellationToken);
-                var action = coordinatorUserId is null ? "COORDINATOR_UNASSIGNED" : "COORDINATOR_ASSIGNED";
-                var target = coordinatorUserId?.ToString() ?? boxCode;
-                await db.Database.ExecuteSqlInterpolatedAsync($"""
-                    INSERT dbo.activity_event(occurred_at, actor_id, actor_name, action, target_id, http_status,
-                        event_source, empresa_id, box_code)
-                    VALUES ({now.UtcDateTime}, {changedByUserId}, {actorName}, {action}, {target}, 200,
-                        'HTTP', {db.CurrentEmpresaId}, {boxCode})
-                    """, cancellationToken);
-                if (released > 0)
-                    await db.Database.ExecuteSqlInterpolatedAsync($"""
-                        INSERT dbo.activity_event(occurred_at, actor_id, actor_name, action, target_id, http_status,
-                            event_source, empresa_id, box_code)
-                        VALUES ({now.UtcDateTime}, {changedByUserId}, {actorName}, 'QUALITY_UNASSIGNED', {released.ToString()}, 200,
-                            'HTTP', {db.CurrentEmpresaId}, {boxCode})
-                        """, cancellationToken);
-            }
+            var boxId = changing[0].BoxId;
+            db.Events.Add(ProductionEvents.ForAction(
+                coordinatorUserId is null ? ProductionEventActions.CoordinatorUnassigned : ProductionEventActions.CoordinatorAssigned,
+                changedByUserId, now, boxId: boxId, targetUserId: coordinatorUserId));
+            if (released > 0)
+                db.Events.Add(ProductionEvents.ForAction(ProductionEventActions.QualityUnassigned, changedByUserId, now,
+                    boxId: boxId, text: released.ToString()));
+            await db.SaveChangesAsync(cancellationToken);
             if (transaction is not null) await transaction.CommitAsync(cancellationToken);
             return "assigned";
         }

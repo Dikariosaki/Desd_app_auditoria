@@ -73,7 +73,8 @@ public sealed class ImportRepository(ProductionDbContext db) : IImportRepository
     {
         var batch = await db.Imports.AsNoTracking().SingleOrDefaultAsync(item => item.Id == importId, cancellationToken);
         if (batch is null) return [];
-        var events = await db.Events.AsNoTracking().Where(item => item.TargetUserId == null && item.UserId == batch.ImportedByUserId
+        var events = await db.Events.AsNoTracking().Where(item => item.TargetUserId == null && item.Action == null
+            && item.UserId == batch.ImportedByUserId
             && item.At == batch.ImportedAt).OrderBy(item => item.Id).ToListAsync(cancellationToken);
         var recordIds = events.Where(item => item.RecordId != null).Select(item => item.RecordId!.Value).Distinct().ToArray();
         var codes = await db.Entries.AsNoTracking().Where(entry => recordIds.Contains(entry.RecordId))

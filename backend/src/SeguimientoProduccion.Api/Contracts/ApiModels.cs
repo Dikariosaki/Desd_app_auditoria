@@ -47,7 +47,9 @@ public sealed record ProductionRecordResponse(
     DateTimeOffset? WorkStartedAt, DateTimeOffset? WorkCompletedAt, double? ProcessingMinutes, LoadEvidence? Evidence)
 {
     public static ProductionRecordResponse From(ProductionEntry record) => new(
-        record.Id, record.ReceptionDateRaw, record.ReceptionDate, record.PysBox, record.ProcessingBox,
+        record.Id,
+        record.ReceptionDateRaw ?? record.ReceptionDate?.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture) ?? "",
+        record.ReceptionDate, record.PysBox, record.ProcessingBox,
         record.SeriesOrSubseries, record.StorageUnit, record.Type, record.Number, record.Observations,
         record.Additional, record.LeaderName, record.AssignedUserId, record.Status,
         record.WorkStartedAt, record.WorkCompletedAt, record.ProcessingDuration?.TotalMinutes, record.Evidence);

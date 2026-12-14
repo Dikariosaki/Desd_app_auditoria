@@ -16,6 +16,18 @@ internal static class ProductionEvents
             UserId = note.CreatedByUserId, Text = note.Text, IsMissing = note.Kind == "Missing"
         };
 
+    /// <summary>
+    /// Evento de caja, coordinador o DPI (<see cref="ProductionEventActions"/>). Antes se escribía en activity_event,
+    /// que es de la API. La empresa la pone SaveChanges.
+    /// </summary>
+    public static ProductionEvent ForAction(string action, int userId, DateTimeOffset at, long? recordId = null,
+        int? boxId = null, int? resultFileId = null, int? targetUserId = null, string? text = null) =>
+        new()
+        {
+            Action = action, UserId = userId, At = at, RecordId = recordId, BoxId = boxId, ResultFileId = resultFileId,
+            TargetUserId = targetUserId, Text = text
+        };
+
     public static ProductionNote ToNote(ProductionEvent item, string reference) =>
         new()
         {

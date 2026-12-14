@@ -261,7 +261,6 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
             && entry.AssignedUserId == userId, cancellationToken);
         if (record is null) return "unavailable";
         if (record.WorkOpenedAt is not null) return "unchanged";
-        var boxCode = record.ProcessingBox.Trim();
         await using var transaction = db.Database.IsRelational()
             ? await db.Database.BeginTransactionAsync(cancellationToken)
             : null;
@@ -275,17 +274,9 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
             return record.WorkOpenedAt is not null ? "unchanged" : "conflict";
         }
 
-        if (db.Database.IsRelational())
-        {
-            var username = await db.Users.IgnoreQueryFilters().Where(user => user.Id == userId)
-                .Select(user => user.Username).SingleAsync(cancellationToken);
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
-                INSERT dbo.activity_event(occurred_at, actor_id, actor_name, action, target_id, http_status,
-                    event_source, empresa_id, box_code, production_record_id)
-                VALUES ({openedAt.UtcDateTime}, {userId}, {username}, 'BOX_OPENED', {recordId}, 200,
-                    'HTTP', {db.CurrentEmpresaId}, {boxCode}, {recordId})
-                """, cancellationToken);
-        }
+        db.Events.Add(ProductionEvents.ForAction(ProductionEventActions.BoxOpened, userId, openedAt,
+            recordId: record.RecordId, boxId: record.BoxId));
+        await db.SaveChangesAsync(cancellationToken);
         if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         return "opened";
     }
@@ -312,17 +303,9 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
             if (transaction is not null) await transaction.RollbackAsync(cancellationToken);
             return "conflict";
         }
-        if (db.Database.IsRelational())
-        {
-            var username = await db.Users.IgnoreQueryFilters().Where(user => user.Id == userId)
-                .Select(user => user.Username).SingleAsync(cancellationToken);
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
-                INSERT dbo.activity_event(occurred_at, actor_id, actor_name, action, target_id, http_status,
-                    event_source, empresa_id, box_code, production_record_id)
-                VALUES ({openedAt.UtcDateTime}, {userId}, {username}, 'BOX_OPENED', {boxCode}, 200,
-                    'HTTP', {db.CurrentEmpresaId}, {boxCode}, {entries[0].Id})
-                """, cancellationToken);
-        }
+        db.Events.Add(ProductionEvents.ForAction(ProductionEventActions.BoxOpened, userId, openedAt,
+            recordId: entries[0].RecordId, boxId: entries[0].BoxId));
+        await db.SaveChangesAsync(cancellationToken);
         if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         return "opened";
     }
@@ -364,20 +347,14 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
             foreach (var entry in changed) await db.Entry(entry).ReloadAsync(cancellationToken);
             return "conflict";
         }
-        var action = complete ? "BOX_COMPLETED" : "BOX_STARTED";
-        var actorRecordId = changed[0].Id;
         var pendingInBox = complete ? await db.Entries.CountAsync(entry => entry.Box!.Code.Trim() == boxCode.Trim()
             && entry.WorkCompletedAt == null, cancellationToken) : 1;
-        if ((!complete || pendingInBox == 0) && db.Database.IsRelational())
+        if (!complete || pendingInBox == 0)
         {
-            var username = await db.Users.IgnoreQueryFilters().Where(user => user.Id == userId)
-                .Select(user => user.Username).SingleAsync(cancellationToken);
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
-                INSERT dbo.activity_event(occurred_at, actor_id, actor_name, action, target_id, http_status,
-                    event_source, empresa_id, box_code, production_record_id)
-                VALUES ({now.UtcDateTime}, {userId}, {username}, {action}, {boxCode}, 200,
-                    'HTTP', {db.CurrentEmpresaId}, {boxCode}, {actorRecordId})
-                """, cancellationToken);
+            db.Events.Add(ProductionEvents.ForAction(
+                complete ? ProductionEventActions.BoxCompleted : ProductionEventActions.BoxStarted, userId, now,
+                recordId: changed[0].RecordId, boxId: changed[0].BoxId));
+            await db.SaveChangesAsync(cancellationToken);
         }
         if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         return "saved";
@@ -417,17 +394,12 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
             var boxCode = entry.ProcessingBox.Trim();
             var shouldAudit = !complete || await db.Entries.CountAsync(row => row.Box!.Code.Trim() == boxCode
                 && row.WorkCompletedAt == null, cancellationToken) == 0;
-            if (shouldAudit && db.Database.IsRelational())
+            if (shouldAudit)
             {
-                var username = await db.Users.IgnoreQueryFilters().Where(user => user.Id == userId)
-                    .Select(user => user.Username).SingleAsync(cancellationToken);
-                var action = complete ? "BOX_COMPLETED" : "BOX_STARTED";
-                await db.Database.ExecuteSqlInterpolatedAsync($"""
-                    INSERT dbo.activity_event(occurred_at, actor_id, actor_name, action, target_id, http_status,
-                        event_source, empresa_id, box_code, production_record_id)
-                    VALUES ({now.UtcDateTime}, {userId}, {username}, {action}, {boxCode}, 200,
-                        'HTTP', {db.CurrentEmpresaId}, {boxCode}, {entry.Id})
-                    """, cancellationToken);
+                db.Events.Add(ProductionEvents.ForAction(
+                    complete ? ProductionEventActions.BoxCompleted : ProductionEventActions.BoxStarted, userId, now,
+                    recordId: entry.RecordId, boxId: entry.BoxId));
+                await db.SaveChangesAsync(cancellationToken);
             }
             if (transaction is not null) await transaction.CommitAsync(cancellationToken);
             return "saved";

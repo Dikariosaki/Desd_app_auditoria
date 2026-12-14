@@ -79,11 +79,11 @@ internal static class InventorySql
             ) auditFile
             OUTER APPLY
             (
-                SELECT CONVERT(int, COUNT(DISTINCT prediction.pagina)) AS PredictedPages
-                FROM dbo.result_prediction prediction
-                WHERE prediction.empresa_id = entry.empresa_id AND prediction.result_id = entry.result_id
-                  AND prediction.result_file_id = auditFile.FileId
-                  AND prediction.pagina BETWEEN 1 AND auditFile.Pages
+                -- auditFile ya es de la empresa; result_page tiene una fila por página (fallo = 0: con predicción).
+                SELECT CONVERT(int, COUNT(*)) AS PredictedPages
+                FROM dbo.result_page page
+                WHERE page.result_file_id = auditFile.FileId AND page.fallo = 0
+                  AND page.pagina BETWEEN 1 AND auditFile.Pages
             ) predictions
             WHERE entry.RecordMatches = 1 OR entry.result_id IS NOT NULL
         ), DashboardScope AS

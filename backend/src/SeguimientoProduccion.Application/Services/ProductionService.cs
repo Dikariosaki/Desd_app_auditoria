@@ -55,7 +55,10 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         };
         var entries = valid.Select(row => new ProductionEntry
         {
-            Id = row.Id.Trim(), ReceptionDateRaw = row.ReceptionDate.Trim(), ReceptionDate = ParseFullDate(row.ReceptionDate),
+            Id = row.Id.Trim(), ReceptionDate = ParseFullDate(row.ReceptionDate),
+            // La base solo guarda el texto cuando la fecha no se pudo interpretar.
+            ReceptionDateRaw = ParseFullDate(row.ReceptionDate) is null && !string.IsNullOrWhiteSpace(row.ReceptionDate)
+                ? row.ReceptionDate.Trim() : null,
             PysBox = row.PysBox, ProcessingBox = row.ProcessingBox, SeriesOrSubseries = row.SeriesOrSubseries,
             StorageUnit = row.StorageUnit, Type = row.Type, Number = row.Number, Observations = row.Observations,
             Additional = row.Additional, LeaderName = row.Leader,
@@ -575,7 +578,6 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         if (from > to || to == DateOnly.MaxValue)
             return ServiceResult<IReadOnlyList<CoordinatorAnalystLoad>>.Fail("El rango de fechas no es válido.", 400);
         coordinatorUserId = actor.UserId;
-            return ServiceResult<IReadOnlyList<CoordinatorAnalystLoad>>.Fail("El usuario no pertenece a la empresa activa.", 400);
         var (fromUtc, toUtc) = DateRange(from, to);
         return ServiceResult<IReadOnlyList<CoordinatorAnalystLoad>>.Ok(
             await coordinatorRepository.GetCoordinatorAnalystsAsync(coordinatorUserId, fromUtc, toUtc, cancellationToken));

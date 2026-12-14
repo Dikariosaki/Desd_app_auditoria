@@ -82,20 +82,20 @@ public sealed class AuditRepository(ProductionDbContext db) : IAuditRepository
             WHERE p.empresa_id = {db.CurrentEmpresaId} AND p.codigo = {recordId}
               AND NOT EXISTS (SELECT 1 FROM dbo.production_file_link l WHERE l.result_file_id = {fileId})
             """, cancellationToken);
-        var username = await db.Users.IgnoreQueryFilters().Where(user => user.Id == userId)
-            .Select(user => user.Username).SingleAsync(cancellationToken);
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT dbo.activity_event(occurred_at, actor_id, actor_name, action, target_id, http_status,
-                event_source, result_id, result_file_id, empresa_id, box_code, production_record_id)
-            SELECT {approvedAt.UtcDateTime}, {userId}, {username}, 'DPI_OVERRIDE_APPROVED', {recordId}, 200,
-                'HTTP', f.result_id, f.id, {db.CurrentEmpresaId}, TRIM(b.codigo), {recordId}
-            FROM dbo.result_file f
-            JOIN dbo.production_record p ON p.empresa_id = f.empresa_id AND p.codigo = {recordId}
-            JOIN dbo.production_box b ON b.id = p.box_id
-            WHERE f.empresa_id = {db.CurrentEmpresaId} AND f.id = {fileId}
-            """, cancellationToken);
+        await AddDpiEventAsync(ProductionEventActions.DpiOverrideApproved, fileId, recordId, userId, approvedAt, reason, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        await WorkStateSync.RunAsync(db, cancellationToken);
         return true;
+    }
+
+    private async Task AddDpiEventAsync(string action, int fileId, string recordId, int userId, DateTimeOffset at,
+        string? reason, CancellationToken cancellationToken)
+    {
+        var record = await db.Entries.AsNoTracking().Where(entry => entry.Id == recordId)
+            .Select(entry => new { entry.RecordId, entry.BoxId }).SingleAsync(cancellationToken);
+        db.Events.Add(ProductionEvents.ForAction(action, userId, at, recordId: record.RecordId, boxId: record.BoxId,
+            resultFileId: fileId, text: reason));
+        await db.SaveChangesAsync(cancellationToken);
     }
 
     public async Task<bool> RevokeDpiOverrideAsync(int fileId, string recordId, int userId,
@@ -105,10 +105,9 @@ public sealed class AuditRepository(ProductionDbContext db) : IAuditRepository
         if (!db.Database.IsRelational())
             return await SetDpiOverrideInMemoryAsync(fileId, recordId, null, null, null, cancellationToken);
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        var username = await db.Users.IgnoreQueryFilters().Where(user => user.Id == userId)
-            .Select(user => user.Username).SingleOrDefaultAsync(cancellationToken);
+        var userExists = await db.Users.IgnoreQueryFilters().AnyAsync(user => user.Id == userId, cancellationToken);
         var file = await db.AuditResultFiles.AsNoTracking().SingleOrDefaultAsync(candidate => candidate.Id == fileId, cancellationToken);
-        if (username is null || file is null) return false;
+        if (!userExists || file is null) return false;
         var isLinked = await db.Database.SqlQueryRaw<int>($"""
             SELECT COUNT(*) AS Value
             FROM dbo.result_file f
@@ -131,21 +130,12 @@ public sealed class AuditRepository(ProductionDbContext db) : IAuditRepository
             WHERE result_file_id = {fileId} AND dpi_ok_by IS NOT NULL
             """, cancellationToken);
         if (updated == 0) return false;
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT dbo.activity_event(occurred_at, actor_id, actor_name, action, target_id, http_status,
-                event_source, result_id, result_file_id, empresa_id, box_code, production_record_id)
-            SELECT {revokedAt.UtcDateTime}, {userId}, {username}, 'DPI_OVERRIDE_REVOKED', {recordId}, 200,
-                'HTTP', f.result_id, f.id, {db.CurrentEmpresaId}, TRIM(b.codigo), {recordId}
-            FROM dbo.result_file f
-            JOIN dbo.production_record p ON p.empresa_id = f.empresa_id AND p.codigo = {recordId}
-            JOIN dbo.production_box b ON b.id = p.box_id
-            WHERE f.empresa_id = {db.CurrentEmpresaId} AND f.id = {fileId}
-            """, cancellationToken);
+        await AddDpiEventAsync(ProductionEventActions.DpiOverrideRevoked, fileId, recordId, userId, revokedAt, null, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return true;
     }
 
-    /// <summary>Non-relational twin of the DPI override approve/revoke (no activity_event table there).</summary>
+    /// <summary>Non-relational twin of the DPI override approve/revoke (approval kept on the file entity).</summary>
     private async Task<bool> SetDpiOverrideInMemoryAsync(int fileId, string recordId, int? userId,
         DateTimeOffset? at, string? reason, CancellationToken cancellationToken)
     {
@@ -215,11 +205,10 @@ public sealed class AuditRepository(ProductionDbContext db) : IAuditRepository
             .ToListAsync(cancellationToken);
         var filesProcessed = latestStatuses.Sum(status => status.TotalFilesProcessed ?? 0);
         var itemsProcessed = latestStatuses.Sum(status => status.TotalItemsProcessed);
-        var predictedPages = await db.AuditResultPredictions.AsNoTracking()
-            .CountAsync(prediction => results.Any(result => result.Id == prediction.ResultId), cancellationToken);
+        var predictedPages = await db.AuditResultPages.AsNoTracking()
+            .CountAsync(page => !page.Failed && results.Any(result => result.Id == page.File!.ResultId), cancellationToken);
         var duplicates = await db.AuditResultDuplicates.AsNoTracking()
-            .CountAsync(duplicate => db.AuditResultItems.Any(item => item.Id == duplicate.ResultItemId
-                && item.ResultId != null && results.Any(result => result.Id == item.ResultId)), cancellationToken);
+            .CountAsync(duplicate => results.Any(result => result.Id == duplicate.File!.ResultId), cancellationToken);
         var failedCollections = latestStatuses.Count(status => status.Status == "FAILED");
         var activeCollections = latestStatuses.Count(status => status.Status != "FAILED" && status.Status != "COMPLETED");
 
@@ -239,8 +228,8 @@ public sealed class AuditRepository(ProductionDbContext db) : IAuditRepository
                 db.AuditResultFiles.Where(file => file.ResultId == result.Id).Sum(file => (int?)file.Pages) ?? 0,
                 db.AuditResultStatuses.Where(status => status.ResultId == result.Id).OrderByDescending(status => status.LastUpdated)
                     .ThenByDescending(status => status.Id).Select(status => status.TotalItemsProcessed).FirstOrDefault(),
-                db.AuditResultPredictions.Count(prediction => prediction.ResultId == result.Id),
-                db.AuditResultDuplicates.Count(duplicate => db.AuditResultItems.Any(item => item.Id == duplicate.ResultItemId && item.ResultId == result.Id))))
+                db.AuditResultPages.Count(page => !page.Failed && page.File!.ResultId == result.Id),
+                db.AuditResultDuplicates.Count(duplicate => duplicate.File!.ResultId == result.Id)))
             .Take(10).ToListAsync(cancellationToken);
 
         return new AuditResultsDashboard(collections, activeCollections, files, filesProcessed, items, itemsProcessed,
@@ -256,9 +245,9 @@ public sealed class AuditRepository(ProductionDbContext db) : IAuditRepository
         var files = await db.AuditResultFiles.AsNoTracking().Where(file => file.ResultId == resultId)
             .OrderBy(file => file.FileName).Select(file => new AuditResultFileRow(
                 file.Id, file.FileName, file.Pages, file.SizeBytes,
-                db.AuditResultPredictions.Count(prediction => prediction.ResultFileId == file.Id),
-                db.AuditResultItems.Count(item => item.ResultFileId == file.Id),
-                db.AuditResultDuplicates.Count(duplicate => db.AuditResultItems.Any(item => item.Id == duplicate.ResultItemId && item.ResultFileId == file.Id))))
+                db.AuditResultPages.Count(page => page.ResultFileId == file.Id && !page.Failed),
+                db.AuditResultPages.Count(page => page.ResultFileId == file.Id),
+                db.AuditResultDuplicates.Count(duplicate => duplicate.ResultFileId == file.Id)))
             .ToListAsync(cancellationToken);
         return files;
     }
@@ -269,11 +258,11 @@ public sealed class AuditRepository(ProductionDbContext db) : IAuditRepository
         var fileIsAccessible = await db.AuditResultFiles.AsNoTracking().AnyAsync(file => file.Id == fileId && file.ResultId == resultId
             && db.AuditResults.Any(result => result.Id == file.ResultId && result.DeletedAt == null && visibleUserIds.Contains(result.UserId)), cancellationToken);
         if (!fileIsAccessible) return null;
-        return await db.AuditResultPredictions.AsNoTracking().Where(prediction => prediction.ResultFileId == fileId && prediction.ResultId == resultId)
-            .OrderBy(prediction => prediction.Page)
-            .Select(prediction => new AuditResultPageRow(prediction.Page, prediction.Rotation, prediction.RotationConfidence,
-                prediction.Inclination, prediction.InclinationConfidence, prediction.Crop, prediction.CropConfidence,
-                prediction.Legibility, prediction.LegibilityConfidence, prediction.Blank, prediction.BlankConfidence,
-                prediction.InferenceTime)).ToListAsync(cancellationToken);
+        return await db.AuditResultPages.AsNoTracking().Where(page => page.ResultFileId == fileId && !page.Failed)
+            .OrderBy(page => page.Page)
+            .Select(page => new AuditResultPageRow(page.Page, page.Rotation, page.RotationConfidence,
+                page.Inclination, page.InclinationConfidence, page.Crop, page.CropConfidence,
+                page.Legibility, page.LegibilityConfidence, page.Blank, page.BlankConfidence,
+                page.InferenceTime)).ToListAsync(cancellationToken);
     }
 }

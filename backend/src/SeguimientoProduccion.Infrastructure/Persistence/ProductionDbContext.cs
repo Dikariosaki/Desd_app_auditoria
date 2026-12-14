@@ -14,9 +14,8 @@ public sealed class ProductionDbContext(DbContextOptions<ProductionDbContext> op
     public DbSet<EmpresaUsuario> EmpresaUsuarios => Set<EmpresaUsuario>();
     public DbSet<AuditResult> AuditResults => Set<AuditResult>();
     public DbSet<AuditResultFile> AuditResultFiles => Set<AuditResultFile>();
-    public DbSet<AuditResultItem> AuditResultItems => Set<AuditResultItem>();
     public DbSet<AuditResultStatus> AuditResultStatuses => Set<AuditResultStatus>();
-    public DbSet<AuditResultPrediction> AuditResultPredictions => Set<AuditResultPrediction>();
+    public DbSet<AuditResultPage> AuditResultPages => Set<AuditResultPage>();
     public DbSet<AuditResultDuplicate> AuditResultDuplicates => Set<AuditResultDuplicate>();
     public DbSet<ManagerUser> ManagerUsers => Set<ManagerUser>();
     public DbSet<ProductionEntry> Entries => Set<ProductionEntry>();
@@ -112,16 +111,6 @@ public sealed class ProductionDbContext(DbContextOptions<ProductionDbContext> op
             }
         });
 
-        modelBuilder.Entity<AuditResultItem>(entity =>
-        {
-            entity.ToTable("result_item", "dbo");
-            entity.HasKey(item => item.Id);
-            entity.Property(item => item.EmpresaId).HasColumnName("empresa_id");
-            entity.Property(item => item.Id).HasColumnName("id");
-            entity.Property(item => item.ResultId).HasColumnName("result_id");
-            entity.Property(item => item.ResultFileId).HasColumnName("result_file_id");
-        });
-
         modelBuilder.Entity<AuditResultStatus>(entity =>
         {
             entity.ToTable("result_status", "dbo");
@@ -137,42 +126,43 @@ public sealed class ProductionDbContext(DbContextOptions<ProductionDbContext> op
             entity.Property(status => status.LastUpdated).HasColumnName("last_updated");
         });
 
-        modelBuilder.Entity<AuditResultPrediction>(entity =>
+        // Tablas que escribe el worker de la API: auditoría solo las lee.
+        modelBuilder.Entity<AuditResultPage>(entity =>
         {
-            entity.ToTable("result_prediction", "dbo");
-            entity.HasKey(prediction => prediction.Id);
-            entity.Property(prediction => prediction.EmpresaId).HasColumnName("empresa_id");
-            entity.Property(prediction => prediction.Id).HasColumnName("id");
-            entity.Property(prediction => prediction.ResultId).HasColumnName("result_id");
-            entity.Property(prediction => prediction.ResultFileId).HasColumnName("result_file_id");
-            entity.Property(prediction => prediction.Page).HasColumnName("pagina");
-            entity.Property(prediction => prediction.Rotation).HasColumnName("rotacion");
-            entity.Property(prediction => prediction.RotationConfidence).HasColumnName("rotacion_confianza_pct");
-            entity.Property(prediction => prediction.Inclination).HasColumnName("inclinacion");
-            entity.Property(prediction => prediction.InclinationConfidence).HasColumnName("inclinacion_confianza_pct");
-            entity.Property(prediction => prediction.Crop).HasColumnName("corte");
-            entity.Property(prediction => prediction.CropConfidence).HasColumnName("corte_confianza_pct");
-            entity.Property(prediction => prediction.Legibility).HasColumnName("legibilidad");
-            entity.Property(prediction => prediction.LegibilityConfidence).HasColumnName("legibilidad_confianza_pct");
-            entity.Property(prediction => prediction.InferenceTime).HasColumnName("tiempo_inferencia");
-            entity.Property(prediction => prediction.Blank).HasColumnName("blanco");
-            entity.Property(prediction => prediction.BlankConfidence).HasColumnName("blanco_confianza_pct");
+            entity.ToTable("result_page", "dbo");
+            entity.HasKey(page => new { page.ResultFileId, page.Page });
+            entity.Property(page => page.ResultFileId).HasColumnName("result_file_id");
+            entity.Property(page => page.Page).HasColumnName("pagina");
+            entity.Property(page => page.Rotation).HasColumnName("es_rotado");
+            entity.Property(page => page.RotationConfidence).HasColumnName("conf_rotacion").HasPrecision(5, 2);
+            entity.Property(page => page.Inclination).HasColumnName("es_inclinado");
+            entity.Property(page => page.InclinationConfidence).HasColumnName("conf_inclinacion").HasPrecision(5, 2);
+            entity.Property(page => page.Crop).HasColumnName("tiene_corte");
+            entity.Property(page => page.CropConfidence).HasColumnName("conf_corte").HasPrecision(5, 2);
+            entity.Property(page => page.Legibility).HasColumnName("es_ilegible");
+            entity.Property(page => page.LegibilityConfidence).HasColumnName("conf_legibilidad").HasPrecision(5, 2);
+            entity.Property(page => page.Blank).HasColumnName("es_blanco");
+            entity.Property(page => page.BlankConfidence).HasColumnName("conf_blanco").HasPrecision(5, 2);
+            entity.Property(page => page.Failed).HasColumnName("fallo");
+            entity.Property(page => page.InferenceTime).HasColumnName("tiempo_inferencia").HasPrecision(9, 4);
+            entity.HasOne(page => page.File).WithMany().HasForeignKey(page => page.ResultFileId);
         });
 
         modelBuilder.Entity<AuditResultDuplicate>(entity =>
         {
             entity.ToTable("result_duplicate", "dbo");
-            entity.HasKey(duplicate => duplicate.Id);
-            entity.Property(duplicate => duplicate.EmpresaId).HasColumnName("empresa_id");
-            entity.Property(duplicate => duplicate.Id).HasColumnName("id");
-            entity.Property(duplicate => duplicate.ResultItemId).HasColumnName("result_item_id");
+            entity.HasKey(duplicate => new { duplicate.ResultFileId, duplicate.Page1, duplicate.Page2 });
+            entity.Property(duplicate => duplicate.ResultFileId).HasColumnName("result_file_id");
+            entity.Property(duplicate => duplicate.Page1).HasColumnName("pagina1");
+            entity.Property(duplicate => duplicate.Page2).HasColumnName("pagina2");
+            entity.Property(duplicate => duplicate.Similarity).HasColumnName("similitud").HasPrecision(6, 5);
+            entity.HasOne(duplicate => duplicate.File).WithMany().HasForeignKey(duplicate => duplicate.ResultFileId);
         });
 
         modelBuilder.Entity<ManagerUser>(entity =>
         {
             entity.ToTable("encargado_users", "dbo");
-            entity.HasKey(link => new { link.EmpresaId, link.ManagerId, link.UserId });
-            entity.Property(link => link.EmpresaId).HasColumnName("empresa_id");
+            entity.HasKey(link => new { link.ManagerId, link.UserId });
             entity.Property(link => link.ManagerId).HasColumnName("encargado_id");
             entity.Property(link => link.UserId).HasColumnName("user_id");
         });
@@ -262,7 +252,10 @@ public sealed class ProductionDbContext(DbContextOptions<ProductionDbContext> op
             entity.Property(item => item.Id).HasColumnName("id").ValueGeneratedOnAdd();
             entity.Property(item => item.EmpresaId).HasColumnName("empresa_id");
             entity.Property(item => item.RecordId).HasColumnName("record_id");
+            entity.Property(item => item.BoxId).HasColumnName("box_id");
+            entity.Property(item => item.ResultFileId).HasColumnName("result_file_id");
             entity.Property(item => item.Code).HasColumnName("codigo").HasMaxLength(100);
+            entity.Property(item => item.Action).HasColumnName("accion").HasMaxLength(32).IsUnicode(false);
             entity.Property(item => item.At).HasColumnName("at");
             entity.Property(item => item.UserId).HasColumnName("user_id");
             entity.Property(item => item.TargetUserId).HasColumnName("target_user_id");
@@ -272,17 +265,19 @@ public sealed class ProductionDbContext(DbContextOptions<ProductionDbContext> op
             entity.HasOne<ProductionEntry>().WithMany().HasForeignKey(item => item.RecordId).OnDelete(DeleteBehavior.Restrict);
         });
 
-        modelBuilder.Entity<ManagerUser>().HasQueryFilter(link => CurrentEmpresaId < 0 || CurrentEmpresaId > 0 && link.EmpresaId == CurrentEmpresaId);
+        // encargado_users no tiene empresa: se ven los vínculos de usuarios que son miembros de la empresa activa.
+        modelBuilder.Entity<ManagerUser>().HasQueryFilter(link => CurrentEmpresaId < 0 || CurrentEmpresaId > 0
+            && EmpresaUsuarios.Any(membership => membership.EmpresaId == CurrentEmpresaId && membership.UserId == link.UserId));
         modelBuilder.Entity<ProductionImport>().HasQueryFilter(import => CurrentEmpresaId < 0 || CurrentEmpresaId > 0 && import.EmpresaId == CurrentEmpresaId);
         modelBuilder.Entity<ProductionEntry>().HasQueryFilter(record => CurrentEmpresaId < 0 || CurrentEmpresaId > 0 && record.EmpresaId == CurrentEmpresaId);
         modelBuilder.Entity<ProductionBox>().HasQueryFilter(box => CurrentEmpresaId < 0 || CurrentEmpresaId > 0 && box.EmpresaId == CurrentEmpresaId);
         modelBuilder.Entity<ProductionEvent>().HasQueryFilter(item => CurrentEmpresaId < 0 || CurrentEmpresaId > 0 && item.EmpresaId == CurrentEmpresaId);
         modelBuilder.Entity<AuditResult>().HasQueryFilter(result => CurrentEmpresaId < 0 || CurrentEmpresaId > 0 && result.EmpresaId == CurrentEmpresaId);
         modelBuilder.Entity<AuditResultFile>().HasQueryFilter(file => CurrentEmpresaId < 0 || CurrentEmpresaId > 0 && file.EmpresaId == CurrentEmpresaId);
-        modelBuilder.Entity<AuditResultItem>().HasQueryFilter(item => CurrentEmpresaId < 0 || CurrentEmpresaId > 0 && item.EmpresaId == CurrentEmpresaId);
         modelBuilder.Entity<AuditResultStatus>().HasQueryFilter(status => CurrentEmpresaId < 0 || CurrentEmpresaId > 0 && status.EmpresaId == CurrentEmpresaId);
-        modelBuilder.Entity<AuditResultPrediction>().HasQueryFilter(prediction => CurrentEmpresaId < 0 || CurrentEmpresaId > 0 && prediction.EmpresaId == CurrentEmpresaId);
-        modelBuilder.Entity<AuditResultDuplicate>().HasQueryFilter(duplicate => CurrentEmpresaId < 0 || CurrentEmpresaId > 0 && duplicate.EmpresaId == CurrentEmpresaId);
+        // result_page y result_duplicate no tienen empresa_id: la toman de su archivo.
+        modelBuilder.Entity<AuditResultPage>().HasQueryFilter(page => CurrentEmpresaId < 0 || CurrentEmpresaId > 0 && page.File!.EmpresaId == CurrentEmpresaId);
+        modelBuilder.Entity<AuditResultDuplicate>().HasQueryFilter(duplicate => CurrentEmpresaId < 0 || CurrentEmpresaId > 0 && duplicate.File!.EmpresaId == CurrentEmpresaId);
     }
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
@@ -300,7 +295,7 @@ public sealed class ProductionDbContext(DbContextOptions<ProductionDbContext> op
     private void StampAndValidateTenantRows()
     {
         if (CurrentEmpresaId < 0) return;
-        foreach (var entry in ChangeTracker.Entries().Where(entry => entry.Entity is ManagerUser or ProductionImport or ProductionBox or ProductionEvent or ProductionEntry or AuditResult or AuditResultFile or AuditResultItem or AuditResultStatus or AuditResultPrediction or AuditResultDuplicate))
+        foreach (var entry in ChangeTracker.Entries().Where(entry => entry.Entity is ProductionImport or ProductionBox or ProductionEvent or ProductionEntry or AuditResult or AuditResultFile or AuditResultStatus))
         {
             var property = entry.Property("EmpresaId");
             if (entry.State == EntityState.Added && (int)property.CurrentValue! == 0)

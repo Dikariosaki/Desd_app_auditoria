@@ -91,7 +91,8 @@ public sealed class EntryRepository(ProductionDbContext db) : IEntryRepository
         if (entry is null) return null;
         var fileName = await db.Imports.Where(batch => batch.Id == entry.ImportBatchId)
             .Select(batch => batch.FileName).SingleOrDefaultAsync(cancellationToken);
-        var assignments = await db.Events.AsNoTracking().Where(item => item.RecordId == entry.RecordId && item.TargetUserId != null)
+        var assignments = await db.Events.AsNoTracking().Where(item => item.RecordId == entry.RecordId && item.TargetUserId != null
+                && item.Action == null)
             .OrderBy(item => item.Id).ToListAsync(cancellationToken);
         // production_event no guarda el responsable anterior: se deduce de la asignación previa de la misma lista.
         var changes = assignments.Select((item, index) => new ProductionAssignmentChange
@@ -131,7 +132,7 @@ public sealed class EntryRepository(ProductionDbContext db) : IEntryRepository
     {
         var recordId = await db.Entries.AsNoTracking().Where(entry => entry.Id == id).Select(entry => (long?)entry.RecordId)
             .SingleOrDefaultAsync(cancellationToken);
-        var notes = db.Events.AsNoTracking().Where(item => item.TargetUserId == null
+        var notes = db.Events.AsNoTracking().Where(item => item.TargetUserId == null && item.Action == null
             && (recordId != null ? item.RecordId == recordId : item.RecordId == null && item.Code == id));
         if (!allCreators)
         {
