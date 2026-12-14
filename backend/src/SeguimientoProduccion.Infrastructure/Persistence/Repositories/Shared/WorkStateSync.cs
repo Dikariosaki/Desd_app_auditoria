@@ -1,35 +1,26 @@
-using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 
 namespace SeguimientoProduccion.Infrastructure.Persistence;
 
 /// <summary>
-/// El procesamiento ocurre en la otra aplicación y queda en la carpeta result (result_status). Esta sincronización copia ese
-/// estado a production_record: inicio = el expediente ya tiene una carga; fin = su carga está COMPLETED. La caja termina
-/// cuando todos sus expedientes terminaron. Es idempotente y solo escribe filas que cambian.
+/// El procesamiento ocurre en la otra aplicación (result, result_file, result_status). El procedimiento
+/// dbo.production_sync_evidence (paso3_rendimiento.sql) vincula los archivos nuevos a su expediente o caja,
+/// recalcula production_record_evidence (lo que lee la vista production_load_evidence) y marca inicio/fin de trabajo
+/// de los expedientes asignados. Lo ejecuta <c>EvidenceSyncService</c> cada pocos segundos y, de forma inmediata,
+/// las operaciones que cambian vínculos, inventario o asignaciones.
 /// </summary>
-internal static class WorkStateSync
+public static class WorkStateSync
 {
-    private static readonly ConcurrentDictionary<int, DateTime> LastRun = new();
-    private static readonly TimeSpan MinInterval = TimeSpan.FromSeconds(15);
+    /// <summary>Sincroniza la empresa activa. <paramref name="relink"/> revisa todos los archivos sin vínculo (tras importar inventario).</summary>
+    internal static Task RunAsync(ProductionDbContext db, CancellationToken cancellationToken, bool relink = false) =>
+        !db.Database.IsRelational() || db.CurrentEmpresaId <= 0
+            ? Task.CompletedTask
+            : db.Database.ExecuteSqlInterpolatedAsync(
+                $"EXEC dbo.production_sync_evidence @empresa_id = {db.CurrentEmpresaId}, @relink = {relink}", cancellationToken);
 
-    internal static async Task RunAsync(ProductionDbContext db, CancellationToken cancellationToken)
-    {
-        if (!db.Database.IsRelational() || db.CurrentEmpresaId <= 0) return;
-        var now = DateTime.UtcNow;
-        if (LastRun.TryGetValue(db.CurrentEmpresaId, out var last) && now - last < MinInterval) return;
-        LastRun[db.CurrentEmpresaId] = now;
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
-            UPDATE p
-            SET work_started_at = start.At,
-                work_completed_at = CASE WHEN e.[Status] = N'COMPLETED' AND p.work_completed_at IS NULL
-                                         THEN CASE WHEN start.At > e.RecordedAt THEN start.At ELSE e.RecordedAt END
-                                         ELSE p.work_completed_at END
-            FROM dbo.production_record p
-            JOIN dbo.production_load_evidence e ON e.EmpresaId = p.empresa_id AND e.RecordId = p.codigo
-            CROSS APPLY (SELECT COALESCE(p.work_started_at, e.RecordedAt) AS At) start
-            WHERE p.empresa_id = {db.CurrentEmpresaId} AND p.assigned_user_id IS NOT NULL
-              AND (p.work_started_at IS NULL OR (e.[Status] = N'COMPLETED' AND p.work_completed_at IS NULL))
-            """, cancellationToken);
-    }
+    /// <summary>Sincroniza todas las empresas (archivos nuevos desde la última pasada). Lo usa el servicio en segundo plano.</summary>
+    public static Task RunAllAsync(ProductionDbContext db, CancellationToken cancellationToken) =>
+        !db.Database.IsRelational()
+            ? Task.CompletedTask
+            : db.Database.ExecuteSqlRawAsync("EXEC dbo.production_sync_evidence", cancellationToken);
 }

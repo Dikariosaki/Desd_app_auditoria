@@ -52,6 +52,8 @@ public sealed class ImportRepository(ProductionDbContext db) : IImportRepository
             ProductionEvents.Assignment(entry, batch.ImportedByUserId, entry.AssignedUserId!.Value, batch.ImportedAt)));
         await db.SaveChangesAsync(cancellationToken);
         if (transaction is not null) await transaction.CommitAsync(cancellationToken);
+        // Expedientes nuevos: se revisan todos los archivos sin vínculo (pudieron cargarse antes que el inventario).
+        await WorkStateSync.RunAsync(db, cancellationToken, relink: true);
     }
 
     public async Task SaveNotesImportAsync(ProductionImport batch, IReadOnlyCollection<ProductionNote> notes, CancellationToken cancellationToken)

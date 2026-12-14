@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using Microsoft.Data.SqlClient;
 using System.Data;
 using System.Text.Json;
@@ -16,7 +16,6 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
 
     public async Task<QualityWorkPage> GetQualityWorkAsync(QualityWorkQuery query, int userId, CancellationToken cancellationToken)
     {
-        await WorkStateSync.RunAsync(db, cancellationToken);
         var sql = InventorySql.FilesCte + """
 
             SELECT id AS Id, ProcessingBoxKey AS Box, FileName, collection_id AS Collection,
@@ -162,7 +161,6 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
     public async Task<IReadOnlyList<QualityBoxSummary>> GetQualityBoxesAsync(int userId, string? query, string state,
         DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken)
     {
-        await WorkStateSync.RunAsync(db, cancellationToken);
         var records = await db.Entries.AsNoTracking().Include(entry => entry.Evidence)
             .Where(entry => entry.AssignedUserId == userId && entry.Box!.Code != "")
             .Where(entry => query == null || entry.Box!.Code.Contains(query) || entry.Id.Contains(query))
@@ -229,9 +227,11 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
             .Where(user => actorIds.Contains(user.Id)).ToDictionaryAsync(user => user.Id, user => user.Username, cancellationToken);
         var validator = new QualityValidationService();
         var result = new List<QualityRecordValidation>(records.Count);
+        // Archivos de todos los expedientes en una sola consulta (antes una o dos por expediente).
+        var filesByRecord = await qualityFileReader.GetQualityFilesForEntriesAsync(records, cancellationToken);
         foreach (var record in records)
         {
-            var files = await qualityFileReader.GetQualityFilesForEntryAsync(record, cancellationToken);
+            var files = filesByRecord.GetValueOrDefault(record.RecordId) ?? [];
             var validations = files.Select(file => (File: file, Validation: validator.ValidateFile(QualityFiles.ToAuditResultFile(file), minDpi)))
                 .Select(item => new QualityFileValidationResponse(item.File.Id, item.File.ResultId,
                     item.File.FileName ?? "", item.File.Pages, item.Validation.NormalizedFormat, item.Validation.DetectedDpiX,

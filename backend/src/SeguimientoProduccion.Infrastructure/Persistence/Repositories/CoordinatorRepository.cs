@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using Microsoft.Data.SqlClient;
 using System.Data;
 using System.Text.Json;
@@ -16,7 +16,6 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
     public async Task<CoordinatorDashboardMetrics> GetCoordinatorDashboardAsync(int? coordinatorUserId, int? assignedUserId,
         DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken)
     {
-        await WorkStateSync.RunAsync(db, cancellationToken);
         if (!db.Database.IsRelational())
         {
             var records = await coordinatorData.GetKpiRecordsAsync(coordinatorUserId, assignedUserId, fromUtc, toUtc, false, cancellationToken);
@@ -26,19 +25,22 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
         }
         var sql = $"""
             SET NOCOUNT ON;
-            SELECT f.empresa_id AS EmpresaId, f.id AS FileId, f.result_id AS ResultId,
-                   TRY_CONVERT(bigint, f.pages) AS Pages, fileKey.Value AS RecordKey
-            INTO #CoordinatorFiles
-            FROM dbo.result_file f
-            {AuditFileKeys.Sql}
-            WHERE f.empresa_id = @empresaId;
-            CREATE INDEX IX_CoordinatorFiles_Record ON #CoordinatorFiles(empresaId, ResultId, RecordKey) INCLUDE(FileId, Pages);
-            -- La vista de evidencia se evalua una sola vez; unirla directamente la volvia a evaluar dentro del plan.
             SELECT RecordId, ResultId, [Status]
             INTO #CoordinatorEvidence
             FROM dbo.production_load_evidence
             WHERE EmpresaId = @empresaId;
             CREATE UNIQUE CLUSTERED INDEX IX_CoordinatorEvidence ON #CoordinatorEvidence (RecordId);
+            -- Solo archivos de cargas que son evidencia de algún expediente o vinculados a uno (no todo el histórico).
+            SELECT f.empresa_id AS EmpresaId, f.id AS FileId, f.result_id AS ResultId,
+                   TRY_CONVERT(bigint, f.pages) AS Pages, fileKey.Value AS RecordKey
+            INTO #CoordinatorFiles
+            FROM dbo.result_file f
+            {AuditFileKeys.Sql}
+            WHERE f.empresa_id = @empresaId
+              AND (f.result_id IN (SELECT ResultId FROM #CoordinatorEvidence)
+                   OR EXISTS (SELECT 1 FROM dbo.production_file_link l WHERE l.result_file_id = f.id AND l.record_id IS NOT NULL));
+            CREATE INDEX IX_CoordinatorFiles_Record ON #CoordinatorFiles(empresaId, ResultId, RecordKey) INCLUDE(FileId, Pages);
+            CREATE UNIQUE INDEX IX_CoordinatorFiles_File ON #CoordinatorFiles(FileId);
             SELECT p.empresa_id, p.id AS RecordPk, p.codigo AS id, TRIM(b.codigo) AS BoxCode, p.assigned_user_id,
                    p.work_completed_at, e.ResultId, e.[Status] AS ExternalStatus
             INTO #CoordinatorRecords
@@ -102,7 +104,6 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
     public async Task<IReadOnlyList<CoordinatorAnalystLoad>> GetCoordinatorAnalystsAsync(int? coordinatorUserId,
         DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken)
     {
-        await WorkStateSync.RunAsync(db, cancellationToken);
         var records = await coordinatorData.GetKpiRecordsAsync(coordinatorUserId, null, fromUtc, toUtc, true, cancellationToken);
         if (records.Count == 0) return [];
         var files = await coordinatorData.GetRecordFileLinksAsync(records.Select(item => (item.Record.RecordId, item.ResultId)).ToArray(),
@@ -117,7 +118,6 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
         int? assignedUserId, string assignmentState, string? query, DateTimeOffset? fromUtc, DateTimeOffset? toUtc,
         CancellationToken cancellationToken, bool pendingOnly = false)
     {
-        await WorkStateSync.RunAsync(db, cancellationToken);
         var records = db.Entries.AsNoTracking();
         if (coordinatorUserId is int coordinator) records = records.Where(entry => entry.CoordinatorUserId == coordinator);
         if (assignedUserId is int userId) records = records.Where(entry => entry.AssignedUserId == userId);

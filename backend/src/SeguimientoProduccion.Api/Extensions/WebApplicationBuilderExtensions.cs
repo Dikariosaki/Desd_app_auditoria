@@ -23,6 +23,7 @@ public static class WebApplicationBuilderExtensions
         builder.Services.AddProductionDatabase(builder.Configuration);
         builder.Services.AddProductionAuthentication(builder.Configuration, builder.Environment);
         builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddHostedService<EvidenceSyncService>();
         builder.Services.AddSingleton<ProductionSpreadsheetReader>();
         builder.Services.AddSingleton<AssignmentSpreadsheetReader>();
         builder.Services.AddSingleton<QualityValidationService>();

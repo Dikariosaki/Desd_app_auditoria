@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using Microsoft.Data.SqlClient;
 using System.Data;
 using System.Text.Json;
@@ -98,6 +98,7 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
                 db.Entry(entry).State = EntityState.Detached;
             }
         }
+        if (result.Any(outcome => outcome.Status == "assigned")) await WorkStateSync.RunAsync(db, cancellationToken);
         return new AssignmentBatchResult(result);
     }
 
@@ -140,6 +141,7 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
                 foreach (var entry in entries) db.Entry(entry).State = EntityState.Detached;
             }
         }
+        if (results.Any(outcome => outcome.Status == "assigned")) await WorkStateSync.RunAsync(db, cancellationToken);
         return new BoxQualityBatchResult(results);
     }
 
@@ -231,6 +233,7 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
         {
             await db.SaveChangesAsync(cancellationToken);
             if (transaction is not null) await transaction.CommitAsync(cancellationToken);
+            if (accepted.Count > 0) await WorkStateSync.RunAsync(db, cancellationToken);
             return new(accepted.Count, errors.Count, errors);
         }
         catch (DbUpdateConcurrencyException)

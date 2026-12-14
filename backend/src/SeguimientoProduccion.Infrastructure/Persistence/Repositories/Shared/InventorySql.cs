@@ -61,9 +61,11 @@ internal static class InventorySql
             FROM Filtered entry
             OUTER APPLY
             (
+                -- Archivo vinculado al expediente en su carga de evidencia. Los vínculos por nombre los guarda
+                -- dbo.production_sync_evidence (paso 3), así que aquí basta la búsqueda por índice.
                 SELECT TOP (1) f.id AS FileId, f.filename AS FileName, f.pages AS Pages, latest.[status] AS AuditStatus
-                FROM dbo.result_file f
-                {AuditFileKeys.Sql}
+                FROM dbo.production_file_link link
+                JOIN dbo.result_file f ON f.id = link.result_file_id AND f.empresa_id = entry.empresa_id AND f.result_id = entry.result_id
                 OUTER APPLY
                 (
                     SELECT TOP (1) s.[status]
@@ -71,11 +73,8 @@ internal static class InventorySql
                     WHERE s.empresa_id = f.empresa_id AND s.result_id = f.result_id
                     ORDER BY s.last_updated DESC, s.id DESC
                 ) latest
-                LEFT JOIN dbo.production_file_link link ON link.result_file_id = f.id
-                WHERE f.empresa_id = entry.empresa_id AND f.result_id = entry.result_id
-                  AND (link.record_id = entry.record_pk OR (link.result_file_id IS NULL
-                       AND TRIM(fileKey.Value) COLLATE Latin1_General_100_CI_AS = entry.id COLLATE Latin1_General_100_CI_AS))
-                ORDER BY CASE WHEN link.result_file_id IS NULL THEN 1 ELSE 0 END, f.id DESC
+                WHERE link.record_id = entry.record_pk
+                ORDER BY f.id DESC
             ) auditFile
             OUTER APPLY
             (

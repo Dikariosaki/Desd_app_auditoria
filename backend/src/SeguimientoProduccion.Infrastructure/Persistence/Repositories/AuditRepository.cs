@@ -39,6 +39,7 @@ public sealed class AuditRepository(ProductionDbContext db) : IAuditRepository
             new SqlParameter("@recordId", SqlDbType.NVarChar, 250) { Value = recordId },
             new SqlParameter("@userId", SqlDbType.Int) { Value = userId }
         ], cancellationToken);
+        if (affected == 1) await WorkStateSync.RunAsync(db, cancellationToken);
         return affected == 1;
     }
 
@@ -163,14 +164,10 @@ public sealed class AuditRepository(ProductionDbContext db) : IAuditRepository
                    r.collection_id AS CollectionId, f.pages AS Pages, f.created_at AS CreatedAt, COUNT(*) OVER() AS TotalCount
             FROM dbo.result_file f
             JOIN dbo.[result] r ON r.empresa_id = f.empresa_id AND r.id = f.result_id AND r.deleted_at IS NULL
-            {{AuditFileKeys.Sql}}
             WHERE f.empresa_id = @empresaId AND (@owner IS NULL OR r.user_id = @owner)
               AND (@query IS NULL OR CHARINDEX(@query, f.filename) > 0 OR CHARINDEX(@query, r.collection_id) > 0)
+              -- production_sync_evidence ya vinculó los archivos cuyo nombre o carpeta coincide con el inventario.
               AND NOT EXISTS (SELECT 1 FROM dbo.production_file_link l WHERE l.result_file_id = f.id)
-              AND NOT EXISTS (
-                  SELECT 1 FROM dbo.production_record p WHERE p.empresa_id = f.empresa_id
-                    AND p.codigo COLLATE Latin1_General_100_CI_AS = TRIM(fileKey.Value) COLLATE Latin1_General_100_CI_AS
-              )
             ORDER BY f.created_at DESC, f.id DESC
             OFFSET @offset ROWS FETCH NEXT 25 ROWS ONLY
             """;
