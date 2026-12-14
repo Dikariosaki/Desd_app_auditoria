@@ -2,7 +2,7 @@ namespace SeguimientoProduccion.Domain;
 
 /// <summary>
 /// Lo que pasa en monitoreo. Sin <see cref="Action"/> es una asignación (<see cref="TargetUserId"/> lleno) o una nota
-/// (observación/faltante). Con <see cref="Action"/> es un evento de caja, coordinador o DPI (ver <see cref="ProductionEventActions"/>).
+/// (observación/faltante). Con <see cref="Action"/> es un evento de caja, líder operativo o DPI (ver <see cref="ProductionEventActions"/>).
 /// Si el expediente no existe en el inventario, <see cref="RecordId"/> es nulo y <see cref="Code"/> guarda el ID.
 /// </summary>
 public sealed class ProductionEvent

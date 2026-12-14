@@ -27,9 +27,9 @@ export class App {
   readonly canImport = this.auth.canImport;
   /** Role of the signed-in account, explicit so nobody has to infer it from the menu. */
   readonly role = computed<{ key: string; label: string; hint: string }>(() => {
-    if (this.isSuperAdmin()) return { key: 'admin', label: 'Administrador', hint: 'Gestiona productos, usuarios y asigna cajas a coordinadores.' };
-    if (this.isQualityCoordinator() || this.isAdmin()) return { key: 'coordinator', label: 'Coordinador de calidad', hint: 'Reparte a usuarios de calidad las cajas que le asignó el administrador.' };
-    return { key: 'quality', label: 'Usuario de calidad', hint: 'Procesa las cajas que le asignó su coordinador.' };
+    if (this.isSuperAdmin()) return { key: 'admin', label: 'Administrador', hint: 'Gestiona productos, usuarios y asigna cajas a líderes operativos.' };
+    if (this.isQualityCoordinator() || this.isAdmin()) return { key: 'coordinator', label: 'Líder operativo', hint: 'Reparte a digitalizadores las cajas que le asignó el administrador.' };
+    return { key: 'quality', label: 'Digitalizador', hint: 'Procesa las cajas que le asignó su líder operativo.' };
   });
   readonly sidebarCollapsed = signal(false);
   readonly mobileNavigationOpen = signal(false);

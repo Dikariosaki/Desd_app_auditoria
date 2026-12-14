@@ -9,7 +9,7 @@ public sealed class AuditResultsService(IUserRepository userRepository, IEntryRe
         Actor actor, DateTimeOffset now, CancellationToken cancellationToken)
     {
         if (!actor.IsQualityCoordinator && !actor.IsSuperAdmin)
-            return ServiceResult<bool>.Fail("Solo un coordinador puede aprobar excepciones de DPI.", 403);
+            return ServiceResult<bool>.Fail("Solo un líder operativo puede aprobar excepciones de DPI.", 403);
         recordId = recordId?.Trim();
         reason = reason?.Trim();
         if (fileId <= 0 || string.IsNullOrWhiteSpace(recordId) || recordId.Length > 250
@@ -24,7 +24,7 @@ public sealed class AuditResultsService(IUserRepository userRepository, IEntryRe
         DateTimeOffset now, CancellationToken cancellationToken)
     {
         if (!actor.IsQualityCoordinator && !actor.IsSuperAdmin)
-            return ServiceResult<bool>.Fail("Solo un coordinador puede revocar excepciones de DPI.", 403);
+            return ServiceResult<bool>.Fail("Solo un líder operativo puede revocar excepciones de DPI.", 403);
         recordId = recordId?.Trim();
         if (fileId <= 0 || string.IsNullOrWhiteSpace(recordId) || recordId.Length > 250)
             return ServiceResult<bool>.Fail("Indica un expediente y un archivo válidos.", 400);
@@ -37,7 +37,7 @@ public sealed class AuditResultsService(IUserRepository userRepository, IEntryRe
         CancellationToken cancellationToken)
     {
         if (!actor.IsAdministrator)
-            return ServiceResult<bool>.Fail("Solo el coordinador puede vincular archivos a Producción.", 403);
+            return ServiceResult<bool>.Fail("Solo el líder operativo puede vincular archivos a Producción.", 403);
         recordId = recordId?.Trim();
         if (string.IsNullOrEmpty(recordId) || recordId.Length > 250)
             return ServiceResult<bool>.Fail("Escribe un ID de producción válido.", 400);

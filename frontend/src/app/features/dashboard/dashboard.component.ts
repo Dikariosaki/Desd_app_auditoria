@@ -1,3 +1,4 @@
+import { Location } from '@angular/common';
 import { CommonModule } from '@angular/common';
 import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -38,6 +39,7 @@ type Batch = 'dashboard' | 'boxes' | 'files' | 'metadata' | 'validation' | 'acti
   styleUrl: './dashboard.component.scss',
 })
 export class DashboardComponent implements OnInit {
+  private readonly location = inject(Location);
   private readonly api = inject(ApiService);
   private readonly auth = inject(AuthService);
   private readonly toast = inject(ToastService);
@@ -198,7 +200,7 @@ export class DashboardComponent implements OnInit {
     setTimeout(() => document.getElementById('inventory-heading')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
   }
 
-  boxUrl(box: string): string { return `/calidad/cajas/${encodeURIComponent(box)}`; }
+  boxUrl(box: string): string { return this.location.prepareExternalUrl(`/calidad/cajas/${encodeURIComponent(box)}`); }
 
   filterBoxes(state: string): void { this.boxState = this.boxState === state ? '' : state; this.load(); }
 

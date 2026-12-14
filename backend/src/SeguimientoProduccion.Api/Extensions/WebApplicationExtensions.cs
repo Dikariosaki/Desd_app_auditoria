@@ -1,3 +1,4 @@
+using System.Reflection;
 using SeguimientoProduccion.Api.Services;
 using SeguimientoProduccion.Application.Services;
 using SeguimientoProduccion.Infrastructure.Persistence;
@@ -9,18 +10,24 @@ public static class WebApplicationExtensions
     public static WebApplication UseProductionApi(this WebApplication app)
     {
         app.UseExceptionHandler();
+        app.UseCors();
         app.UseRateLimiter();
         if (app.Configuration.GetValue("Security:UseHttpsRedirection", !app.Environment.IsDevelopment()))
             app.UseHttpsRedirection();
-        if (app.Configuration.GetValue("Swagger:Enabled", app.Environment.IsDevelopment()))
+        if (app.Configuration.GetValue("Swagger:Enabled", true))
         {
-            app.UseSwagger();
-            app.UseSwaggerUI(options => options.SwaggerEndpoint("/swagger/v1/swagger.json", "Seguimiento de producción API v1"));
+            // Rutas relativas y PathBase: en IIS la API cuelga de una subaplicación (/DESDAPI).
+            app.UseSwagger(options => options.PreSerializeFilters.Add((document, request) =>
+                document.Servers = [new() { Url = request.PathBase.HasValue ? request.PathBase.Value : "/" }]));
+            app.UseSwaggerUI(options => options.SwaggerEndpoint("v1/swagger.json", "Seguimiento de producción API v1"));
         }
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapControllers();
-        app.MapGet("/api/health", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
+        // El despliegue automatico comprueba que responde la compilacion recien copiada.
+        var deploymentId = typeof(WebApplicationExtensions).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .FirstOrDefault(attribute => attribute.Key == "DeploymentId")?.Value ?? "local";
+        app.MapGet("/api/health", () => Results.Ok(new { service = "SeguimientoProduccion.Api", status = "ok", deploymentId })).AllowAnonymous();
         return app;
     }
 

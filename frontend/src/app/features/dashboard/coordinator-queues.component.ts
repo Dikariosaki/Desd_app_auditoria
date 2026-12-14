@@ -1,3 +1,4 @@
+import { Location } from '@angular/common';
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, DestroyRef, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -27,6 +28,7 @@ export interface CoordinatorQueueFilters {
   styleUrl: './coordinator-queues.component.scss',
 })
 export class CoordinatorQueuesComponent {
+  private readonly location = inject(Location);
   private readonly api = inject(ApiService);
   private readonly destroyRef = inject(DestroyRef);
   private boxesRequest?: Subscription;
@@ -49,8 +51,8 @@ export class CoordinatorQueuesComponent {
   readonly dt = formatDateTime;
   readonly pct = percent;
   readonly tabs: { id: CoordinatorQueue; label: string; hint: string }[] = [
-    { id: 'assigned', label: 'Cajas asignadas a mí', hint: 'Cajas que el administrador te asignó como coordinador.' },
-    { id: 'by-user', label: 'Asignadas por usuario', hint: 'Carga y avance de cada usuario de calidad.' },
+    { id: 'assigned', label: 'Cajas asignadas a mí', hint: 'Cajas que el administrador te asignó como líder operativo.' },
+    { id: 'by-user', label: 'Asignadas por usuario', hint: 'Carga y avance de cada digitalizador.' },
   ];
   readonly activeHint = computed(() => this.tabs.find(tab => tab.id === this.queue())?.hint ?? '');
   /** Boxes grouped by each assigned user (a box with several assignees appears under each one). */
@@ -156,6 +158,6 @@ export class CoordinatorQueuesComponent {
   name(id: number): string { return this.people().find(person => person.id === id)?.username ?? `ID ${id}`; }
   names(ids: number[]): string { return ids.map(id => this.name(id)).join(', '); }
   boxState(box: CoordinatorBoxSummary): string { return box.state === 'pending' && box.firstOpenedAt ? 'open' : box.state; }
-  boxUrl(box: string): string { return `/calidad/cajas/${encodeURIComponent(box)}`; }
+  boxUrl(box: string): string { return this.location.prepareExternalUrl(`/calidad/cajas/${encodeURIComponent(box)}`); }
   openBox(box: string): void { window.open(this.boxUrl(box), '_blank', 'noopener'); }
 }

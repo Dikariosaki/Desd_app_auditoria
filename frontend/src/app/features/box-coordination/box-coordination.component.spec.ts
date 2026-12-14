@@ -9,7 +9,7 @@ const box = (code: string, coordinator: number | null, quality = 0) => ({
   qualityAssignedRecords: quality, startedRecords: 0, mixedCoordinators: false,
 });
 
-describe('Asignación de cajas a coordinadores', () => {
+describe('Asignación de cajas a líderes operativos', () => {
   function setup() {
     TestBed.configureTestingModule({ imports: [BoxCoordinationComponent], providers: [provideHttpClient(), provideHttpClientTesting()] });
     const fixture = TestBed.createComponent(BoxCoordinationComponent);
@@ -20,12 +20,12 @@ describe('Asignación de cajas a coordinadores', () => {
     return { fixture, http, component: fixture.componentInstance };
   }
 
-  it('resume cajas con y sin coordinador', () => {
+  it('resume cajas con y sin líder operativo', () => {
     const { component } = setup();
     expect(component.summary()).toEqual({ total: 2, assigned: 1, unassigned: 1 });
   });
 
-  it('asigna la selección al coordinador elegido y recarga', () => {
+  it('asigna la selección al líder operativo elegido y recarga', () => {
     const { component, http } = setup();
     component.toggle('BOX-A');
     expect(component.canAssign()).toBe(false);
@@ -50,7 +50,7 @@ describe('Asignación de cajas a coordinadores', () => {
     expect(component.outcomes()).toEqual([{ boxCode: 'BOX-A', status: 'conflict' }]);
   });
 
-  it('quita el coordinador enviando null', () => {
+  it('quita el líder operativo enviando null', () => {
     const { component, http } = setup();
     component.toggle('BOX-A');
     component.unassign();

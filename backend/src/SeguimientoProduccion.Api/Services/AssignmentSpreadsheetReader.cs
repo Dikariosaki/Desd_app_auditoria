@@ -55,7 +55,7 @@ public sealed class AssignmentSpreadsheetReader
         return new(rows, []);
     }
 
-    /// <summary>Plantilla de asignación prellenada con las cajas y expedientes del coordinador; solo falta completar USUARIO.</summary>
+    /// <summary>Plantilla de asignación prellenada con las cajas y expedientes del líder operativo; solo falta completar USUARIO.</summary>
     public byte[] CreateCoordinatorRecordsTemplate(IReadOnlyList<CoordinatorRecordRow> records)
     {
         using var workbook = new XLWorkbook();
@@ -88,7 +88,7 @@ public sealed class AssignmentSpreadsheetReader
     public byte[] CreateAssignmentTemplate(bool coordinator = false)
     {
         using var workbook = new XLWorkbook();
-        var sheet = workbook.Worksheets.Add(coordinator ? "Coordinadores" : "Asignaciones");
+        var sheet = workbook.Worksheets.Add(coordinator ? "Líderes operativos" : "Asignaciones");
         var headers = coordinator ? new[] { "CAJA PROC", "COORDINADOR", "OBSERVACION" }
             : new[] { "CAJA PROC", "ID", "USUARIO", "OBSERVACION" };
         for (var index = 0; index < headers.Length; index++)

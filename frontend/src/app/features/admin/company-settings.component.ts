@@ -44,7 +44,7 @@ import { ToastService } from '../../shared/toast.service';
             </div>
             <p id="settings-min-dpi-help" class="field-help" [class.field-help--error]="invalid()">
               @if (invalid()) { Escribe un número entero entre 0 y 2400. }
-              @else { En Calidad, una caja no se puede finalizar si alguno de sus expedientes tiene una resolución menor a este valor, salvo que el coordinador apruebe una excepción. Vacío o 0 desactiva la validación. }
+              @else { En Calidad, una caja no se puede finalizar si alguno de sus expedientes tiene una resolución menor a este valor, salvo que el líder operativo apruebe una excepción. Vacío o 0 desactiva la validación. }
             </p>
           </div>
         </form>

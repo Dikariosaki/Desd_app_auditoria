@@ -36,8 +36,17 @@ public sealed class AdminController(AuthenticationService authentication, Produc
     {
         if (string.IsNullOrWhiteSpace(request.Username)) return BadRequest(new { error = "El usuario es obligatorio." });
         if (request.Password.Length < 12) return BadRequest(new { error = "La contraseña debe tener al menos 12 caracteres." });
+        // Solo un administrador puede crear otro: la cuenta es global y no pertenece a una empresa.
+        if (request.Role.Trim().Equals("administrator", StringComparison.OrdinalIgnoreCase))
+        {
+            if (User.FindFirstValue("global_admin") != "true") return Forbid();
+            if (await authentication.FindUserByUsernameAsync(request.Username, cancellationToken) is not null)
+                return Conflict(new { error = "Ese nombre de usuario ya existe." });
+            var administrator = await authentication.CreateAdministratorAsync(request.Username, request.Password, cancellationToken);
+            return Created($"/api/admin/users/{administrator.Id}", ToSafeUser(administrator));
+        }
         var role = NormalizeCreateRole(request.Role);
-        if (role is null) return BadRequest(new { error = "Solo puedes crear Coordinador de calidad o Usuario de calidad." });
+        if (role is null) return BadRequest(new { error = "Solo puedes crear Líder operativo o Digitalizador." });
         if (await authentication.FindUserByUsernameAsync(request.Username, cancellationToken) is not null)
             return Conflict(new { error = "Ese nombre de usuario ya existe." });
         var draft = new AppUser
@@ -63,7 +72,7 @@ public sealed class AdminController(AuthenticationService authentication, Produc
     {
         if (string.IsNullOrWhiteSpace(request.Username)) return BadRequest(new { error = "El usuario es obligatorio." });
         var role = NormalizeRole(request.Role);
-        if (role is null) return BadRequest(new { error = "El rol debe ser Coordinador de calidad o Usuario de calidad." });
+        if (role is null) return BadRequest(new { error = "El rol debe ser Líder operativo o Digitalizador." });
         if (request.Password is { Length: > 0 } password && password.Length < 12)
             return BadRequest(new { error = "La nueva contraseña debe tener al menos 12 caracteres." });
         IReadOnlyList<AppUser> existingUsers;

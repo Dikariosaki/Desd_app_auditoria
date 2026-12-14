@@ -18,4 +18,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
 
+  <ItemGroup Condition="'$(DeploymentId)' != ''">
+    <AssemblyMetadata Include="DeploymentId" Value="$(DeploymentId)" />
+  </ItemGroup>
 </Project>

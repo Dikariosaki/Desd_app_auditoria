@@ -9,10 +9,9 @@ import { ApiService } from '../../core/api.service';
 import { Company, ProjectUser } from '../../core/models';
 
 const roleLabels = {
-  global: 'Administrador global',
-  admin: 'Coordinador de calidad',
-  encargado: 'Coordinador de calidad',
-  user: 'Usuario de calidad',
+  global: 'Administrador',
+  admin: 'Líder operativo',
+  user: 'Digitalizador',
 };
 
 @Component({
@@ -105,19 +104,21 @@ export class TenantUsersComponent {
 
   create(): void {
     const username = this.username.trim();
-    const empresaId = this.createEmpresaId;
-    if (this.saving() || this.loading() || empresaId === null || !this.activeCompanies().some(company => company.id === empresaId)
+    const isAdministrator = this.role === 'administrator';
+    const empresaId = isAdministrator ? null : this.createEmpresaId;
+    if (this.saving() || this.loading()
+      || (!isAdministrator && (empresaId === null || !this.activeCompanies().some(company => company.id === empresaId)))
       || !username || this.password.length < 12) return;
     this.saving.set(true);
     this.error.set('');
     this.message.set('');
-    this.api.createTenantUser({ username, password: this.password, role: this.role, empresaId }).subscribe({
+    this.api.createTenantUser({ username, password: this.password, role: this.role, empresaId: empresaId ?? undefined }).subscribe({
       next: user => {
         this.users.update(rows => [...rows, { ...user, empresaId }].sort((a, b) => a.username.localeCompare(b.username, 'es')));
         this.username = '';
         this.password = '';
         this.role = 'user';
-        this.toast.success('Usuario creado y vinculado al producto.');
+        this.toast.success(isAdministrator ? 'Administrador creado.' : 'Usuario creado y vinculado al producto.');
         this.saving.set(false);
       },
       error: error => { this.saving.set(false); this.fail(error); },

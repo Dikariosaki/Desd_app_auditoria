@@ -17,6 +17,9 @@ public static class WebApplicationBuilderExtensions
             options.Limits.MaxRequestBodySize = ProductionSpreadsheetReader.MaximumFileBytes + 1024 * 1024);
 
         builder.Services.AddControllers();
+        // Abierto a cualquier origen por ahora; la autenticación va por token en Authorization, sin cookies.
+        builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
+            policy.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod().WithExposedHeaders("Retry-After", "Content-Disposition")));
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddProblemDetails();
         builder.Services.AddProductionSwagger();

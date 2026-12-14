@@ -155,7 +155,7 @@ public sealed class CoordinatorAndQualityTests
 
         Assert.Equal(403, (await service.GetCoordinatorAnalystsAsync(null, null, null, QualityOne, default)).StatusCode);
         Assert.Equal(403, (await service.GetCoordinatorAnalystsAsync(null, null, null, new Actor(1, "admin", true, EmpresaId, true), default)).StatusCode);
-        Assert.True((await service.GetCoordinatorAnalystsAsync(999, null, null, Coordinator, default)).IsSuccess); // el coordinador siempre ve solo sus cajas
+        Assert.True((await service.GetCoordinatorAnalystsAsync(999, null, null, Coordinator, default)).IsSuccess); // el líder operativo siempre ve solo sus cajas
         Assert.Equal(400, (await service.GetCoordinatorAnalystsAsync(null, new DateOnly(2026, 12, 5), new DateOnly(2026, 12, 1), Coordinator, default)).StatusCode);
     }
 
@@ -197,7 +197,7 @@ public sealed class CoordinatorAndQualityTests
         Assert.Equal((1, 5), (result.AcceptedRows, result.RejectedRows));
         Assert.Equal(new[] { 3, 4, 5, 6, 7 }, result.Errors.Select(error => error.RowNumber).Order().ToArray());
         Assert.All(result.Errors, error => Assert.False(string.IsNullOrWhiteSpace(error.Message)));
-        Assert.Contains("Usuario de calidad", result.Errors.Single(error => error.RowNumber == 3).Message);
+        Assert.Contains("Digitalizador", result.Errors.Single(error => error.RowNumber == 3).Message);
         Assert.Contains("no existe", result.Errors.Single(error => error.RowNumber == 4).Message);
         Assert.Contains("revisión iniciada", result.Errors.Single(error => error.RowNumber == 5).Message);
         Assert.Contains("fórmulas", result.Errors.Single(error => error.RowNumber == 6).Message);
@@ -273,7 +273,7 @@ public sealed class CoordinatorAndQualityTests
         var page = (await service.GetAssignmentsAsync(null, "all", null, 1, 50, Coordinator, default)).Value!;
         Assert.Equal(new[] { "C1" }, page.Items.Select(item => item.Id).ToArray());
 
-        // Reasignar la caja a otro coordinador conserva el trabajo de calidad y le quita el control al anterior.
+        // Reasignar la caja a otro líder operativo conserva el trabajo de calidad y le quita el control al anterior.
         await service.AssignBoxesToCoordinatorAsync(["BOX-C"], OtherCoordinatorId, null, Administrator, default);
         Assert.Equal(403, (await service.AssignEntryAsync("C1", QualityTwoId, Coordinator, default)).StatusCode);
         Assert.Equal(QualityOneId, (await db.Entries.AsNoTracking().SingleAsync(entry => entry.Id == "C1")).AssignedUserId);
@@ -292,7 +292,7 @@ public sealed class CoordinatorAndQualityTests
         var result = (await service.AssignBoxesToQualityAsync(["BOX-A", "BOX-B", "BOX-C", "BOX-Z"], QualityTwoId, Coordinator, default)).Value!;
 
         var byBox = result.Results.ToDictionary(item => item.BoxCode);
-        Assert.Equal("forbidden", byBox["BOX-C"].Status);   // ahora es de otro coordinador
+        Assert.Equal("forbidden", byBox["BOX-C"].Status);   // ahora es de otro líder operativo
         Assert.Equal("unavailable", byBox["BOX-Z"].Status);
         Assert.Equal("assigned", byBox["BOX-A"].Status);
         Assert.Equal(QualityTwoId, (await db.Entries.AsNoTracking().SingleAsync(entry => entry.Id == "A1")).AssignedUserId);

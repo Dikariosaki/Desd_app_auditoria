@@ -19,7 +19,7 @@
       <article class="overview-tile overview-total"><span class="overview-mark" aria-hidden="true">◎</span><div><span class="overview-label">Cuentas totales</span><strong>{{ users().length }}</strong></div><span class="overview-footnote">En el sistema</span></article>
       <article class="overview-tile overview-active"><span class="overview-mark" aria-hidden="true">✓</span><div><span class="overview-label">Activas</span><strong>{{ activeUsers() }}</strong></div><span class="overview-footnote">Con acceso habilitado</span></article>
       <article class="overview-tile overview-inactive"><span class="overview-mark" aria-hidden="true">Ⅱ</span><div><span class="overview-label">Inactivas</span><strong>{{ inactiveUsers() }}</strong></div><span class="overview-footnote">Pausadas temporalmente</span></article>
-      <article class="overview-tile overview-admin"><span class="overview-mark" aria-hidden="true">✳</span><div><span class="overview-label">Coordinadores de calidad</span><strong>{{ adminUsers() }}</strong></div><span class="overview-footnote">Gestión del producto</span></article>
+      <article class="overview-tile overview-admin"><span class="overview-mark" aria-hidden="true">✳</span><div><span class="overview-label">Líderes operativos</span><strong>{{ adminUsers() }}</strong></div><span class="overview-footnote">Gestión del producto</span></article>
     </section>
 
     @if ((empresa()?.id ?? 0) > 0) { <app-company-settings /> }
@@ -30,7 +30,7 @@
       <p class="loading-state" role="status" aria-live="polite" *ngIf="usersLoading()">Cargando cuentas…</p>
       <div *ngIf="!usersLoading() && users().length > 0" class="users-toolbar">
         <label class="search-field" for="user-filter"><span class="visually-hidden">Buscar usuario</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/></svg><input id="user-filter" type="search" [ngModel]="userQuery()" (ngModelChange)="userQuery.set($event); filterUsers()" placeholder="Buscar por nombre, rol o ID" autocomplete="off"></label>
-        <label class="compact-filter"><span>Rol</span><select aria-label="Filtrar por rol" [ngModel]="roleFilter()" (ngModelChange)="roleFilter.set($event); filterUsers()"><option value="all">Todos</option><option value="admin">Coordinadores de calidad</option><option value="user">Usuarios de calidad</option></select></label>
+        <label class="compact-filter"><span>Rol</span><select aria-label="Filtrar por rol" [ngModel]="roleFilter()" (ngModelChange)="roleFilter.set($event); filterUsers()"><option value="all">Todos</option><option value="admin">Líderes operativos</option><option value="user">Digitalizadores</option></select></label>
         <label class="compact-filter"><span>Estado</span><select aria-label="Filtrar por estado" [ngModel]="statusFilter()" (ngModelChange)="statusFilter.set($event); filterUsers()"><option value="all">Todos</option><option value="active">Activos</option><option value="inactive">Inactivos</option></select></label>
         <span class="user-count" role="status">{{ filteredUsers().length }} resultados</span>
       </div>
@@ -69,11 +69,11 @@
     </details>
 
     <details class="admin-section bento-card">
-      <summary>Equipos de coordinadores</summary>
-      <div class="form-grid team-picker"><div><label for="team-manager">Coordinador de calidad</label><select id="team-manager" name="manager" [(ngModel)]="managerId" [disabled]="teamLoading() || teamBusy()" (ngModelChange)="loadTeam()"><option value="">Selecciona un coordinador</option><option *ngFor="let account of eligibleManagers()" [value]="account.id">{{ account.username }}</option></select></div></div>
-      <p class="empty-state" *ngIf="!managerId">Selecciona un coordinador para consultar o modificar su equipo.</p>
+      <summary>Equipos de líderes operativos</summary>
+      <div class="form-grid team-picker"><div><label for="team-manager">Líder operativo</label><select id="team-manager" name="manager" [(ngModel)]="managerId" [disabled]="teamLoading() || teamBusy()" (ngModelChange)="loadTeam()"><option value="">Selecciona un líder operativo</option><option *ngFor="let account of eligibleManagers()" [value]="account.id">{{ account.username }}</option></select></div></div>
+      <p class="empty-state" *ngIf="!managerId">Selecciona un líder operativo para consultar o modificar su equipo.</p>
       <div *ngIf="managerId" class="team-list"><h4>Usuarios vinculados</h4><p class="loading-state" role="status" aria-live="polite" *ngIf="teamLoading()">Cargando equipo…</p>
-        <ul *ngIf="!teamLoading()"><li *ngFor="let id of teamUserIds()"><span>{{ usernameFor(id) }}</span><button type="button" class="small-button danger" [disabled]="teamBusy()" (click)="changeTeam(id, false)">{{ teamBusy() ? 'Actualizando…' : 'Retirar' }}</button></li><li *ngIf="teamUserIds().length === 0">Este coordinador aún no tiene usuarios vinculados.</li></ul>
+        <ul *ngIf="!teamLoading()"><li *ngFor="let id of teamUserIds()"><span>{{ usernameFor(id) }}</span><button type="button" class="small-button danger" [disabled]="teamBusy()" (click)="changeTeam(id, false)">{{ teamBusy() ? 'Actualizando…' : 'Retirar' }}</button></li><li *ngIf="teamUserIds().length === 0">Este líder operativo aún no tiene usuarios vinculados.</li></ul>
         <div class="add-team-user"><label for="team-user">Agregar usuario</label><select id="team-user" name="teamUser" [(ngModel)]="teamUserId"><option value="">Selecciona una cuenta</option><option *ngFor="let account of eligibleUsers()" [disabled]="isLinked(account.id)" [value]="account.id">{{ account.username }}</option></select>
         <button type="button" class="primary" [disabled]="!teamUserId || isLinked(selectedTeamUserId()) || teamBusy()" (click)="changeTeam(selectedTeamUserId(), true)">{{ teamBusy() ? 'Actualizando…' : 'Agregar al equipo' }}</button></div>
       </div>
@@ -91,7 +91,7 @@
           <div class="create-user-fields">
             <div class="create-user-field"><label for="new-username">Usuario</label><input id="new-username" name="username" [(ngModel)]="username" required maxlength="250" autocomplete="username" autofocus></div>
             <div class="create-user-field"><label for="new-password">Contraseña inicial</label><input id="new-password" name="password" type="password" [(ngModel)]="password" required minlength="12" autocomplete="new-password" aria-describedby="new-password-hint"><small id="new-password-hint">Usa al menos 12 caracteres.</small></div>
-            <div class="create-user-field"><label for="new-role">Rol</label><select id="new-role" name="role" [(ngModel)]="role"><option value="user">Usuario de calidad</option><option value="admin">Coordinador de calidad</option></select></div>
+            <div class="create-user-field"><label for="new-role">Rol</label><select id="new-role" name="role" [(ngModel)]="role"><option value="user">Digitalizador</option><option value="admin">Líder operativo</option></select></div>
           </div>
           <p class="feedback error" *ngIf="createUserError()" role="alert">{{ createUserError() }}</p>
           <div class="user-dialog-actions"><button type="button" class="secondary" [disabled]="busy()" (click)="closeCreateUser(createUserDialog)">Cancelar</button><button class="primary" type="submit" [disabled]="busy() || !username.trim() || password.length < 12">{{ busy() ? 'Creando cuenta…' : 'Crear usuario' }}</button></div>
@@ -116,8 +116,8 @@
             <div class="edit-section-heading"><span class="edit-section-icon" aria-hidden="true">↗</span><div><h3 id="edit-access-title">Acceso y permisos</h3><p>Define qué puede hacer esta cuenta.</p></div></div>
             <div class="account-name-field"><label for="edit-username">Nombre de usuario</label><input id="edit-username" name="username" type="text" [(ngModel)]="draft.username" required maxlength="250" autocomplete="username"></div>
             <fieldset class="role-options"><legend>Rol del usuario</legend>
-              <label class="role-option"><input #editRole type="radio" name="role" value="user" [(ngModel)]="draft.role"><span class="role-option-copy"><strong>Usuario de calidad</strong><small>Consulta y trabaja en sus tareas asignadas.</small></span><span class="role-radio-mark" aria-hidden="true"></span></label>
-              <label class="role-option"><input type="radio" name="role" value="admin" [(ngModel)]="draft.role"><span class="role-option-copy"><strong>Coordinador de calidad</strong><small>Gestiona usuarios y configuración del producto.</small></span><span class="role-radio-mark" aria-hidden="true"></span></label>
+              <label class="role-option"><input #editRole type="radio" name="role" value="user" [(ngModel)]="draft.role"><span class="role-option-copy"><strong>Digitalizador</strong><small>Consulta y trabaja en sus tareas asignadas.</small></span><span class="role-radio-mark" aria-hidden="true"></span></label>
+              <label class="role-option"><input type="radio" name="role" value="admin" [(ngModel)]="draft.role"><span class="role-option-copy"><strong>Líder operativo</strong><small>Gestiona usuarios y configuración del producto.</small></span><span class="role-radio-mark" aria-hidden="true"></span></label>
             </fieldset>
             <label class="account-status-control"><input name="active" type="checkbox" [(ngModel)]="draft.isActive"><span class="status-toggle-copy"><strong>Cuenta activa</strong><small>{{ draft.isActive ? 'Puede iniciar sesión y usar el sistema.' : 'No podrá iniciar sesión mientras esté desactivada.' }}</small></span><span class="status-toggle" aria-hidden="true"></span></label>
           </section>

@@ -1,0 +1,138 @@
+name: Deploy to IIS
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: iis-desd
+  cancel-in-progress: false
+
+jobs:
+  check-deploy-script:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout source on GitHub-hosted runner
+        uses: actions/checkout@v4
+
+      - name: Check IIS deployment script in disposable folders
+        shell: powershell
+        run: ./Scripts/tests/Deploy-IIS.Checks.ps1
+
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      FRONTEND_BASE_HREF: ${{ vars.FRONTEND_BASE_HREF || '/DESDWEB/' }}
+      PACKAGE_PATH: 'artifacts/DESD-release-${{ github.run_id }}-${{ github.run_attempt }}.zip'
+      RELEASE_ID: '${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}'
+
+    steps:
+      - name: Checkout source on GitHub-hosted runner
+        uses: actions/checkout@v4
+
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('backend/**/*.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      - name: Set up Node.js with npm cache
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+          cache-dependency-path: 'frontend/package-lock.json'
+
+      - name: Ensure npm 11
+        shell: pwsh
+        run: |
+          if ((npm -v) -ne '11.13.0') {
+            npm install --global npm@11.13.0
+          }
+
+      - name: Restore Angular build cache
+        uses: actions/cache@v4
+        with:
+          path: frontend/.angular/cache
+          key: ${{ runner.os }}-angular-${{ hashFiles('frontend/package-lock.json') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-angular-${{ hashFiles('frontend/package-lock.json') }}-
+            ${{ runner.os }}-angular-
+
+      - name: Build release package
+        shell: pwsh
+        run: ./Scripts/Build-Release.ps1 -FrontendBaseHref "$env:FRONTEND_BASE_HREF" -ArtifactPath "$env:PACKAGE_PATH" -ReleaseId "$env:RELEASE_ID"
+
+      - name: Upload release package and IIS deploy script
+        uses: actions/upload-artifact@v4
+        with:
+          name: iis-release
+          path: |
+            artifacts/DESD-release-${{ github.run_id }}-${{ github.run_attempt }}.zip
+            Scripts/Deploy-IIS.ps1
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: [build, check-deploy-script]
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 30
+    env:
+      IIS_API_PATH: ${{ vars.IIS_API_PATH }}
+      IIS_FRONTEND_PATH: ${{ vars.IIS_FRONTEND_PATH }}
+      IIS_API_HEALTH_URL: ${{ vars.IIS_API_HEALTH_URL || 'http://psyprbds02.eastus.cloudapp.azure.com/DESDAPI/api/health' }}
+      DEPLOY_DIR: '_deploy-${{ github.run_id }}-${{ github.run_attempt }}'
+
+    steps:
+      - name: Download release package without checking out source
+        uses: actions/download-artifact@v4
+        with:
+          name: iis-release
+          path: '_deploy-${{ github.run_id }}-${{ github.run_attempt }}'
+
+      - name: Validate IIS deployment variables
+        shell: powershell
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:IIS_API_PATH) -or [string]::IsNullOrWhiteSpace($env:IIS_FRONTEND_PATH)) {
+            throw 'Configura IIS_API_PATH e IIS_FRONTEND_PATH en Settings > Secrets and variables > Actions > Variables.'
+          }
+          if (-not (Test-Path -LiteralPath $env:IIS_API_PATH -PathType Container)) {
+            throw "No existe IIS_API_PATH en este runner: $env:IIS_API_PATH"
+          }
+          if (-not (Test-Path -LiteralPath $env:IIS_FRONTEND_PATH -PathType Container)) {
+            throw "No existe IIS_FRONTEND_PATH en este runner: $env:IIS_FRONTEND_PATH"
+          }
+
+      - name: Deploy API and frontend to IIS
+        shell: powershell
+        run: |
+          $deployRoot = Join-Path (Get-Location).Path $env:DEPLOY_DIR
+          $deployScript = Join-Path $deployRoot 'Scripts/Deploy-IIS.ps1'
+          $package = Join-Path $deployRoot 'artifacts/DESD-release-${{ github.run_id }}-${{ github.run_attempt }}.zip'
+          & $deployScript -PackagePath $package -ApiPath $env:IIS_API_PATH -FrontendPath $env:IIS_FRONTEND_PATH -ApiHealthUrl $env:IIS_API_HEALTH_URL
+
+      - name: Clean downloaded release files
+        if: always()
+        shell: powershell
+        run: |
+          if (Test-Path -LiteralPath $env:DEPLOY_DIR) {
+            Remove-Item -LiteralPath $env:DEPLOY_DIR -Recurse -Force
+          }

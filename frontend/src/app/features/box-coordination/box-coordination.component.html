@@ -1,9 +1,9 @@
 <section class="box-coordination" [class.page]="!embedded()" aria-labelledby="box-coordination-title">
   <header class="page-header">
     <div class="page-title">
-      @if (embedded()) { <h3 id="box-coordination-title">Asignación de cajas a coordinadores</h3> }
-      @else { <h1 id="box-coordination-title">Asignación a coordinadores</h1> }
-      <p class="page-sub">Asigna cajas completas a un coordinador de calidad. Cada coordinador solo ve y reparte las cajas que le asignas.</p>
+      @if (embedded()) { <h3 id="box-coordination-title">Asignación de cajas a líderes operativos</h3> }
+      @else { <h1 id="box-coordination-title">Asignación a líderes operativos</h1> }
+      <p class="page-sub">Asigna cajas completas a un líder operativo. Cada líder operativo solo ve y reparte las cajas que le asignas.</p>
     </div>
     <div class="page-actions">
       <button type="button" class="btn btn-secondary" (click)="excelOpen.set(true)">Asignar desde Excel</button>
@@ -14,8 +14,8 @@
   @if (boxes(); as list) {
     <div class="summary-row" role="status" aria-live="polite">
       <div class="summary-stat"><span>Cajas</span><strong class="num">{{ n(summary().total) }}</strong></div>
-      <div class="summary-stat summary-stat--success"><span>Con coordinador</span><strong class="num">{{ n(summary().assigned) }}</strong></div>
-      <div class="summary-stat" [class.summary-stat--danger]="summary().unassigned > 0"><span>Sin coordinador</span><strong class="num">{{ n(summary().unassigned) }}</strong></div>
+      <div class="summary-stat summary-stat--success"><span>Con líder operativo</span><strong class="num">{{ n(summary().assigned) }}</strong></div>
+      <div class="summary-stat" [class.summary-stat--danger]="summary().unassigned > 0"><span>Sin líder operativo</span><strong class="num">{{ n(summary().unassigned) }}</strong></div>
     </div>
   }
 
@@ -24,9 +24,9 @@
       <div class="form-row form-row--search"><label for="box-query">Caja PROC</label>
         <input id="box-query" name="query" type="search" [(ngModel)]="query" maxlength="250" placeholder="Buscar caja"></div>
       <div class="form-row"><span class="field-label" id="box-state-label">Estado</span><mat-form-field class="filter-select" appearance="outline" subscriptSizing="dynamic"><mat-select appSearchableSelect panelClass="dashboard-filter-panel" [attr.aria-labelledby]="'box-state-label'" name="state" [(ngModel)]="state" (ngModelChange)="load()">
-          <mat-option value="all">Todas</mat-option><mat-option value="unassigned">Sin coordinador</mat-option><mat-option value="assigned">Con coordinador</mat-option>
+          <mat-option value="all">Todas</mat-option><mat-option value="unassigned">Sin líder operativo</mat-option><mat-option value="assigned">Con líder operativo</mat-option>
         </mat-select></mat-form-field></div>
-      <div class="form-row"><span class="field-label" id="box-coordinator-label">Coordinador</span><mat-form-field class="filter-select" appearance="outline" subscriptSizing="dynamic"><mat-select appSearchableSelect panelClass="dashboard-filter-panel" [attr.aria-labelledby]="'box-coordinator-label'" name="coordinatorFilter" [(ngModel)]="coordinatorFilter" (ngModelChange)="load()">
+      <div class="form-row"><span class="field-label" id="box-coordinator-label">Líder operativo</span><mat-form-field class="filter-select" appearance="outline" subscriptSizing="dynamic"><mat-select appSearchableSelect panelClass="dashboard-filter-panel" [attr.aria-labelledby]="'box-coordinator-label'" name="coordinatorFilter" [(ngModel)]="coordinatorFilter" (ngModelChange)="load()">
           <mat-option value="">Todos</mat-option>
           @for (coordinator of coordinators(); track coordinator.userId) { <mat-option [value]="coordinator.userId.toString()">{{ coordinator.username }}</mat-option> }
         </mat-select></mat-form-field></div>
@@ -41,13 +41,13 @@
     </form>
     <div class="assign-bar" role="group" aria-label="Asignar selección">
       <div class="form-row"><span class="field-label" id="box-target-label">Asignar {{ n(selected().size) }} seleccionadas a</span><mat-form-field class="filter-select" appearance="outline" subscriptSizing="dynamic"><mat-select appSearchableSelect panelClass="dashboard-filter-panel" [attr.aria-labelledby]="'box-target-label'" name="target" [(ngModel)]="target" [disabled]="busy()">
-          <mat-option value="">Selecciona un coordinador</mat-option>
+          <mat-option value="">Selecciona un líder operativo</mat-option>
           @for (coordinator of coordinators(); track coordinator.userId) { <mat-option [value]="coordinator.userId.toString()">{{ coordinator.username }}</mat-option> }
         </mat-select></mat-form-field></div>
       <button type="button" class="btn btn-primary" [class.is-loading]="busy()" [disabled]="!canAssign()" (click)="assign()">Asignar</button>
-      <button type="button" class="btn btn-secondary" [disabled]="selected().size === 0 || busy()" (click)="unassign()">Quitar coordinador</button>
+      <button type="button" class="btn btn-secondary" [disabled]="selected().size === 0 || busy()" (click)="unassign()">Quitar líder operativo</button>
     @if (coordinators().length === 0) {
-      <p class="callout selection-note">No hay coordinadores activos en este producto. Crea o activa un usuario con rol Coordinador de calidad.</p>
+      <p class="callout selection-note">No hay líderes operativos activos en este producto. Crea o activa un usuario con rol Líder operativo.</p>
     } @else {
       <p class="selection-note">Máximo {{ n(limit) }} cajas por operación.</p>
     }
@@ -66,12 +66,12 @@
     } @else if (loading() && !boxes()) {
       <app-skeleton [rows]="6" [columns]="6" label="Cargando cajas…" />
     } @else if (boxes()?.length) {
-      <div class="table-wrapper" role="region" aria-label="Cajas por coordinador" tabindex="0" [class.is-refreshing]="loading()">
+      <div class="table-wrapper" role="region" aria-label="Cajas por líder operativo" tabindex="0" [class.is-refreshing]="loading()">
         <table class="data-table">
           <thead><tr>
             <th scope="col"><input type="checkbox" [checked]="allSelected()" (change)="toggleAll()" aria-label="Seleccionar todas las cajas"></th>
             <th scope="col">Caja PROC</th><th scope="col" class="num">Expedientes</th><th scope="col">Líder</th>
-            <th scope="col">Coordinador</th><th scope="col" class="num">Con usuario de calidad</th><th scope="col">Asignada</th>
+            <th scope="col">Líder operativo</th><th scope="col" class="num">Con digitalizador</th><th scope="col">Asignada</th>
           </tr></thead>
           <tbody>
             @for (box of boxes(); track box.boxCode) {
@@ -81,9 +81,9 @@
                 <td class="num">{{ n(box.recordCount) }}</td>
                 <td class="truncate" [attr.title]="box.leaders.join(', ')">{{ box.leaders.join(', ') || '—' }}</td>
                 <td>
-                  @if (box.mixedCoordinators) { <span class="badge" data-tone="warning">Varios coordinadores</span> }
+                  @if (box.mixedCoordinators) { <span class="badge" data-tone="warning">Varios líderes operativos</span> }
                   @else if (box.coordinatorUsername) { {{ box.coordinatorUsername }} }
-                  @else { <span class="muted">Sin coordinador</span> }
+                  @else { <span class="muted">Sin líder operativo</span> }
                 </td>
                 <td class="num">{{ n(box.qualityAssignedRecords) }} / {{ n(box.recordCount) }}</td>
                 <td class="nowrap">{{ box.coordinatorAssignedAt ? dt(box.coordinatorAssignedAt) : '—' }}</td>
@@ -100,12 +100,12 @@
 
 <app-assignment-excel-dialog kind="coordinator" [open]="excelOpen()" (closed)="excelOpen.set(false)" (imported)="onExcelImported()" />
 
-<app-modal [open]="qualityWarning()" title="Hay cajas ya asignadas a usuarios de calidad"
-  subtitle="Antes de quitar el coordinador, elige qué hacer con esas asignaciones." [busy]="busy()" (closed)="qualityWarning.set(false)">
-  <p>{{ n(withQuality().length) }} de las {{ n(selected().size) }} cajas seleccionadas tienen {{ n(qualityRecords()) }} expedientes asignados a usuarios de calidad de su coordinador.</p>
+<app-modal [open]="qualityWarning()" title="Hay cajas ya asignadas a digitalizadores"
+  subtitle="Antes de quitar el líder operativo, elige qué hacer con esas asignaciones." [busy]="busy()" (closed)="qualityWarning.set(false)">
+  <p>{{ n(withQuality().length) }} de las {{ n(selected().size) }} cajas seleccionadas tienen {{ n(qualityRecords()) }} expedientes asignados a digitalizadores de su líder operativo.</p>
   <ul>
-    <li><strong>Quitar todas menos las asignadas:</strong> los expedientes ya asignados a un usuario conservan su coordinador y su asignación.</li>
-    <li><strong>Quitar también las asignadas:</strong> además se libera la asignación a los usuarios de calidad. Los expedientes ya iniciados o finalizados no se tocan.</li>
+    <li><strong>Quitar todas menos las asignadas:</strong> los expedientes ya asignados a un usuario conservan su líder operativo y su asignación.</li>
+    <li><strong>Quitar también las asignadas:</strong> además se libera la asignación a los digitalizadores. Los expedientes ya iniciados o finalizados no se tocan.</li>
   </ul>
   <ng-container modal-footer>
     <button type="button" class="btn btn-ghost" (click)="qualityWarning.set(false)">Cancelar</button>

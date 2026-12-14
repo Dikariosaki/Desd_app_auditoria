@@ -109,7 +109,7 @@ public sealed class EmpresaRepository(ProductionDbContext db) : IEmpresaReposito
         if (!valid) throw new ArgumentException("El cliente debe ser un usuario activo.");
     }
 
-    /// <summary>El cliente asignado queda como miembro del producto (usuario de calidad) si todavía no lo era.</summary>
+    /// <summary>El cliente asignado queda como miembro del producto (digitalizador) si todavía no lo era.</summary>
     private async Task AssignClienteAsync(int empresaId, int? userId, CancellationToken cancellationToken)
     {
         if (userId is null) return;

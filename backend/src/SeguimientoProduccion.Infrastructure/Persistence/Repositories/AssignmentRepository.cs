@@ -175,7 +175,7 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
                 ? users.FirstOrDefault(user => user.Username.Equals(userText, StringComparison.OrdinalIgnoreCase))
                     ?? (int.TryParse(userText, out var id) ? users.FirstOrDefault(user => user.Id == id) : null)
                 : null;
-            if (error is null && destination is null) error = "El usuario no está activo como Usuario de calidad en esta empresa.";
+            if (error is null && destination is null) error = "El usuario no está activo como Digitalizador en esta empresa.";
 
             var inBox = entries.Where(entry => entry.ProcessingBox.Trim().Equals(row.Box.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
             if (error is null && inBox.Count == 0) error = "La caja no existe en esta empresa.";
@@ -329,7 +329,7 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
     {
         var entries = await db.Entries.Where(entry => entry.Box!.Code.Trim() == boxCode).ToListAsync(cancellationToken);
         if (entries.Count == 0) return "unavailable";
-        // Quitar coordinador: por defecto se respetan los expedientes ya asignados a un usuario de calidad;
+        // Quitar coordinador: por defecto se respetan los expedientes ya asignados a un digitalizador;
         // con removeQualityAssignments también se libera su asignación (salvo los ya iniciados o cerrados).
         var removing = coordinatorUserId is null;
         bool Keeps(ProductionEntry entry) => removing && entry.AssignedUserId is not null
@@ -395,14 +395,14 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
             var userText = row.User.Trim();
             string? error = null;
             if (row.HasFormula) error = "No se admiten fórmulas; pega los valores antes de cargar el archivo.";
-            else if (box.Length is 0 or > 4000 || userText.Length is 0 or > 250) error = "Indica una Caja PROC y un coordinador válidos.";
+            else if (box.Length is 0 or > 4000 || userText.Length is 0 or > 250) error = "Indica una Caja PROC y un líder operativo válidos.";
             else if (repeated.Contains(box)) error = "La caja aparece más de una vez en el archivo; ninguna de sus filas se aplicó.";
             else if (!boxNames.Contains(box)) error = "La caja no existe en esta empresa.";
             var destination = error is null
                 ? coordinators.FirstOrDefault(user => user.Username.Equals(userText, StringComparison.OrdinalIgnoreCase))
                     ?? (int.TryParse(userText, out var id) ? coordinators.FirstOrDefault(user => user.UserId == id) : null)
                 : null;
-            if (error is null && destination is null) error = "El coordinador no está activo con rol de Coordinador en esta empresa.";
+            if (error is null && destination is null) error = "El líder operativo no está activo con rol de Líder operativo en esta empresa.";
             if (error is not null) { errors.Add(new(row.RowNumber, null, error)); continue; }
             accepted.Add((box, destination!.UserId));
         }

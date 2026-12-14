@@ -49,7 +49,7 @@
       <section class="banner banner--warning" role="status" aria-labelledby="dpi-title">
         <h2 id="dpi-title">{{ lowDpiFiles().length }} {{ lowDpiFiles().length === 1 ? 'expediente' : 'expedientes' }} por debajo del DPI mínimo
           @if (pendingDpi()) { <span class="small">· {{ pendingDpi() }} sin excepción</span> }</h2>
-        <p>{{ pendingDpi() ? 'Hay expedientes sin excepción aprobada por el coordinador; revisa la calidad del escaneo.' : 'Todos tienen excepción aprobada por el coordinador.' }}</p>
+        <p>{{ pendingDpi() ? 'Hay expedientes sin excepción aprobada por el líder operativo; revisa la calidad del escaneo.' : 'Todos tienen excepción aprobada por el líder operativo.' }}</p>
         <ul>
           @for (alert of lowDpiFiles(); track alert.file.fileId) {
             <li>
