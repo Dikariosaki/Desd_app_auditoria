@@ -36,6 +36,22 @@ public sealed class EmpresaRepository(ProductionDbContext db) : IEmpresaReposito
         return membership is null ? null : new EmpresaAccess(company, RoleNames.Normalize(membership.Role));
     }
 
+    public async Task<SessionAccess?> GetSessionAccessAsync(int userId, int? empresaId, CancellationToken cancellationToken)
+    {
+        var row = await db.Users.IgnoreQueryFilters().AsNoTracking().Where(user => user.Id == userId)
+            .Select(user => new
+            {
+                user.Username, user.IsActive, user.IsSuperAdmin,
+                EmpresaActive = empresaId != null && db.Empresas.Any(company => company.Id == empresaId && company.IsActive),
+                Role = db.EmpresaUsuarios.Where(membership => membership.EmpresaId == empresaId
+                        && membership.UserId == userId && membership.IsActive)
+                    .Select(membership => membership.Role).FirstOrDefault()
+            }).SingleOrDefaultAsync(cancellationToken);
+        if (row is null) return null;
+        var role = !row.EmpresaActive ? null : row.IsSuperAdmin ? "admin" : row.Role is null ? null : RoleNames.Normalize(row.Role);
+        return new SessionAccess(row.Username, row.IsActive, row.IsSuperAdmin, role);
+    }
+
     public async Task<IReadOnlyList<Empresa>> GetEmpresasAsync(CancellationToken cancellationToken) =>
         await db.Empresas.AsNoTracking().OrderBy(company => company.Nombre).ToListAsync(cancellationToken);
 

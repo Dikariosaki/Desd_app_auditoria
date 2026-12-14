@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.IdentityModel.Tokens;
 using SeguimientoProduccion.Api.Controllers;
 using SeguimientoProduccion.Api.Services;
@@ -29,6 +30,8 @@ public static class AuthenticationServiceCollectionExtensions
             throw new InvalidOperationException("Define AUTH_SIGNING_KEY con al menos 32 caracteres en producción.");
 
         services.AddSingleton(new JwtTokenIssuer(signingKey, issuer, audience, TimeProvider.System));
+        services.AddMemoryCache();
+        var sessionCacheTtl = TimeSpan.FromSeconds(Math.Clamp(configuration.GetValue("Auth:SessionCacheSeconds", 15), 0, 300));
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
         {
             options.MapInboundClaims = true;
@@ -51,20 +54,21 @@ public static class AuthenticationServiceCollectionExtensions
                 {
                     var idValue = context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier);
                     if (!int.TryParse(idValue, out var id)) { context.Fail("Token sin identidad válida."); return; }
-                    var repository = context.HttpContext.RequestServices.GetRequiredService<IUserRepository>();
-                    var empresaRepository = context.HttpContext.RequestServices.GetRequiredService<IEmpresaRepository>();
-                    var empresaValue = context.Principal?.FindFirstValue("empresa_id");
-                    var user = await repository.FindGlobalUserByIdAsync(id, context.HttpContext.RequestAborted);
-                    if (user is null || !user.IsActive) { context.Fail("La cuenta está inactiva."); return; }
-                    if (context.Principal?.FindFirstValue("global_admin") == "true")
+                    var globalAdmin = context.Principal?.FindFirstValue("global_admin") == "true";
+                    int? empresaId = !globalAdmin && int.TryParse(context.Principal?.FindFirstValue("empresa_id"), out var parsed) ? parsed : null;
+                    // Usuario, empresa y membresía en una sola consulta, guardada unos segundos: cada petición del
+                    // tablero ya no paga tres viajes a la base. Un cambio de rol o una desactivación aplica en ese plazo.
+                    var cache = context.HttpContext.RequestServices.GetRequiredService<IMemoryCache>();
+                    var access = await cache.GetOrCreateAsync($"session:{id}:{empresaId}", async entry =>
                     {
-                        if (!user.IsSuperAdmin) context.Fail("La cuenta no tiene acceso global.");
-                    }
-                    string? role = null;
-                    if (context.Principal?.FindFirstValue("global_admin") == "true")
-                        role = "admin";
-                    else if (int.TryParse(empresaValue, out var empresaId))
-                        role = (await empresaRepository.GetEmpresaAccessAsync(id, empresaId, user.IsSuperAdmin, context.HttpContext.RequestAborted))?.Role;
+                        entry.AbsoluteExpirationRelativeToNow = sessionCacheTtl;
+                        var empresaRepository = context.HttpContext.RequestServices.GetRequiredService<IEmpresaRepository>();
+                        return await empresaRepository.GetSessionAccessAsync(id, empresaId, context.HttpContext.RequestAborted);
+                    });
+                    if (access is null || !access.IsActive) { context.Fail("La cuenta está inactiva."); return; }
+                    var user = access;
+                    if (globalAdmin && !user.IsSuperAdmin) context.Fail("La cuenta no tiene acceso global.");
+                    var role = globalAdmin ? "admin" : access.Role;
                     if (role is null) { context.Fail("La cuenta no tiene acceso a la empresa seleccionada."); return; }
                     if (context.Principal?.Identity is not ClaimsIdentity identity) { context.Fail("Identidad no válida."); return; }
                     foreach (var claim in identity.FindAll(ClaimTypes.Role).ToArray()) identity.RemoveClaim(claim);
