@@ -201,7 +201,7 @@ export class ApiService {
     for (const [key, value] of Object.entries(filters)) if (value !== undefined && value !== '') params = params.set(key, String(value));
     return this.http.get<CoordinatorBoxAssignment[]>('/api/production/coordinator-assignments/boxes', { params });
   }
-  /** `qualityMode` solo aplica al quitar coordinador: 'keep' respeta lo ya asignado a usuarios de calidad; 'remove' también lo libera. */
+  /** `qualityMode` solo aplica al quitar líder operativo: 'keep' respeta lo ya asignado a digitalizadores; 'remove' también lo libera. */
   assignBoxesToCoordinator(boxCodes: string[], coordinatorUserId: number | null, qualityMode?: 'keep' | 'remove'): Observable<BoxAssignmentBatchResult> {
     return this.http.put<BoxAssignmentBatchResult>('/api/production/coordinator-assignments', { boxCodes, coordinatorUserId, ...(qualityMode ? { qualityMode } : {}) });
   }
@@ -229,7 +229,7 @@ export class ApiService {
     return this.http.get<UserAccount[]>('/api/admin/users', { params: { empresaId } });
   }
   projectUsers(): Observable<ProjectUser[]> { return this.http.get<ProjectUser[]>('/api/admin/platform/users'); }
-  createTenantUser(input: { username: string; password: string; role: string; empresaId: number }): Observable<UserAccount> {
+  createTenantUser(input: { username: string; password: string; role: string; empresaId?: number }): Observable<UserAccount> {
     return this.http.post<UserAccount>('/api/admin/users', input);
   }
   updateTenantUser(id: number, input: { username: string; role: string; isActive: boolean; password?: string; empresaId: number }): Observable<UserAccount> {

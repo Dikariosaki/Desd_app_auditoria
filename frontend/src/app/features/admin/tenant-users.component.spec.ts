@@ -38,7 +38,7 @@ describe('Directorio de usuarios de Plataforma', () => {
     fixture.componentInstance.projectFilter.set(12);
     fixture.detectChanges();
     expect(root.querySelectorAll('tbody > tr')).toHaveLength(1);
-    expect(root.querySelector('tbody')?.textContent).toContain('Coordinador de calidad');
+    expect(root.querySelector('tbody')?.textContent).toContain('Líder operativo');
   });
 
   it('pagina de 20 en 20 y combina los filtros antes de paginar', async () => {

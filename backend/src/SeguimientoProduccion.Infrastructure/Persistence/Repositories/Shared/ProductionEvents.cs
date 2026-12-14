@@ -17,7 +17,7 @@ internal static class ProductionEvents
         };
 
     /// <summary>
-    /// Evento de caja, coordinador o DPI (<see cref="ProductionEventActions"/>). Antes se escribía en activity_event,
+    /// Evento de caja, líder operativo o DPI (<see cref="ProductionEventActions"/>). Antes se escribía en activity_event,
     /// que es de la API. La empresa la pone SaveChanges.
     /// </summary>
     public static ProductionEvent ForAction(string action, int userId, DateTimeOffset at, long? recordId = null,

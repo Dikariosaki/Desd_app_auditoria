@@ -3,7 +3,7 @@
     <div class="page-title">
       <p class="page-eyebrow">Coordinación</p>
       <h1 id="assignment-title">Asignación de cajas</h1>
-      <p class="page-sub">Reparte a tus usuarios de calidad las cajas que te asignó el administrador. Cada caja se asigna completa.</p>
+      <p class="page-sub">Reparte a tus digitalizadores las cajas que te asignó el administrador. Cada caja se asigna completa.</p>
     </div>
     <div class="page-actions">
       <button type="button" class="btn btn-secondary" (click)="excelOpen.set(true)">Asignar desde Excel</button>
@@ -102,9 +102,9 @@
         <span>{{ selected().size === 1 ? 'caja seleccionada' : 'cajas seleccionadas' }} · {{ n(selectedRecords()) }} expedientes</span></div>
       <div class="filter-field filter-select-field action-target">
         <mat-form-field class="filter-select" appearance="outline" subscriptSizing="dynamic">
-          <mat-select appSearchableSelect panelClass="dashboard-filter-panel" aria-label="Usuario de calidad" placeholder="Asignar a…"
+          <mat-select appSearchableSelect panelClass="dashboard-filter-panel" aria-label="Digitalizador" placeholder="Asignar a…"
             [ngModel]="target()" (ngModelChange)="target.set($event)" [disabled]="busy()">
-            <mat-option value="">Selecciona un usuario de calidad</mat-option>
+            <mat-option value="">Selecciona un digitalizador</mat-option>
             @for (user of recipients(); track user.id) { <mat-option [value]="user.id.toString()">{{ user.username }}</mat-option> }
           </mat-select>
         </mat-form-field>

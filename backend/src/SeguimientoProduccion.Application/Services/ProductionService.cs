@@ -413,7 +413,7 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         string? query, string assignmentState, int? assignedUserId, int page, int pageSize, Actor actor,
         CancellationToken cancellationToken, long? idFrom = null, long? idTo = null, int? eligibleFor = null)
     {
-        if (!actor.IsQualityCoordinator) return ServiceResult<ProductionAssignmentPage>.Fail("Solo el coordinador de calidad puede gestionar asignaciones.", 403);
+        if (!actor.IsQualityCoordinator) return ServiceResult<ProductionAssignmentPage>.Fail("Solo el líder operativo puede gestionar asignaciones.", 403);
         assignmentState = assignmentState.Trim().ToLowerInvariant();
         if (assignmentState is not ("all" or "assigned" or "unassigned"))
             return ServiceResult<ProductionAssignmentPage>.Fail("El filtro de asignación no es válido.", 400);
@@ -432,7 +432,7 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         IReadOnlyList<string> ids, int userId, Actor actor, CancellationToken cancellationToken)
     {
         if (!actor.IsQualityCoordinator)
-            return ServiceResult<AssignmentBatchResult>.Fail("Solo el coordinador de calidad puede gestionar asignaciones.", 403);
+            return ServiceResult<AssignmentBatchResult>.Fail("Solo el líder operativo puede gestionar asignaciones.", 403);
         if (ids.Count is < 1 or > 100 || ids.Any(string.IsNullOrWhiteSpace))
             return ServiceResult<AssignmentBatchResult>.Fail("Selecciona entre 1 y 100 IDs válidos.", 400);
         var normalized = ids.Select(id => id.Trim()).ToArray();
@@ -441,7 +441,7 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         var destination = await empresaRepository.GetEmpresaAccessAsync(userId, actor.EmpresaId, false, cancellationToken);
         var user = destination?.Role == "user" ? await userRepository.FindGlobalUserByIdAsync(userId, cancellationToken) : null;
         if (user is not { IsActive: true, IsSuperAdmin: false })
-            return ServiceResult<AssignmentBatchResult>.Fail("Selecciona un usuario de calidad activo de este proyecto.", 404);
+            return ServiceResult<AssignmentBatchResult>.Fail("Selecciona un digitalizador activo de este proyecto.", 404);
         return ServiceResult<AssignmentBatchResult>.Ok(await assignmentRepository.AssignEntriesAsync(
             normalized, userId, actor.UserId, clock.GetUtcNow(), cancellationToken, actor.UserId));
     }
@@ -451,7 +451,7 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         IReadOnlyList<string> boxCodes, int userId, Actor actor, CancellationToken cancellationToken)
     {
         if (!actor.IsQualityCoordinator)
-            return ServiceResult<BoxQualityBatchResult>.Fail("Solo el coordinador de calidad puede gestionar asignaciones.", 403);
+            return ServiceResult<BoxQualityBatchResult>.Fail("Solo el líder operativo puede gestionar asignaciones.", 403);
         if (boxCodes.Count is < 1 or > 100 || boxCodes.Any(code => string.IsNullOrWhiteSpace(code) || code.Trim().Length > MaximumTextLength))
             return ServiceResult<BoxQualityBatchResult>.Fail("Selecciona entre 1 y 100 cajas válidas.", 400);
         var normalized = boxCodes.Select(code => code.Trim()).ToArray();
@@ -460,14 +460,14 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         var destination = await empresaRepository.GetEmpresaAccessAsync(userId, actor.EmpresaId, false, cancellationToken);
         var user = destination?.Role == "user" ? await userRepository.FindGlobalUserByIdAsync(userId, cancellationToken) : null;
         if (user is not { IsActive: true, IsSuperAdmin: false })
-            return ServiceResult<BoxQualityBatchResult>.Fail("Selecciona un usuario de calidad activo de este producto.", 404);
+            return ServiceResult<BoxQualityBatchResult>.Fail("Selecciona un digitalizador activo de este producto.", 404);
         return ServiceResult<BoxQualityBatchResult>.Ok(await assignmentRepository.AssignBoxesToQualityAsync(
             normalized, userId, actor.UserId, clock.GetUtcNow(), cancellationToken, actor.UserId));
     }
 
     public async Task<ServiceResult<IReadOnlyList<CoordinatorRecordRow>>> GetCoordinatorRecordsAsync(Actor actor,
         CancellationToken cancellationToken) => !actor.IsQualityCoordinator
-        ? ServiceResult<IReadOnlyList<CoordinatorRecordRow>>.Fail("Solo el coordinador de calidad puede descargar sus cajas.", 403)
+        ? ServiceResult<IReadOnlyList<CoordinatorRecordRow>>.Fail("Solo el líder operativo puede descargar sus cajas.", 403)
         : ServiceResult<IReadOnlyList<CoordinatorRecordRow>>.Ok(
             await coordinatorRepository.GetCoordinatorRecordsAsync(actor.UserId, cancellationToken));
 
@@ -475,7 +475,7 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         IReadOnlyList<AssignmentSpreadsheetRow> rows, Actor actor, CancellationToken cancellationToken)
     {
         if (!actor.IsQualityCoordinator)
-            return ServiceResult<AssignmentImportSummary>.Fail("Solo el coordinador de calidad puede importar asignaciones.", 403);
+            return ServiceResult<AssignmentImportSummary>.Fail("Solo el líder operativo puede importar asignaciones.", 403);
         if (rows.Count is < 1 or > 10_000 || fileName.Length > 260)
             return ServiceResult<AssignmentImportSummary>.Fail("El archivo debe incluir entre 1 y 10 000 filas y un nombre válido.", 400);
         if (rows.Select(row => row.RowNumber).Distinct().Count() != rows.Count)
@@ -503,7 +503,7 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         CancellationToken cancellationToken)
     {
         if (!actor.CanImportInventory && !actor.IsQualityCoordinator)
-            return ServiceResult<ProductionHistory>.Fail("El historial está disponible para el Administrador y el Coordinador del proyecto.", 403);
+            return ServiceResult<ProductionHistory>.Fail("El historial está disponible para el Administrador y el Líder operativo del proyecto.", 403);
         var history = await entryRepository.GetProductionHistoryAsync(id.Trim(), cancellationToken);
         return history is null
             ? ServiceResult<ProductionHistory>.Fail("No se encontró el registro.", 404)
@@ -514,7 +514,7 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         CancellationToken cancellationToken)
     {
         if (!actor.IsQualityUser)
-            return ServiceResult<QualityWorkPage>.Fail("La bandeja está disponible para el Usuario de calidad.", 403);
+            return ServiceResult<QualityWorkPage>.Fail("La bandeja está disponible para el Digitalizador.", 403);
         if (query.From > query.To || query.To == DateOnly.MaxValue
             || query.State is not ("all" or "pending" or "in-progress" or "completed")
             || query.Page is < 1 or > 1000000 || query.PageSize is < 1 or > 50
@@ -527,7 +527,7 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         string? query, string state, DateOnly? from, DateOnly? to, Actor actor, CancellationToken cancellationToken)
     {
         if (!actor.IsQualityUser)
-            return ServiceResult<IReadOnlyList<QualityBoxSummary>>.Fail("La bandeja está disponible para el Usuario de calidad.", 403);
+            return ServiceResult<IReadOnlyList<QualityBoxSummary>>.Fail("La bandeja está disponible para el Digitalizador.", 403);
         state = state.Trim().ToLowerInvariant();
         if (state is not ("all" or "pending" or "open" or "in-progress" or "completed") || (query?.Length ?? 0) > 250
             || from > to || to == DateOnly.MaxValue)
@@ -541,7 +541,7 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         CancellationToken cancellationToken)
     {
         if (!actor.IsQualityUser)
-            return ServiceResult<QualityBoxSummary>.Fail("El detalle está disponible para el Usuario de calidad.", 403);
+            return ServiceResult<QualityBoxSummary>.Fail("El detalle está disponible para el Digitalizador.", 403);
         boxCode = boxCode.Trim();
         if (boxCode.Length is 0 or > MaximumTextLength)
             return ServiceResult<QualityBoxSummary>.Fail("El código de caja no es válido.", 400);
@@ -556,7 +556,7 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         CancellationToken cancellationToken)
     {
         if (!actor.CanViewCoordinatorDashboard)
-            return ServiceResult<CoordinatorDashboardMetrics>.Fail("Solo un administrador con empresa activa o un coordinador de calidad puede consultar estos indicadores.", 403);
+            return ServiceResult<CoordinatorDashboardMetrics>.Fail("Solo un administrador con empresa activa o un líder operativo puede consultar estos indicadores.", 403);
         if (from > to || to == DateOnly.MaxValue)
             return ServiceResult<CoordinatorDashboardMetrics>.Fail("El rango de fechas no es válido.", 400);
         if (actor.IsQualityCoordinator) coordinatorUserId = actor.UserId;
@@ -574,7 +574,7 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         int? coordinatorUserId, DateOnly? from, DateOnly? to, Actor actor, CancellationToken cancellationToken)
     {
         if (!actor.IsQualityCoordinator)
-            return ServiceResult<IReadOnlyList<CoordinatorAnalystLoad>>.Fail("Solo el coordinador de calidad puede consultar la carga por analista.", 403);
+            return ServiceResult<IReadOnlyList<CoordinatorAnalystLoad>>.Fail("Solo el líder operativo puede consultar la carga por analista.", 403);
         if (from > to || to == DateOnly.MaxValue)
             return ServiceResult<IReadOnlyList<CoordinatorAnalystLoad>>.Fail("El rango de fechas no es válido.", 400);
         coordinatorUserId = actor.UserId;
@@ -588,13 +588,13 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         Actor actor, CancellationToken cancellationToken)
     {
         if (!actor.IsQualityCoordinator)
-            return ServiceResult<IReadOnlyList<CoordinatorBoxSummary>>.Fail("Solo el coordinador de calidad puede consultar las bandejas.", 403);
+            return ServiceResult<IReadOnlyList<CoordinatorBoxSummary>>.Fail("Solo el líder operativo puede consultar las bandejas.", 403);
         queue = queue.Trim().ToLowerInvariant();
         assignmentState = assignmentState.Trim().ToLowerInvariant();
         if (queue is not ("assigned" or "leader" or "mine" or "by-user") || assignmentState is not ("all" or "assigned" or "unassigned")
             || from > to || to == DateOnly.MaxValue || (query?.Length ?? 0) > 250)
             return ServiceResult<IReadOnlyList<CoordinatorBoxSummary>>.Fail("Revisa los filtros de la bandeja.", 400);
-        // "leader" es el nombre anterior de la cola "assigned" (cajas que el administrador asignó al coordinador).
+        // "leader" es el nombre anterior de la cola "assigned" (cajas que el administrador asignó al líder operativo).
         if (queue == "leader") queue = "assigned";
         if (queue == "mine") { assignedUserId = actor.UserId; assignmentState = "assigned"; }
         if (queue == "assigned") assignedUserId = null;
@@ -626,7 +626,7 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         CancellationToken cancellationToken)
     {
         if (!actor.IsQualityUser)
-            return ServiceResult<bool>.Fail("Solo el usuario de calidad asignado puede abrir el expediente.", 403);
+            return ServiceResult<bool>.Fail("Solo el digitalizador asignado puede abrir el expediente.", 403);
         recordId = recordId.Trim();
         if (recordId.Length is 0 or > 250)
             return ServiceResult<bool>.Fail("El ID del expediente no es válido.", 400);
@@ -642,7 +642,7 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         CancellationToken cancellationToken)
     {
         if (!actor.IsQualityUser)
-            return ServiceResult<bool>.Fail("Solo el usuario de calidad asignado puede operar la caja.", 403);
+            return ServiceResult<bool>.Fail("Solo el digitalizador asignado puede operar la caja.", 403);
         boxCode = boxCode.Trim();
         if (boxCode.Length is 0 or > MaximumTextLength)
             return ServiceResult<bool>.Fail("El código de caja no es válido.", 400);
@@ -661,7 +661,7 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         CancellationToken cancellationToken)
     {
         if (!actor.IsQualityUser)
-            return ServiceResult<bool>.Fail("Solo el usuario de calidad asignado puede abrir la caja.", 403);
+            return ServiceResult<bool>.Fail("Solo el digitalizador asignado puede abrir la caja.", 403);
         boxCode = boxCode.Trim();
         if (boxCode.Length is 0 or > MaximumTextLength)
             return ServiceResult<bool>.Fail("El código de caja no es válido.", 400);
@@ -677,7 +677,7 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         CancellationToken cancellationToken)
     {
         if (!actor.IsQualityUser)
-            return ServiceResult<bool>.Fail("Solo el usuario de calidad asignado puede registrar la revisión.", 403);
+            return ServiceResult<bool>.Fail("Solo el digitalizador asignado puede registrar la revisión.", 403);
         return (await qualityRepository.SaveReviewAsync(id.Trim(), actor.UserId, complete, clock.GetUtcNow(), cancellationToken)) switch
         {
             "saved" or "unchanged" => ServiceResult<bool>.Ok(true),
@@ -693,13 +693,13 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         CancellationToken cancellationToken) =>
         actor.CanImportInventory
             ? ServiceResult<IReadOnlyList<CoordinatorOption>>.Ok(await assignmentRepository.GetCoordinatorOptionsAsync(cancellationToken))
-            : ServiceResult<IReadOnlyList<CoordinatorOption>>.Fail("Solo el administrador puede asignar cajas a coordinadores.", 403);
+            : ServiceResult<IReadOnlyList<CoordinatorOption>>.Fail("Solo el administrador puede asignar cajas a líderes operativos.", 403);
 
     public async Task<ServiceResult<IReadOnlyList<CoordinatorBoxAssignment>>> GetCoordinatorBoxAssignmentsAsync(
         string? query, string state, int? coordinatorUserId, string? leader, Actor actor, CancellationToken cancellationToken)
     {
         if (!actor.CanImportInventory)
-            return ServiceResult<IReadOnlyList<CoordinatorBoxAssignment>>.Fail("Solo el administrador puede asignar cajas a coordinadores.", 403);
+            return ServiceResult<IReadOnlyList<CoordinatorBoxAssignment>>.Fail("Solo el administrador puede asignar cajas a líderes operativos.", 403);
         state = state.Trim().ToLowerInvariant();
         if (state is not ("all" or "assigned" or "unassigned") || (query?.Length ?? 0) > 250 || (leader?.Length ?? 0) > 250)
             return ServiceResult<IReadOnlyList<CoordinatorBoxAssignment>>.Fail("Revisa los filtros de la bandeja.", 400);
@@ -711,12 +711,12 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         IReadOnlyList<string> boxCodes, int? coordinatorUserId, string? qualityMode, Actor actor, CancellationToken cancellationToken)
     {
         if (!actor.CanImportInventory)
-            return ServiceResult<BoxAssignmentBatchResult>.Fail("Solo el administrador puede asignar cajas a coordinadores.", 403);
+            return ServiceResult<BoxAssignmentBatchResult>.Fail("Solo el administrador puede asignar cajas a líderes operativos.", 403);
         if (boxCodes.Count is < 1 or > 200 || boxCodes.Any(code => string.IsNullOrWhiteSpace(code) || code.Trim().Length > MaximumTextLength))
             return ServiceResult<BoxAssignmentBatchResult>.Fail("Selecciona entre 1 y 200 cajas válidas.", 400);
         if (coordinatorUserId is int id
             && !(await assignmentRepository.GetCoordinatorOptionsAsync(cancellationToken)).Any(option => option.UserId == id))
-            return ServiceResult<BoxAssignmentBatchResult>.Fail("Selecciona un coordinador activo de este proyecto.", 404);
+            return ServiceResult<BoxAssignmentBatchResult>.Fail("Selecciona un líder operativo activo de este proyecto.", 404);
         return ServiceResult<BoxAssignmentBatchResult>.Ok(await assignmentRepository.AssignBoxesToCoordinatorAsync(
             boxCodes, coordinatorUserId, actor.UserId, clock.GetUtcNow(), cancellationToken,
             removeQualityAssignments: coordinatorUserId is null && string.Equals(qualityMode, "remove", StringComparison.OrdinalIgnoreCase)));
@@ -726,7 +726,7 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         IReadOnlyList<AssignmentSpreadsheetRow> rows, Actor actor, CancellationToken cancellationToken)
     {
         if (!actor.CanImportInventory)
-            return ServiceResult<AssignmentImportSummary>.Fail("Solo el administrador puede asignar cajas a coordinadores.", 403);
+            return ServiceResult<AssignmentImportSummary>.Fail("Solo el administrador puede asignar cajas a líderes operativos.", 403);
         if (rows.Count is < 1 or > 10_000 || fileName.Length > 260)
             return ServiceResult<AssignmentImportSummary>.Fail("El archivo debe incluir entre 1 y 10 000 filas y un nombre válido.", 400);
         if (rows.Select(row => row.RowNumber).Distinct().Count() != rows.Count)
@@ -749,7 +749,7 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         var manager = tenantUsers.SingleOrDefault(user => user.Id == managerId);
         var user = tenantUsers.SingleOrDefault(user => user.Id == userId);
         if (manager is not { IsActive: true } || !manager.HasAdministratorAccess)
-            return ServiceResult<bool>.Fail("La cuenta indicada como coordinador no existe o no está activa.", 404);
+            return ServiceResult<bool>.Fail("La cuenta indicada como líder operativo no existe o no está activa.", 404);
         if (user is not { IsActive: true } || user.HasAdministratorAccess)
             return ServiceResult<bool>.Fail("La persona asignada no existe, está inactiva o tiene rol administrador.", 404);
         await userRepository.SaveManagerUserLinkAsync(managerId, userId, add, cancellationToken);

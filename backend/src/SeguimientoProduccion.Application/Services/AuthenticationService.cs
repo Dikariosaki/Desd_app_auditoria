@@ -51,6 +51,14 @@ public sealed class AuthenticationService(IUserRepository userRepository, IEmpre
     public async Task<EmpresaAccess?> GetEmpresaAccessAsync(AppUser user, int empresaId, CancellationToken cancellationToken) =>
         await empresaRepository.GetEmpresaAccessAsync(user.Id, empresaId, user.IsSuperAdmin, cancellationToken);
 
+    /// <summary>Crea una cuenta administradora (global, sin empresa). Quien llama valida antes que el nombre no exista.</summary>
+    public async Task<AppUser> CreateAdministratorAsync(string username, string password, CancellationToken cancellationToken)
+    {
+        var user = new AppUser { Username = username.Trim(), PasswordHash = passwordHasher.Hash(password), Role = "admin", IsActive = true };
+        await userRepository.SaveBootstrapAdminAsync(user, cancellationToken);
+        return user;
+    }
+
     public async Task<AppUser> SaveUserAsync(AppUser user, string? password, CancellationToken cancellationToken)
     {
         if (!string.IsNullOrWhiteSpace(password)) user.PasswordHash = passwordHasher.Hash(password);

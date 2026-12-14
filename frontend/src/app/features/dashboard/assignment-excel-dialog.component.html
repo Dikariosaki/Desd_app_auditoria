@@ -1,6 +1,6 @@
 <app-modal [open]="open()" [wide]="true" [busy]="uploading()" (closed)="close()"
-  [title]="kind() === 'coordinator' ? 'Asignar cajas a coordinadores desde Excel' : 'Asignar cajas desde Excel'"
-  [subtitle]="kind() === 'coordinator' ? 'Asigna o reasigna cajas completas a un coordinador de calidad.' : 'Asigna o reasigna cajas completas o expedientes puntuales a usuarios de calidad.'">
+  [title]="kind() === 'coordinator' ? 'Asignar cajas a líderes operativos desde Excel' : 'Asignar cajas desde Excel'"
+  [subtitle]="kind() === 'coordinator' ? 'Asigna o reasigna cajas completas a un líder operativo.' : 'Asigna o reasigna cajas completas o expedientes puntuales a digitalizadores.'">
   <ol class="stepper" aria-label="Pasos">
     <li [class.is-active]="step() === 1" [class.is-done]="step() === 2">
       <button type="button" (click)="step.set(1)" [disabled]="uploading()" [attr.aria-current]="step() === 1 ? 'step' : null">
@@ -18,7 +18,7 @@
       @if (kind() === 'coordinator') {
         <ul class="column-list">
           <li><code>CAJA PROC</code> (o <code>CAJA</code>) <span class="muted">obligatoria; se asigna toda la caja</span></li>
-          <li><code>COORDINADOR</code> <span class="muted">username o ID numérico de la cuenta del coordinador</span></li>
+          <li><code>COORDINADOR</code> <span class="muted">username o ID numérico de la cuenta del líder operativo</span></li>
           <li><code>OBSERVACION</code> <span class="muted">opcional</span></li>
         </ul>
       } @else {

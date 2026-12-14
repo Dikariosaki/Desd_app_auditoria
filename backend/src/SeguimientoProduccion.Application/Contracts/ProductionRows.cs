@@ -19,7 +19,7 @@ public sealed record ProductionSpreadsheetRow(
 
 public sealed record ObservationSpreadsheetRow(int RowNumber, string Id, string Observation, bool HasFormula = false);
 
-/// <summary>Expediente de una caja asignada al coordinador, con su usuario de calidad actual (si lo tiene).</summary>
+/// <summary>Expediente de una caja asignada al líder operativo, con su digitalizador actual (si lo tiene).</summary>
 public sealed record CoordinatorRecordRow(string Box, string Id, string? AssignedUsername);
 
 public sealed record AssignmentSpreadsheetRow(int RowNumber, string Box, string? Id, string User, string? Observation,

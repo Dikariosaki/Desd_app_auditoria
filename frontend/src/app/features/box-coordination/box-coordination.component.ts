@@ -63,7 +63,7 @@ export class BoxCoordinationComponent {
   constructor() {
     this.api.coordinatorOptions().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: options => this.coordinators.set(options),
-      error: error => this.toast.error('No se pudo consultar los coordinadores', errorText(error, 'Intenta de nuevo.')),
+      error: error => this.toast.error('No se pudo consultar los líderes operativos', errorText(error, 'Intenta de nuevo.')),
     });
     this.load();
   }
@@ -111,7 +111,7 @@ export class BoxCoordinationComponent {
     this.apply(Number(this.target));
   }
 
-  /** Cajas seleccionadas que ya tienen expedientes asignados a un usuario de calidad (se avisa antes de quitar). */
+  /** Cajas seleccionadas que ya tienen expedientes asignados a un digitalizador (se avisa antes de quitar). */
   readonly withQuality = computed(() => (this.boxes() ?? []).filter(box => this.selected().has(box.boxCode) && box.qualityAssignedRecords > 0));
   readonly qualityWarning = signal(false);
   readonly qualityRecords = computed(() => this.withQuality().reduce((sum, box) => sum + box.qualityAssignedRecords, 0));
@@ -137,7 +137,7 @@ export class BoxCoordinationComponent {
         const done = result.results.filter(item => item.status === 'assigned').length;
         const unchanged = result.results.filter(item => item.status === 'unchanged').length;
         const failed = this.outcomes().length;
-        const verb = coordinatorUserId === null ? 'sin coordinador' : 'asignadas';
+        const verb = coordinatorUserId === null ? 'sin líder operativo' : 'asignadas';
         if (failed) this.toast.warning(`${done} cajas ${verb}, ${failed} con problemas`, 'Revisa el detalle debajo.');
         else this.toast.success(`${done} cajas ${verb}`, unchanged ? `${unchanged} ya estaban así.` : '');
         this.selected.set(new Set());

@@ -49,8 +49,8 @@ export class CoordinatorQueuesComponent {
   readonly dt = formatDateTime;
   readonly pct = percent;
   readonly tabs: { id: CoordinatorQueue; label: string; hint: string }[] = [
-    { id: 'assigned', label: 'Cajas asignadas a mí', hint: 'Cajas que el administrador te asignó como coordinador.' },
-    { id: 'by-user', label: 'Asignadas por usuario', hint: 'Carga y avance de cada usuario de calidad.' },
+    { id: 'assigned', label: 'Cajas asignadas a mí', hint: 'Cajas que el administrador te asignó como líder operativo.' },
+    { id: 'by-user', label: 'Asignadas por usuario', hint: 'Carga y avance de cada digitalizador.' },
   ];
   readonly activeHint = computed(() => this.tabs.find(tab => tab.id === this.queue())?.hint ?? '');
   /** Boxes grouped by each assigned user (a box with several assignees appears under each one). */

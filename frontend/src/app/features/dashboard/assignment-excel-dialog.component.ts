@@ -52,7 +52,7 @@ export class AssignmentExcelDialogComponent {
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
         link.href = url;
-        link.download = coordinator ? 'plantilla-coordinadores.xlsx' : withRecords ? 'cajas-asignadas.xlsx' : 'plantilla-asignaciones.xlsx';
+        link.download = coordinator ? 'plantilla-lideres-operativos.xlsx' : withRecords ? 'cajas-asignadas.xlsx' : 'plantilla-asignaciones.xlsx';
         link.click();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
         this.toast.success('Plantilla descargada', 'Complétala y súbela en el paso 2.');

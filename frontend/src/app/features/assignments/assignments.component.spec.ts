@@ -10,7 +10,7 @@ const box = (code: string, unassigned: number, users: number[] = []) => ({
 });
 const user = (id: number, name: string) => ({ id, username: name, role: 'user', isActive: true, isSuperAdmin: false, isAdmin: false });
 
-describe('Asignación de cajas del coordinador', () => {
+describe('Asignación de cajas del líder operativo', () => {
   function setup() {
     TestBed.configureTestingModule({ imports: [AssignmentsComponent], providers: [provideHttpClient(), provideHttpClientTesting()] });
     const fixture = TestBed.createComponent(AssignmentsComponent);
@@ -21,7 +21,7 @@ describe('Asignación de cajas del coordinador', () => {
     return { fixture, http, component: fixture.componentInstance };
   }
 
-  it('lista las cajas del coordinador y cuenta las pendientes de asignar', () => {
+  it('lista las cajas del líder operativo y cuenta las pendientes de asignar', () => {
     const { component } = setup();
     expect(component.summary()).toEqual({ total: 2, pending: 1, done: 1 });
     expect(component.responsibles(component.boxes()![1])).toBe('ana');

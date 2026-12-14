@@ -109,7 +109,7 @@ public sealed class ProductionController(ProductionService production) : ApiCont
     public IActionResult CoordinatorAssignmentTemplate(AssignmentSpreadsheetReader reader) => !CurrentActor.CanImportInventory
         ? Forbid()
         : File(reader.CreateCoordinatorTemplate(),
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "plantilla-coordinadores.xlsx");
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "plantilla-lideres-operativos.xlsx");
 
     [HttpPost("coordinator-assignments/import-excel")]
     [Consumes("multipart/form-data")]

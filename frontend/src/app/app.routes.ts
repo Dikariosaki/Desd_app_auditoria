@@ -49,7 +49,7 @@ export const routes: Routes = [
     loadComponent: () => import('./features/admin/admin-panel.component').then(module => module.AdminPanelComponent) },
   { path: 'asignaciones', canActivate: [requireAccess], title: 'Asignaciones', data: { assignments: true },
     loadComponent: () => import('./features/assignments/assignments.component').then(module => module.AssignmentsComponent) },
-  { path: 'coordinacion', canActivate: [requireAccess], title: 'Coordinadores', data: { boxCoordination: true },
+  { path: 'coordinacion', canActivate: [requireAccess], title: 'Líderes operativos', data: { boxCoordination: true },
     loadComponent: () => import('./features/box-coordination/box-coordination.component').then(module => module.BoxCoordinationComponent) },
   { path: '**', redirectTo: 'produccion' },
 ];
