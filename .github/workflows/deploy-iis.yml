@@ -130,7 +130,9 @@ jobs:
         run: |
           $deployRoot = Join-Path (Get-Location).Path $env:DEPLOY_DIR
           $deployScript = Join-Path $deployRoot 'Scripts/Deploy-IIS.ps1'
-          $package = Join-Path $deployRoot 'artifacts/DESD-release-${{ github.run_id }}-${{ github.run_attempt }}.zip'
+          # Con "Re-run failed jobs" el paquete conserva el numero del intento que lo compilo.
+          $package = (Get-ChildItem -Path (Join-Path $deployRoot 'artifacts/DESD-release-${{ github.run_id }}-*.zip') | Select-Object -First 1).FullName
+          if (-not $package) { throw 'No se descargo el paquete de despliegue. Usa "Re-run all jobs".' }
           & $deployScript -PackagePath $package -ApiPath $env:IIS_API_PATH -FrontendPath $env:IIS_FRONTEND_PATH -ApiHealthUrl $env:IIS_API_HEALTH_URL
 
       - name: Clean downloaded release files
