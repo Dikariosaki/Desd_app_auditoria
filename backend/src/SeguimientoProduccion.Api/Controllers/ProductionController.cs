@@ -58,7 +58,7 @@ public sealed class ProductionController(ProductionService production) : ApiCont
     [HttpPost("assignments/import-excel")]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(ProductionSpreadsheetReader.MaximumFileBytes + 1024 * 1024)]
-    public async Task<IActionResult> ImportAssignments([FromForm] IFormFile? file,
+    public async Task<IActionResult> ImportAssignments(IFormFile? file,
         AssignmentSpreadsheetReader reader, CancellationToken cancellationToken)
     {
         if (!CurrentActor.IsQualityCoordinator) return Forbid();
@@ -114,7 +114,7 @@ public sealed class ProductionController(ProductionService production) : ApiCont
     [HttpPost("coordinator-assignments/import-excel")]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(ProductionSpreadsheetReader.MaximumFileBytes + 1024 * 1024)]
-    public async Task<IActionResult> ImportCoordinatorAssignments([FromForm] IFormFile? file,
+    public async Task<IActionResult> ImportCoordinatorAssignments(IFormFile? file,
         AssignmentSpreadsheetReader reader, CancellationToken cancellationToken)
     {
         if (!CurrentActor.CanImportInventory) return Forbid();

@@ -1,3 +1,4 @@
+import { Location } from '@angular/common';
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, DestroyRef, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -27,6 +28,7 @@ export interface CoordinatorQueueFilters {
   styleUrl: './coordinator-queues.component.scss',
 })
 export class CoordinatorQueuesComponent {
+  private readonly location = inject(Location);
   private readonly api = inject(ApiService);
   private readonly destroyRef = inject(DestroyRef);
   private boxesRequest?: Subscription;
@@ -156,6 +158,6 @@ export class CoordinatorQueuesComponent {
   name(id: number): string { return this.people().find(person => person.id === id)?.username ?? `ID ${id}`; }
   names(ids: number[]): string { return ids.map(id => this.name(id)).join(', '); }
   boxState(box: CoordinatorBoxSummary): string { return box.state === 'pending' && box.firstOpenedAt ? 'open' : box.state; }
-  boxUrl(box: string): string { return `/calidad/cajas/${encodeURIComponent(box)}`; }
+  boxUrl(box: string): string { return this.location.prepareExternalUrl(`/calidad/cajas/${encodeURIComponent(box)}`); }
   openBox(box: string): void { window.open(this.boxUrl(box), '_blank', 'noopener'); }
 }

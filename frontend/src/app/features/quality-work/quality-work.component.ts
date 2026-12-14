@@ -1,3 +1,4 @@
+import { Location } from '@angular/common';
 import { Component, DestroyRef, computed, inject, OnInit, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
@@ -21,6 +22,7 @@ type Preset = 'today' | 'week' | 'month' | '';
   templateUrl: './quality-work.component.html',
 })
 export class QualityWorkComponent implements OnInit {
+  private readonly location = inject(Location);
   private readonly api = inject(ApiService);
   private readonly destroyRef = inject(DestroyRef);
   private metricsRequest?: Subscription;
@@ -117,5 +119,5 @@ export class QualityWorkComponent implements OnInit {
     return label || `${this.from || '…'} → ${this.to || '…'}`;
   }
 
-  boxUrl(box: string): string { return `/calidad/cajas/${encodeURIComponent(box)}`; }
+  boxUrl(box: string): string { return this.location.prepareExternalUrl(`/calidad/cajas/${encodeURIComponent(box)}`); }
 }

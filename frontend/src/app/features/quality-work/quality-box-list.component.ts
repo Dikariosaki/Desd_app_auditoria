@@ -1,4 +1,5 @@
-import { Component, computed, input, output, signal } from '@angular/core';
+import { Location } from '@angular/common';
+import { Component, computed, input, output, signal, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { QualityBoxSummary } from '../../core/models';
 import { EmptyStateComponent } from '../../shared/empty-state.component';
@@ -17,6 +18,7 @@ type AlertFilter = 'all' | 'tiff' | 'dpi' | 'any' | 'none';
   templateUrl: './quality-box-list.component.html',
 })
 export class QualityBoxListComponent {
+  private readonly location = inject(Location);
   private debounce?: ReturnType<typeof setTimeout>;
   readonly boxes = input<QualityBoxSummary[] | null>(null);
   readonly loading = input(false);
@@ -61,7 +63,7 @@ export class QualityBoxListComponent {
 
   hasFilters(): boolean { return !!this.query.trim() || this.state !== 'all' || this.alert() !== 'all'; }
   pendingDpi(box: QualityBoxSummary): number { return Math.max(0, box.lowDpiCount - box.approvedDpiOverridesCount); }
-  boxUrl(box: string): string { return `/calidad/cajas/${encodeURIComponent(box)}`; }
+  boxUrl(box: string): string { return this.location.prepareExternalUrl(`/calidad/cajas/${encodeURIComponent(box)}`); }
 
   open(box: QualityBoxSummary, event?: Event): void {
     event?.preventDefault();

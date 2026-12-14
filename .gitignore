@@ -39,3 +39,6 @@ graphify-out/
 # Local coding-agent configuration and installed agent skills
 .agents/
 skills-lock.json
+
+# Paquetes de despliegue
+artifacts/
