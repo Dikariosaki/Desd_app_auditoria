@@ -62,6 +62,11 @@ function Copy-ReleaseFiles(
     Remove-StaleReleaseFiles $Source $Destination $ExcludedSourceDirectories $ExcludedDestinationDirectories
 }
 
+function Get-ApiPersistentDirectories([string] $ApiDestination) {
+    # Los logs de stdout pertenecen al servidor.
+    return @(Join-Path $ApiDestination 'logs')
+}
+
 function Test-WithinDirectories([string] $Path, [string[]] $Directories) {
     foreach ($directory in $Directories) {
         $root = [System.IO.Path]::GetFullPath($directory).TrimEnd('\')
@@ -255,6 +260,34 @@ function Get-ApiResponse([string] $Url) {
     }
 }
 
+function Invoke-IisReset(
+    [ValidateSet('Stop', 'Start')] [string] $Action,
+    [switch] $AllowAccessDeniedFallback) {
+    if (-not (Get-Command iisreset -ErrorAction SilentlyContinue)) {
+        throw 'No se encontró iisreset.exe. El runner debe ejecutarse en Windows Server con IIS instalado.'
+    }
+
+    if ($Action -eq 'Stop') {
+        Write-Host 'Deteniendo todos los sitios IIS con iisreset /stop /noforce.'
+        & iisreset /stop /noforce
+    }
+    else {
+        Write-Host 'Iniciando todos los sitios IIS después de la copia.'
+        & iisreset /start
+    }
+
+    $exitCode = $LASTEXITCODE
+    if ($exitCode -ne 0) {
+        if ($Action -eq 'Stop' -and $AllowAccessDeniedFallback -and $exitCode -eq 5) {
+            Write-Warning 'El runner no tiene permiso para detener todo IIS; se usará app_offline.htm para detener únicamente la API.'
+            return $false
+        }
+        $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+        throw "iisreset /$($Action.ToLowerInvariant()) falló con código $exitCode para $identity. El servicio del runner necesita permisos de administrador local para controlar IIS. No se continuará con la copia."
+    }
+    return $true
+}
+
 function Wait-ApiOffline([string] $Url, [string] $Marker) {
     $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
     do {
@@ -366,8 +399,7 @@ try {
 
     $offlineFile = Join-Path $apiDestination 'app_offline.htm'
     if (Test-Path -LiteralPath $offlineFile) { throw 'La API ya tiene app_offline.htm. Resuelve ese mantenimiento antes de iniciar otro despliegue.' }
-    # Solo se detiene esta API (app_offline.htm); nunca iisreset, para no tumbar otros sitios.
-    $apiPersistentDirectories = @(Join-Path $apiDestination 'logs')
+    $apiPersistentDirectories = Get-ApiPersistentDirectories $apiDestination
     $apiExcludedDirectories = @($apiPersistentDirectories)
     $frontendExcludedDirectories = @()
     # Enumerating both trees rejects links/junctions before any mirroring or deletion.
@@ -378,6 +410,9 @@ try {
     New-Item -ItemType Directory -Path $backupApi, $backupFrontend | Out-Null
     $apiChanged = $false
     $frontendChanged = $false
+    $iisStopped = $false
+    $iisStopAttempted = $false
+    $useAppOffline = $false
     $ownsOffline = $false
     $offlineMarker = "DESD-DEPLOY-$([guid]::NewGuid().ToString('N'))"
     $previousId = $null
@@ -385,7 +420,7 @@ try {
     if ($before.Status -ne 200) { throw "La API no responde antes del despliegue (HTTP $($before.Status)). No se modificó ninguna carpeta." }
     try { $beforeHealth = $before.Body | ConvertFrom-Json }
     catch { throw 'La URL de salud no devolvió JSON de la API. Revisa IIS_API_HEALTH_URL antes del despliegue.' }
-    # Una publicación manual anterior puede no informar 'service' todavía.
+    # La primera publicación manual puede no informar 'service' todavía.
     $service = if ($beforeHealth.PSObject.Properties['service']) { $beforeHealth.service } else { 'SeguimientoProduccion.Api' }
     if ($service -ne 'SeguimientoProduccion.Api' -or $beforeHealth.status -ne 'ok') {
         throw 'La URL de salud responde, pero no identifica la API de DESD. Revisa IIS_API_HEALTH_URL; no se modificó ninguna carpeta.'
@@ -399,33 +434,60 @@ try {
     Assert-ReleaseFiles $frontendDestination $backupFrontend
 
     try {
-        Set-Content -LiteralPath $offlineFile -Value "Despliegue en curso. $offlineMarker" -Encoding UTF8
-        $ownsOffline = $true
-        Wait-ApiOffline $ApiHealthUrl $offlineMarker
+        $iisStopAttempted = $true
+        if (Invoke-IisReset Stop -AllowAccessDeniedFallback) {
+            $iisStopped = $true
+        }
+        else {
+            $useAppOffline = $true
+            $iisStopAttempted = $false
+            Set-Content -LiteralPath $offlineFile -Value "Despliegue en curso. $offlineMarker" -Encoding UTF8
+            $ownsOffline = $true
+            Wait-ApiOffline $ApiHealthUrl $offlineMarker
+        }
         Wait-ApiFilesReleased $apiDestination $apiPersistentDirectories
 
         $apiChanged = $true
         Copy-ReleaseFiles -Source $apiSource -Destination $apiDestination -Name 'API' `
             -ExcludedDestinationDirectories $apiExcludedDirectories
         Assert-ReleaseFiles $apiSource $apiDestination @() $apiExcludedDirectories
-        Remove-Item -LiteralPath $offlineFile -Force
-        $ownsOffline = $false
-        Wait-ApiVersion $ApiHealthUrl $release.releaseId
+
+        if ($useAppOffline) {
+            Remove-Item -LiteralPath $offlineFile -Force
+            $ownsOffline = $false
+            Wait-ApiVersion $ApiHealthUrl $release.releaseId
+        }
 
         $frontendChanged = $true
         Copy-ReleaseFiles $frontendSource $frontendDestination 'frontend' @('index.html') @() $frontendExcludedDirectories
         Assert-ReleaseFiles $frontendSource $frontendDestination @() $frontendExcludedDirectories @('index.html')
         Publish-FrontendIndexLast $frontendSource $frontendDestination
         Assert-ReleaseFiles $frontendSource $frontendDestination @() $frontendExcludedDirectories
+
+        if ($iisStopped) {
+            Invoke-IisReset Start
+            $iisStopped = $false
+        }
+        Wait-ApiVersion $ApiHealthUrl $release.releaseId
     }
     catch {
         $deploymentError = $_
         if ($apiChanged) {
             Write-Warning "Falló el despliegue; se restaurará la publicación anterior. $($deploymentError.Exception.Message)"
             try {
-                Set-Content -LiteralPath $offlineFile -Value "Restauración en curso. $offlineMarker" -Encoding UTF8
-                $ownsOffline = $true
-                Wait-ApiOffline $ApiHealthUrl $offlineMarker
+                if (-not $useAppOffline) {
+                    if (Invoke-IisReset Stop -AllowAccessDeniedFallback) {
+                        $iisStopped = $true
+                    }
+                    else {
+                        $useAppOffline = $true
+                    }
+                }
+                if ($useAppOffline) {
+                    Set-Content -LiteralPath $offlineFile -Value "Restauración en curso. $offlineMarker" -Encoding UTF8
+                    $ownsOffline = $true
+                    Wait-ApiOffline $ApiHealthUrl $offlineMarker
+                }
                 Wait-ApiFilesReleased $apiDestination $apiPersistentDirectories
                 Copy-ReleaseFiles -Source $backupApi -Destination $apiDestination -Name 'restauración API' -ExcludedDestinationDirectories $apiExcludedDirectories
                 Assert-ReleaseFiles $backupApi $apiDestination @() $apiExcludedDirectories
@@ -434,21 +496,38 @@ try {
                     Publish-FrontendIndexLast $backupFrontend $frontendDestination
                     Assert-ReleaseFiles $backupFrontend $frontendDestination @() $frontendExcludedDirectories
                 }
-                Remove-Item -LiteralPath $offlineFile -Force
-                $ownsOffline = $false
+                if ($useAppOffline) {
+                    Remove-Item -LiteralPath $offlineFile -Force
+                    $ownsOffline = $false
+                }
+                else {
+                    Invoke-IisReset Start
+                    $iisStopped = $false
+                }
                 if ($previousId) { Wait-ApiVersion $ApiHealthUrl $previousId }
                 Write-Warning 'Archivos anteriores restaurados. El despliegue queda fallido para que se revise su causa.'
             }
             catch {
                 $preserveTemp = $true
-                if (-not (Test-Path -LiteralPath $offlineFile)) {
+                if ($useAppOffline -and -not (Test-Path -LiteralPath $offlineFile)) {
                     Set-Content -LiteralPath $offlineFile -Value "Mantenimiento: restauración pendiente. $offlineMarker" -Encoding UTF8 -ErrorAction Continue
                 }
-                throw "Falló el despliegue: $($deploymentError.Exception.Message). También falló la restauración: $($_.Exception.Message). Respaldos conservados en $deploymentTemp."
+                throw "Falló el despliegue: $($deploymentError.Exception.Message). También falló la restauración: $($_.Exception.Message). Respaldos conservados en $deploymentTemp. IIS detenido: $iisStopped; API offline: $useAppOffline."
             }
         }
         elseif ($ownsOffline -and (Test-Path -LiteralPath $offlineFile)) {
             Remove-Item -LiteralPath $offlineFile -Force
+            $ownsOffline = $false
+        }
+        elseif ($iisStopped -or $iisStopAttempted) {
+            try {
+                Invoke-IisReset Start
+                $iisStopped = $false
+            }
+            catch {
+                $preserveTemp = $true
+                throw "El despliegue falló antes de modificar archivos y tampoco pudo iniciar IIS: $($_.Exception.Message)."
+            }
         }
         throw $deploymentError
     }
