@@ -192,6 +192,15 @@ public sealed class ProductionController(ProductionService production) : ApiCont
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "inventario-produccion.xlsx");
     }
 
+    [HttpGet("boxes/report")]
+    public async Task<IActionResult> BoxReport([FromQuery] string state = "todas", [FromQuery] DateOnly? from = null,
+        [FromQuery] DateOnly? to = null, [FromQuery] string? box = null, CancellationToken cancellationToken = default)
+    {
+        var result = await production.GetBoxReportAsync(state, from, to, box, CurrentActor, cancellationToken);
+        return FromResult(result, rows => File(BoxReportSpreadsheet.Create(rows),
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "reporte-cajas.xlsx"));
+    }
+
     [HttpGet("inventory/boxes/files")]
     public async Task<IActionResult> InventoryFiles([FromQuery] string box, [FromQuery] string? query,
         [FromQuery] int? userId, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to,

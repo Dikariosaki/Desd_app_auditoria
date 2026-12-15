@@ -183,9 +183,11 @@
               <option [ngValue]="25">25</option><option [ngValue]="50">50</option>
             </select>
           </label>
-          <button type="button" class="btn btn-secondary btn-sm" (click)="downloadInventory()" [class.is-loading]="exporting()" [disabled]="exporting()">
-            {{ exporting() ? 'Preparando Excel…' : 'Exportar inventario' }}
-          </button>
+          @if (canImportInventory() || isCoordinator()) {
+            <button type="button" class="btn btn-secondary btn-sm" (click)="downloadInventory()" [class.is-loading]="exporting()" [disabled]="exporting()">
+              {{ exporting() ? 'Preparando Excel…' : 'Exportar inventario' }}
+            </button>
+          }
         </div>
       </header>
       @if (inventory(); as stock) {
@@ -221,38 +223,22 @@
                   title="Abre el detalle de la caja en una pestaña nueva (modo lectura)">Ver detalle de calidad ↗</a>
               }
             </div>
-            @if (isCoordinator() && selectedIds().size) {
-              <div class="bulk-toolbar">
-                <strong class="num">{{ selectedIds().size }} seleccionados</strong>
-                <label>Asignar a
-                  <select [(ngModel)]="assignUserId" [disabled]="assigning()">
-                    <option value="">Selecciona una persona</option>
-                    @for (person of qualityPeople(); track person.id) { <option [value]="person.id">{{ person.username }}</option> }
-                  </select>
-                </label>
-                <button class="btn btn-primary btn-sm" type="button" (click)="assignSelected()" [class.is-loading]="assigning()" [disabled]="assigning() || !assignUserId">Asignar</button>
-                <button class="btn btn-ghost btn-sm" type="button" (click)="clearSelection()" [disabled]="assigning()">Limpiar</button>
-              </div>
-            }
             @if (pending().files && !filePage()) { <app-skeleton [rows]="5" [columns]="6" label="Cargando expedientes…" /> }
             <ng-container *ngTemplateOutlet="batchStatus; context: { $implicit: 'files', skipLoading: true }"></ng-container>
             @if (filePage(); as files) {
               <div class="table-wrapper scroll-batch" tabindex="0" role="region" aria-labelledby="selected-box"
                    (scroll)="advanceOnScroll($event, !!pending().files || !!errors().files, files.page * files.pageSize < files.total, nextFiles)">
                 <table class="data-table file-table">
-                  <thead><tr><th scope="col" *ngIf="isCoordinator()"><span class="visually-hidden">Selección</span></th><th scope="col">ID</th><th scope="col">Expediente</th>
+                  <thead><tr><th scope="col">ID</th><th scope="col">Expediente</th>
                     <th scope="col">Responsable</th><th scope="col" class="num">Páginas</th><th scope="col">Estado</th><th scope="col"><span class="visually-hidden">Detalle</span></th></tr></thead>
                   <tbody>
                     @for (file of files.items; track file.id) {
-                      <tr [class.is-selected]="expandedFileId() === file.id"><td *ngIf="isCoordinator()"><input type="checkbox" [checked]="selectedIds().has(file.id)"
-                          [disabled]="assigning() || (selectedIds().size >= 100 && !selectedIds().has(file.id))"
-                          (change)="toggleSelected(file.id, $any($event.target).checked)" [attr.aria-label]="'Seleccionar ' + file.id"></td>
-                        <th scope="row"><span class="code">{{ file.id }}</span></th><td class="truncate" [attr.title]="file.fileName">{{ file.fileName || 'Sin expediente vinculado' }}</td>
+                      <tr [class.is-selected]="expandedFileId() === file.id"><th scope="row"><span class="code">{{ file.id }}</span></th><td class="truncate" [attr.title]="file.fileName">{{ file.fileName || 'Sin expediente vinculado' }}</td>
                         <td>{{ personName(file.assignedUserId) }}</td><td class="num">{{ file.totalPages ?? '—' }}</td>
                         <td><app-status-badge [kind]="file.processed ? 'completed' : 'pending'" [label]="file.processed ? 'Procesado' : 'Pendiente'" /></td>
                         <td><button type="button" class="link-btn" [attr.aria-expanded]="expandedFileId() === file.id" (click)="toggleFile(file.id)">
                           {{ expandedFileId() === file.id ? 'Ocultar' : 'Ver detalle' }}</button></td></tr>
-                    } @empty { <tr><td [attr.colspan]="isCoordinator() ? 7 : 6" class="table-empty">No hay expedientes para estos filtros.</td></tr> }
+                    } @empty { <tr><td colspan="6" class="table-empty">No hay expedientes para estos filtros.</td></tr> }
                   </tbody>
                 </table>
               </div>

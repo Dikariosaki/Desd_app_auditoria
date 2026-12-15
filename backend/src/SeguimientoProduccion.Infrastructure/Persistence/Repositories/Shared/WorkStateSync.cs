@@ -12,15 +12,40 @@ namespace SeguimientoProduccion.Infrastructure.Persistence;
 public static class WorkStateSync
 {
     /// <summary>Sincroniza la empresa activa. <paramref name="relink"/> revisa todos los archivos sin vínculo (tras importar inventario).</summary>
-    internal static Task RunAsync(ProductionDbContext db, CancellationToken cancellationToken, bool relink = false) =>
-        !db.Database.IsRelational() || db.CurrentEmpresaId <= 0
-            ? Task.CompletedTask
-            : db.Database.ExecuteSqlInterpolatedAsync(
-                $"EXEC dbo.production_sync_evidence @empresa_id = {db.CurrentEmpresaId}, @relink = {relink}", cancellationToken);
+    internal static async Task RunAsync(ProductionDbContext db, CancellationToken cancellationToken, bool relink = false)
+    {
+        if (!db.Database.IsRelational() || db.CurrentEmpresaId <= 0) return;
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"EXEC dbo.production_sync_evidence @empresa_id = {db.CurrentEmpresaId}, @relink = {relink}", cancellationToken);
+        if (await AddExtraRecordsAsync(db, db.CurrentEmpresaId, cancellationToken))
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"EXEC dbo.production_sync_evidence @empresa_id = {db.CurrentEmpresaId}, @relink = 0", cancellationToken);
+    }
 
     /// <summary>Sincroniza todas las empresas (archivos nuevos desde la última pasada). Lo usa el servicio en segundo plano.</summary>
-    public static Task RunAllAsync(ProductionDbContext db, CancellationToken cancellationToken) =>
-        !db.Database.IsRelational()
-            ? Task.CompletedTask
-            : db.Database.ExecuteSqlRawAsync("EXEC dbo.production_sync_evidence", cancellationToken);
+    public static async Task RunAllAsync(ProductionDbContext db, CancellationToken cancellationToken)
+    {
+        if (!db.Database.IsRelational()) return;
+        await db.Database.ExecuteSqlRawAsync("EXEC dbo.production_sync_evidence", cancellationToken);
+        if (await AddExtraRecordsAsync(db, null, cancellationToken))
+            await db.Database.ExecuteSqlRawAsync("EXEC dbo.production_sync_evidence", cancellationToken);
+    }
+
+    /// <summary>
+    /// Crea en su caja los expedientes que llegan de más en una carga (dbo.production_associate_extra_records, 18_planimetria.sql).
+    /// Devuelve true si creó alguno. Si el script 18 aún no se aplicó, la sincronización normal sigue funcionando.
+    /// </summary>
+    private static async Task<bool> AddExtraRecordsAsync(ProductionDbContext db, int? empresaId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var created = await db.Database.SqlQuery<int>(
+                $"EXEC dbo.production_associate_extra_records @empresa_id = {empresaId}").ToListAsync(cancellationToken);
+            return created.Count > 0 && created[0] > 0;
+        }
+        catch (Microsoft.Data.SqlClient.SqlException exception) when (exception.Number == 2812)
+        {
+            return false;
+        }
+    }
 }

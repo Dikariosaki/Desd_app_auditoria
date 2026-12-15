@@ -39,12 +39,14 @@ public static class WebApplicationBuilderExtensions
         builder.Services.AddScoped<IImportRepository, ImportRepository>();
         builder.Services.AddScoped<IAssignmentRepository, AssignmentRepository>();
         builder.Services.AddScoped<IAuditRepository, AuditRepository>();
+        builder.Services.AddScoped<IPlanimetriaRepository, PlanimetriaRepository>();
         builder.Services.AddScoped<ITenantContext, HttpTenantContext>();
         builder.Services.AddScoped<IPasswordHasher, BCryptPasswordHasher>();
         builder.Services.AddScoped<AuthenticationService>();
         builder.Services.AddScoped<EmpresaService>();
         builder.Services.AddScoped<AuditResultsService>();
         builder.Services.AddScoped<ProductionService>();
+        builder.Services.AddScoped<PlanimetriaService>();
         builder.Services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;

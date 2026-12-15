@@ -42,6 +42,7 @@ internal static class InventorySql
                        AND p.assigned_user_id IN (SELECT TRY_CONVERT(int, [value]) FROM OPENJSON(@visibleUserIds)))
                    OR (@includeUnassigned = 1 AND @selectedUserId IS NULL AND p.assigned_user_id IS NULL))
               AND (@selectedUserId IS NULL OR p.assigned_user_id = @selectedUserId)
+              AND (@coordinatorUserId IS NULL OR p.coordinator_user_id = @coordinatorUserId)
               AND (@fromDate IS NULL OR p.reception_date >= @fromDate)
               AND (@toDate IS NULL OR p.reception_date < @toDate)
               AND (@processingBox IS NULL OR COALESCE(NULLIF(TRIM(b.codigo), N''), N'Sin caja') = @processingBox)
@@ -106,7 +107,7 @@ internal static class InventorySql
     internal static SqlParameter[] Parameters(int empresaId, string? query, int? selectedUserId, IReadOnlyCollection<int> visibleUserIds,
         bool allUsers, bool includeUnassigned, DateTimeOffset? fromUtc, DateTimeOffset? toUtc,
         string assignmentState, string reviewState, string? boxSearch, string? processingBox, string? collectionId, string? loadStatus,
-        int page, int pageSize, string? boxState = null) =>
+        int page, int pageSize, string? boxState = null, int? coordinatorUserId = null) =>
     [
         new("@empresaId", SqlDbType.Int) { Value = empresaId },
         new("@query", SqlDbType.NVarChar, 4000) { Value = string.IsNullOrWhiteSpace(query) ? DBNull.Value : query.Trim() },
@@ -123,6 +124,7 @@ internal static class InventorySql
         new("@collectionId", SqlDbType.NVarChar, 4000) { Value = string.IsNullOrWhiteSpace(collectionId) ? DBNull.Value : collectionId.Trim() },
         new("@loadStatus", SqlDbType.NVarChar, 32) { Value = (object?)loadStatus ?? DBNull.Value },
         new("@boxState", SqlDbType.NVarChar, 16) { Value = (object?)boxState ?? DBNull.Value },
+        new("@coordinatorUserId", SqlDbType.Int) { Value = (object?)coordinatorUserId ?? DBNull.Value },
         new("@pageOffset", SqlDbType.Int) { Value = (page - 1) * pageSize },
         new("@pageSize", SqlDbType.Int) { Value = pageSize }
     ];

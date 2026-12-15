@@ -19,6 +19,13 @@ public sealed class ProductionSpreadsheetReader
         "TIPO", "NUMERO", "OBSERVACIONES", "ADICIONALES", "LIDER"
     ];
 
+    private static readonly string[] BoxInventoryHeaders =
+    [
+        "RECEPCION PYS", "CAJA PYS", "CAJA PROC", "ID", "SERIE O SUBSERIE",
+        "IDENTIFICACION DE LA UNIDAD DE ALMACENAMIENTO (EXPEDIENTE, CARPETA, LIBRO)", "TIPO", "NUMERO"
+    ];
+    private static readonly string[] PlanimetriaHeaders = ["PYS", "ARCHIVO CENTRAL"];
+
     public SpreadsheetParseResult<ProductionSpreadsheetRow> ReadInventory(Stream stream)
     {
         using var workbook = new XLWorkbook(stream);
@@ -99,6 +106,114 @@ public sealed class ProductionSpreadsheetReader
             rows.Add(new(rowNumber, Cell(row, headers.Positions["ID"]), Cell(row, headers.Positions["OBSERVACION"])));
         }
         return new(rows, []);
+    }
+
+    /// <summary>Información de inventario de una sola caja que aporta el administrador al asociarla (8 columnas).</summary>
+    public SpreadsheetParseResult<ProductionSpreadsheetRow> ReadBoxInventory(XLWorkbook workbook)
+    {
+        var sheet = SingleDataSheet(workbook, BoxInventoryHeaders, out var error);
+        if (sheet is null) return new([], [error!]);
+        var used = sheet.RangeUsed()!;
+        var headerRow = used.FirstRow().RowNumber();
+        var lastRow = used.LastRow().RowNumber();
+        if (lastRow - headerRow > MaximumImportRows)
+            return new([], [new ImportRowError(0, null, $"El archivo supera el límite de {MaximumImportRows} filas.")]);
+        var headers = ReadHeaders(sheet.Row(headerRow), BoxInventoryHeaders);
+        if (headers.Errors.Count > 0) return new([], headers.Errors);
+
+        var rows = new List<ProductionSpreadsheetRow>();
+        for (var rowNumber = headerRow + 1; rowNumber <= lastRow; rowNumber++)
+        {
+            var row = sheet.Row(rowNumber);
+            if (row.Cells(1, headers.LastColumn).All(cell => cell.IsEmpty())) continue;
+            if (row.Cells(1, headers.LastColumn).Any(cell => cell.HasFormula))
+                return new([], [new ImportRowError(rowNumber, Cell(row, headers.Positions["ID"]), "No se admiten fórmulas; pega los valores antes de cargar el archivo.")]);
+            string Value(string name) => Cell(row, headers.Positions[Normalize(name)]);
+            rows.Add(new ProductionSpreadsheetRow(rowNumber, Value("RECEPCION PYS"), Value("CAJA PYS"), Value("CAJA PROC"),
+                Value("ID"), Value("SERIE O SUBSERIE"), Value(BoxInventoryHeaders[5]), Value("TIPO"), Value("NUMERO"), "", "", ""));
+        }
+        return new(rows, []);
+    }
+
+    /// <summary>Planimetría: columnas PYS y ARCHIVO CENTRAL.</summary>
+    public SpreadsheetParseResult<PlanimetriaSpreadsheetRow> ReadPlanimetria(XLWorkbook workbook)
+    {
+        var sheet = SingleDataSheet(workbook, PlanimetriaHeaders, out var error);
+        if (sheet is null) return new([], [error!]);
+        var used = sheet.RangeUsed()!;
+        var headerRow = used.FirstRow().RowNumber();
+        var lastRow = used.LastRow().RowNumber();
+        if (lastRow - headerRow > MaximumImportRows)
+            return new([], [new ImportRowError(0, null, $"El archivo supera el límite de {MaximumImportRows} filas.")]);
+        var headers = ReadHeaders(sheet.Row(headerRow), PlanimetriaHeaders);
+        if (headers.Errors.Count > 0) return new([], headers.Errors);
+
+        var rows = new List<PlanimetriaSpreadsheetRow>();
+        for (var rowNumber = headerRow + 1; rowNumber <= lastRow; rowNumber++)
+        {
+            var row = sheet.Row(rowNumber);
+            if (row.Cells(1, headers.LastColumn).All(cell => cell.IsEmpty())) continue;
+            if (row.Cells(1, headers.LastColumn).Any(cell => cell.HasFormula))
+                return new([], [new ImportRowError(rowNumber, null, "No se admiten fórmulas; pega los valores antes de cargar el archivo.")]);
+            rows.Add(new PlanimetriaSpreadsheetRow(rowNumber, Cell(row, headers.Positions["PYS"]),
+                Cell(row, headers.Positions["ARCHIVO CENTRAL"])));
+        }
+        return new(rows, []);
+    }
+
+    /// <summary>Planimetría completa con las mismas columnas de la plantilla, para poder corregirla y volver a subirla.</summary>
+    public byte[] CreatePlanimetriaExport(IReadOnlyList<PlanimetriaRow> rows) =>
+        BuildTemplate("Planimetría", PlanimetriaHeaders, rows.Select(row => new[] { row.PysBox, row.CentralArchive }).ToArray(), textColumns: 2);
+
+    /// <summary>Cajas que llegaron en cargas y aún no están en el inventario.</summary>
+    public byte[] CreatePendingBoxesExport(IReadOnlyList<PendingBox> boxes) =>
+        BuildTemplate("Cajas sin asociar", ["ARCHIVO CENTRAL", "PYS", "ARCHIVOS CARGADOS", "EN PLANIMETRIA"],
+            boxes.Select(box => new[] { box.Code, box.PysBox ?? "", box.Files.ToString(), box.InPlanimetria ? "Sí" : "No" }).ToArray(), textColumns: 2);
+
+    public byte[] CreatePlanimetriaTemplate() => BuildTemplate("Planimetría", PlanimetriaHeaders, [], textColumns: 2);
+
+    /// <summary>Plantilla de asociación de una caja: ya trae CAJA PYS, CAJA PROC y los IDs de los archivos cargados.</summary>
+    public byte[] CreateBoxTemplate(string pysBox, string processingBox, IReadOnlyList<string> ids) =>
+        BuildTemplate("Inventario", BoxInventoryHeaders, ids.Select(id => new[] { "", pysBox, processingBox, id }).ToArray(), textColumns: 8);
+
+    private static byte[] BuildTemplate(string sheetName, IReadOnlyList<string> headers, IReadOnlyList<string[]> rows, int textColumns)
+    {
+        using var workbook = new XLWorkbook();
+        var sheet = workbook.Worksheets.Add(sheetName);
+        // Texto en todas las columnas de datos: conserva los ceros a la izquierda (000001).
+        for (var column = 1; column <= textColumns; column++) sheet.Column(column).Style.NumberFormat.Format = "@";
+        for (var index = 0; index < headers.Count; index++)
+        {
+            var cell = sheet.Cell(1, index + 1);
+            cell.Value = headers[index];
+            cell.Style.Font.Bold = true;
+            cell.Style.Fill.BackgroundColor = XLColor.FromHtml("#dbeafe");
+        }
+        for (var line = 0; line < rows.Count; line++)
+            for (var column = 0; column < rows[line].Length; column++)
+                sheet.Cell(line + 2, column + 1).SetValue(rows[line][column]);
+        sheet.SheetView.FreezeRows(1);
+        sheet.Columns().AdjustToContents(8, 48);
+        using var output = new MemoryStream();
+        workbook.SaveAs(output);
+        return output.ToArray();
+    }
+
+    private static IXLWorksheet? SingleDataSheet(XLWorkbook workbook, IReadOnlyList<string> headers, out ImportRowError? error)
+    {
+        error = null;
+        var sheets = workbook.Worksheets.Where(worksheet => worksheet.RangeUsed() is not null).ToArray();
+        if (sheets.Length != 1)
+        {
+            error = new ImportRowError(0, null, "El archivo debe contener exactamente una hoja de datos.");
+            return null;
+        }
+        if (!HasHeaders(sheets[0], headers))
+        {
+            error = new ImportRowError(0, null, "La hoja no contiene los encabezados esperados. Usa la plantilla descargada.");
+            return null;
+        }
+        return sheets[0];
     }
 
     public static string DetectFormat(XLWorkbook workbook)

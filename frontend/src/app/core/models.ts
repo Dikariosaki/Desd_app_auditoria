@@ -286,7 +286,18 @@ export interface ImportSummary {
   rows?: ImportRowResult[];
 }
 
-export interface ImportRowResult { rowNumber: number; id: string | null; status: 'Cargado' | 'Rechazado'; reason: string; box?: string | null; }
+export interface ImportRowResult { rowNumber: number; id: string | null; status: 'Cargado' | 'Rechazado' | 'Omitido'; reason: string; box?: string | null; }
+
+export interface PlanimetriaRow { id: number; pysBox: string; centralArchive: string; inInventory: boolean; }
+export interface PlanimetriaPage { items: PlanimetriaRow[]; page: number; pageSize: number; total: number; inInventory: number; }
+/** Caja del reporte de cajas procesadas (todas sus carpetas completadas). */
+export interface CompletedBox { processingBox: string; pysBox: string; status: string; folders: number; pendingFolders: number; totalImages: number; closedOn: string | null; supervisor: string; officials: string; }
+/** Expediente que se escribe a mano al asociar una caja. */
+export interface BoxRecordInput { id: string; receptionDate: string; seriesOrSubseries: string; storageUnit: string; type: string; number: string; observations: string; }
+/** Datos de una caja pendiente: su Caja PYS y los ID de los archivos ya cargados. */
+export interface PendingBoxData { code: string; pysBox: string; ids: string[]; }
+/** Caja que llegó en una carga y todavía no está en el inventario. */
+export interface PendingBox { code: string; pysBox: string | null; inPlanimetria: boolean; files: number; }
 
 export interface AssignmentImportSummary {
   acceptedRows: number;

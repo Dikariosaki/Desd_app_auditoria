@@ -2,7 +2,7 @@ import { Injectable } from '@angular/core';
 import { HttpClient, HttpEvent, HttpParams } from '@angular/common/http';
 import { map, Observable } from 'rxjs';
 import {
-  ProductionFileMetadata, UnlinkedAuditFilePage, ProductionDashboardQuery, ProductionDashboardOverview, AssignmentBatchResult, AssignmentImportSummary, AssignmentPage, AuditResultFile, AuditResultPage, AuditResultsDashboard, Company, DashboardMetrics, DashboardStatus, ImportSummary, LeaderMapping, LeaderMappingImpact, LoginResponse, Person, ProductionNote, ProductionHistory,
+  ProductionFileMetadata, UnlinkedAuditFilePage, PendingBox, PendingBoxData, CompletedBox, BoxRecordInput, PlanimetriaPage, ProductionDashboardQuery, ProductionDashboardOverview, AssignmentBatchResult, AssignmentImportSummary, AssignmentPage, AuditResultFile, AuditResultPage, AuditResultsDashboard, Company, DashboardMetrics, DashboardStatus, ImportSummary, LeaderMapping, LeaderMappingImpact, LoginResponse, Person, ProductionNote, ProductionHistory,
   BoxAssignmentBatchResult, BoxQualityBatchResult, CoordinatorBoxAssignment, CoordinatorOption,
   CompanyQualitySettings, CompanySettings, CoordinatorAnalystLoad, CoordinatorBoxSummary, CoordinatorDashboardMetrics, ProductionInventoryBoxPage, ProductionInventoryFileDetail, ProductionInventoryFilePage, ProductionRecord, ProjectUser, QualityBoxSummary, QualityRecordValidation, QualityWorkPage, QualityWorkQuery, RecordLookup, UserAccount,
 } from './models';
@@ -141,8 +141,11 @@ export class ApiService {
     for (const [key, value] of Object.entries(filters)) if (value !== undefined && value !== '') params = params.set(key, value);
     return this.http.get<ProductionInventoryBoxPage>('/api/production/inventory', { params });
   }
-  exportProductionInventory(): Observable<Blob> {
-    return this.http.get('/api/production/inventory/export', { responseType: 'blob' });
+  /** Excel de cajas procesadas y faltantes (una fila por caja), con la consulta dbo.sp_reporte_cajas. */
+  boxReport(filters: { state: string; from?: string; to?: string; box?: string }): Observable<Blob> {
+    let params = new HttpParams().set('state', filters.state);
+    for (const key of ['from', 'to', 'box'] as const) if (filters[key]) params = params.set(key, filters[key]!);
+    return this.http.get('/api/production/boxes/report', { params, responseType: 'blob' });
   }
 
   productionInventoryFiles(box: string, filters: ProductionDashboardQuery & { page?: number; pageSize?: number }): Observable<ProductionInventoryFilePage> {
@@ -182,6 +185,33 @@ export class ApiService {
     const form = new FormData();
     form.append('file', file, file.name);
     return this.http.post<ImportSummary>(`/api/imports/${kind}`, form, { reportProgress: true, observe: 'events' });
+  }
+
+  planimetria(query: string, page: number): Observable<PlanimetriaPage> {
+    return this.http.get<PlanimetriaPage>('/api/planimetria', { params: { query, page } });
+  }
+  completedBoxes(): Observable<CompletedBox[]> {
+    return this.http.get<CompletedBox[]>('/api/planimetria/completed-boxes');
+  }
+  exportPlanimetria(view: 'planimetria' | 'pending' | 'completed', query: string): Observable<Blob> {
+    return this.http.get('/api/planimetria/export', { params: { view, query }, responseType: 'blob' });
+  }
+  planimetriaTemplate(): Observable<Blob> {
+    return this.http.get('/api/planimetria/template', { responseType: 'blob' });
+  }
+  importPlanimetria(file: File): Observable<ImportSummary> {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    return this.http.post<ImportSummary>('/api/planimetria/import', form);
+  }
+  pendingBoxes(): Observable<PendingBox[]> {
+    return this.http.get<PendingBox[]>('/api/planimetria/pending-boxes');
+  }
+  pendingBox(code: string): Observable<PendingBoxData> {
+    return this.http.get<PendingBoxData>(`/api/planimetria/pending-boxes/${encodeURIComponent(code)}`);
+  }
+  associateBoxManually(code: string, records: BoxRecordInput[]): Observable<ImportSummary> {
+    return this.http.post<ImportSummary>(`/api/planimetria/pending-boxes/${encodeURIComponent(code)}/records`, { records });
   }
 
   template(kind: 'inventory' | 'observations'): Observable<Blob> {
@@ -256,9 +286,6 @@ export class ApiService {
   }
   assignBoxesToQuality(boxCodes: string[], userId: number): Observable<BoxQualityBatchResult> {
     return this.http.put<BoxQualityBatchResult>('/api/production/assignments/boxes', { boxCodes, userId });
-  }
-  assignRecords(recordIds: string[], userId: number): Observable<AssignmentBatchResult> {
-    return this.http.put<AssignmentBatchResult>('/api/admin/production/assignments', { recordIds, userId });
   }
   managerUsers(managerId: number): Observable<number[]> { return this.http.get<number[]>(`/api/admin/manager-users/${managerId}`); }
   addManagerUser(managerId: number, userId: number): Observable<void> {

@@ -1,0 +1,286 @@
+<section class="planimetria" aria-labelledby="planimetria-heading">
+  <header class="page-header">
+    <div class="page-title">
+      <h1 id="planimetria-heading">Planimetría</h1>
+    </div>
+    <div class="page-actions">
+      <button type="button" class="btn btn-primary" (click)="openPlanimetria()">Cargar planimetría</button>
+    </div>
+  </header>
+
+  <div class="summary-row" role="status" aria-live="polite">
+    <div class="summary-stat"><span>Cajas en planimetría</span><strong class="num">{{ list() ? number(list()!.total) : '—' }}</strong></div>
+    <div class="summary-stat summary-stat--success"><span>Asociadas al inventario</span><strong class="num">{{ list() ? number(list()!.inInventory) : '—' }}</strong></div>
+    <div class="summary-stat" [class.summary-stat--danger]="(pending()?.length ?? 0) > 0">
+      <span>Cargadas sin asociar</span><strong class="num">{{ pending() ? number(pending()!.length) : '—' }}</strong>
+      @if (pending()) { <small>{{ number(associableCount()) }} se pueden asociar</small> }
+    </div>
+  </div>
+
+  <div>
+    <div class="tabs" role="tablist" aria-label="Vistas de planimetría">
+      <button type="button" class="tab" role="tab" id="tab-pending" aria-controls="panel-pending" [attr.aria-selected]="tab() === 'pending'"
+        (click)="setTab('pending')">Cajas sin asociar @if (pending(); as boxes) { <span class="tab-count num">{{ number(boxes.length) }}</span> }</button>
+      <button type="button" class="tab" role="tab" id="tab-list" aria-controls="panel-list" [attr.aria-selected]="tab() === 'list'"
+        (click)="setTab('list')">Planimetría @if (list(); as data) { <span class="tab-count num">{{ number(data.total) }}</span> }</button>
+      <button type="button" class="tab" role="tab" id="tab-completed" aria-controls="panel-completed" [attr.aria-selected]="tab() === 'completed'"
+        (click)="setTab('completed')">Cajas completadas @if (completed(); as done) { <span class="tab-count num">{{ number(done.length) }}</span> }</button>
+    </div>
+
+    @if (tab() === 'pending') {
+      <div class="panel" role="tabpanel" id="panel-pending" aria-labelledby="tab-pending">
+        <div class="toolbar">
+          <p class="panel-intro">Cajas que llegaron en una carga y no están en el inventario. Solo se pueden asociar las que están en la planimetría:
+            al asociarla aportas la información de inventario de la caja.</p>
+          <button type="button" class="btn btn-secondary" [class.is-loading]="exporting()" [disabled]="exporting() || !pending()?.length" (click)="downloadExcel()">Descargar Excel</button>
+        </div>
+        @if (pendingError()) {
+          <p class="callout" role="alert">{{ pendingError() }} <button type="button" class="btn btn-secondary btn-sm" (click)="loadPending()">Intentar de nuevo</button></p>
+        }
+        @if (pending(); as boxes) {
+          <div class="filter-bar" role="group" aria-label="Filtrar por planimetría">
+            <button type="button" class="chip" [class.chip--active]="pendingFilter() === 'all'" [attr.aria-pressed]="pendingFilter() === 'all'" (click)="setFilter('all')">Todas <span class="num">{{ number(count('all')) }}</span></button>
+            <button type="button" class="chip" [class.chip--active]="pendingFilter() === 'in'" [attr.aria-pressed]="pendingFilter() === 'in'" (click)="setFilter('in')">En planimetría <span class="num">{{ number(count('in')) }}</span></button>
+            <button type="button" class="chip" [class.chip--active]="pendingFilter() === 'out'" [attr.aria-pressed]="pendingFilter() === 'out'" (click)="setFilter('out')">No están en planimetría <span class="num">{{ number(count('out')) }}</span></button>
+          </div>
+          <div class="table-wrapper scroll-batch" tabindex="0" role="region" aria-label="Cajas sin asociar">
+            <table class="data-table">
+              <thead><tr><th scope="col">Caja (archivo central)</th><th scope="col">Caja PYS</th><th scope="col" class="num">Archivos cargados</th><th scope="col">Planimetría</th><th scope="col" class="col-actions"><span class="visually-hidden">Acciones</span></th></tr></thead>
+              <tbody>
+                @for (box of filteredPending(); track box.code) {
+                  <tr>
+                    <td><code>{{ box.code }}</code></td>
+                    <td>{{ box.pysBox || '—' }}</td>
+                    <td class="num">{{ number(box.files) }}</td>
+                    <td>@if (box.inPlanimetria) { <span class="state state--ok">En planimetría</span> } @else { <span class="state state--warn">No está en planimetría</span> }</td>
+                    <td class="col-actions"><button type="button" class="btn btn-secondary btn-sm" [disabled]="!box.inPlanimetria" (click)="openBox(box)"
+                      [attr.title]="box.inPlanimetria ? null : 'Agrega la caja a la planimetría para poder asociarla'">Asociar</button></td>
+                  </tr>
+                } @empty { <tr><td colspan="5" class="table-empty">
+                    @if (boxes.length) { <strong>Sin resultados</strong>Ninguna caja coincide con este filtro. }
+                    @else { <strong>Todo al día</strong>No hay cajas cargadas pendientes de asociar. }
+                  </td></tr> }
+              </tbody>
+            </table>
+          </div>
+        } @else if (!pendingError()) {
+          <p class="panel-intro" role="status">Cargando cajas…</p>
+        }
+      </div>
+    } @else if (tab() === 'completed') {
+      <div class="panel" role="tabpanel" id="panel-completed" aria-labelledby="tab-completed">
+        <div class="toolbar">
+          <form (ngSubmit)="filterCompleted()" role="search">
+            <div class="form-row">
+              <label for="completed-query">Buscar caja</label>
+              <input id="completed-query" type="search" name="completedQuery" [(ngModel)]="completedQuery" (ngModelChange)="filterCompleted()" maxlength="100" placeholder="Caja, supervisor o cédula">
+            </div>
+          </form>
+          <button type="button" class="btn btn-secondary" [class.is-loading]="exporting()" [disabled]="exporting() || !completed()?.length" (click)="downloadExcel()">Descargar Excel</button>
+        </div>
+        <p class="panel-intro">Cajas con todos sus expedientes procesados, estén o no asignadas a un usuario.</p>
+        @if (completedError()) {
+          <p class="callout" role="alert">{{ completedError() }} <button type="button" class="btn btn-secondary btn-sm" (click)="loadCompleted()">Intentar de nuevo</button></p>
+        }
+        @if (completed(); as done) {
+          <div class="table-wrapper scroll-batch" tabindex="0" role="region" aria-label="Cajas completadas">
+            <table class="data-table">
+              <thead><tr><th scope="col">Caja PROC</th><th scope="col">Caja PYS</th><th scope="col" class="num">Carpetas</th><th scope="col" class="num">Imágenes</th><th scope="col">Fecha de cierre</th><th scope="col">Supervisor</th><th scope="col">Funcionario</th></tr></thead>
+              <tbody>
+                @for (box of filteredCompleted(); track box.processingBox) {
+                  <tr>
+                    <td><code>{{ box.processingBox }}</code></td><td>{{ box.pysBox }}</td>
+                    <td class="num">{{ number(box.folders) }}</td><td class="num">{{ number(box.totalImages) }}</td>
+                    <td>{{ box.closedOn ? (box.closedOn | date: 'dd-MMM-yyyy') : '—' }}</td>
+                    <td>{{ box.supervisor || '—' }}</td><td>{{ box.officials || 'Sin asignar' }}</td>
+                  </tr>
+                } @empty { <tr><td colspan="7" class="table-empty">
+                  @if (done.length) { <strong>Sin resultados</strong>Ninguna caja coincide con la búsqueda. }
+                  @else { <strong>Aún no hay cajas completadas</strong>Aparecen aquí cuando todos sus expedientes están procesados. }
+                </td></tr> }
+              </tbody>
+            </table>
+          </div>
+        } @else if (!completedError()) {
+          <p class="panel-intro" role="status">Cargando cajas…</p>
+        }
+      </div>
+    } @else {
+      <div class="panel" role="tabpanel" id="panel-list" aria-labelledby="tab-list">
+        <div class="toolbar">
+          <form (ngSubmit)="search()" role="search">
+            <div class="form-row">
+              <label for="planimetria-query">Buscar caja</label>
+              <input id="planimetria-query" type="search" name="query" [(ngModel)]="query" maxlength="100" placeholder="PYS o archivo central">
+            </div>
+            <button type="submit" class="btn btn-secondary" [disabled]="loading()">Buscar</button>
+          </form>
+          <button type="button" class="btn btn-secondary" [class.is-loading]="exporting()" [disabled]="exporting() || !list()?.total" (click)="downloadExcel()">Descargar Excel</button>
+        </div>
+        @if (listError()) { <p class="callout" role="alert">{{ listError() }}</p> }
+        @if (list(); as data) {
+          <div class="table-wrapper scroll-batch" tabindex="0" role="region" aria-label="Planimetría">
+            <table class="data-table">
+              <thead><tr><th scope="col">Caja PYS</th><th scope="col">Archivo central</th><th scope="col">Inventario</th></tr></thead>
+              <tbody>
+                @for (row of data.items; track row.id) {
+                  <tr>
+                    <td>{{ row.pysBox }}</td><td><code>{{ row.centralArchive }}</code></td>
+                    <td>@if (row.inInventory) { <span class="state state--ok">Asociada</span> } @else { <span class="state">Sin asociar</span> }</td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="3" class="table-empty">
+                    @if (query) { <strong>Sin resultados</strong>Ninguna caja coincide con «{{ query }}». }
+                    @else { <strong>La planimetría está vacía</strong>Descarga la plantilla desde «Cargar planimetría» y súbela con tus cajas. }
+                  </td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          @if (data.total > 0) {
+            <nav class="pagination" aria-label="Paginación">
+              <span>Mostrando <strong class="num">{{ number(rangeStart(data)) }}–{{ number(rangeEnd(data)) }}</strong> de <strong class="num">{{ number(data.total) }}</strong></span>
+              <span class="controls">
+                <button type="button" class="btn btn-secondary btn-sm" [disabled]="loading() || data.page <= 1" (click)="move(-1)">Anterior</button>
+                <button type="button" class="btn btn-secondary btn-sm" [disabled]="loading() || lastPage(data)" (click)="move(1)">Siguiente</button>
+              </span>
+            </nav>
+          }
+        }
+      </div>
+    }
+  </div>
+</section>
+
+<app-modal [open]="uploadOpen()" [wide]="true" [busy]="uploading()" (closed)="close()" title="Cargar planimetría desde Excel"
+  subtitle="Agrega cajas a la planimetría: PYS y ARCHIVO CENTRAL.">
+  <div class="dialog-steps">
+    <section class="dialog-step" aria-labelledby="step-template">
+      <h3 id="step-template"><span aria-hidden="true">1</span>Descarga la plantilla</h3>
+      <ul class="column-list">
+        <li><code>PYS</code> <span class="muted">código de la caja PYS (se conserva como texto: 000001)</span></li>
+        <li><code>ARCHIVO CENTRAL</code> <span class="muted">código de la caja de procesamiento, p. ej. C2836</span></li>
+      </ul>
+      <div><button type="button" class="btn btn-secondary" [class.is-loading]="downloading()" [disabled]="downloading()" (click)="downloadTemplate()">Descargar plantilla</button></div>
+    </section>
+
+    <section class="dialog-step" aria-labelledby="step-upload">
+      <h3 id="step-upload"><span aria-hidden="true">2</span>Sube el archivo completado</h3>
+      <label class="dropzone" [class.is-dragging]="dragging()" [class.has-file]="!!file()"
+        (dragover)="$event.preventDefault(); dragging.set(true)" (dragleave)="dragging.set(false)" (drop)="drop($event)">
+        <input type="file" class="visually-hidden" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          [disabled]="uploading()" (change)="pick($event)" aria-describedby="planimetria-file-help">
+        @if (file(); as selected) {
+          <strong>{{ selected.name }}</strong><span class="muted">{{ fileSize(selected.size) }} · haz clic para cambiar</span>
+        } @else {
+          <strong>Arrastra el archivo .xlsx aquí</strong><span class="muted">o haz clic para seleccionarlo</span>
+        }
+      </label>
+      <p id="planimetria-file-help" class="field-help" [class.field-help--error]="!!fileError()">{{ fileError() || 'Solo .xlsx, hasta 10 MB.' }}</p>
+      <p class="callout">Se agregan las cajas nuevas, las repetidas se omiten y las que contradicen una existente se rechazan con su motivo.</p>
+    </section>
+
+    @if (result(); as summary) {
+      <section class="dialog-step" aria-labelledby="step-result" aria-live="polite">
+        <h3 id="step-result"><span aria-hidden="true">3</span>Resultado</h3>
+        <div class="import-summary" role="status">
+          <div class="summary-stat summary-stat--success"><span>Filas cargadas</span><strong class="num">{{ number(summary.acceptedRows) }}</strong></div>
+          <div class="summary-stat" [class.summary-stat--danger]="summary.rejectedRows > 0"><span>Filas rechazadas</span><strong class="num">{{ number(summary.rejectedRows) }}</strong></div>
+        </div>
+        @if (summary.errors.length) {
+          <div class="table-wrapper table-wrapper--sm" role="region" aria-label="Errores por fila" tabindex="0">
+            <table class="data-table">
+              <thead><tr><th scope="col" class="num">Fila</th><th scope="col">Caja</th><th scope="col">Motivo</th></tr></thead>
+              <tbody>
+                @for (issue of summary.errors; track $index) {
+                  <tr><td class="num">{{ issue.rowNumber || '—' }}</td><td><code>{{ issue.id || '—' }}</code></td><td>{{ issue.message }}</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else {
+          <p class="callout callout--success">Todo se cargó correctamente.</p>
+        }
+      </section>
+    }
+  </div>
+
+  <ng-container modal-footer>
+    <button type="button" class="btn btn-secondary" [disabled]="uploading()" (click)="close()">{{ result() ? 'Cerrar' : 'Cancelar' }}</button>
+    <button type="button" class="btn btn-primary" [class.is-loading]="uploading()" [disabled]="!file() || uploading()" (click)="upload()"
+      [attr.title]="file() ? null : 'Selecciona un archivo .xlsx primero'">
+      {{ uploading() ? 'Validando y cargando…' : 'Cargar planimetría' }}
+    </button>
+  </ng-container>
+</app-modal>
+
+<app-modal [open]="box() !== null" [wide]="true" [busy]="boxSaving()" (closed)="closeBox()"
+  [title]="'Asociar la caja ' + (box()?.code ?? '')" subtitle="Escribe los datos de los expedientes de esta caja. Quedará en el inventario con su Caja PYS de la planimetría.">
+  @if (box(); as current) {
+    <div class="box-facts" aria-label="Caja">
+      <div><span>Caja PROC (archivo central)</span><strong><code>{{ current.code }}</code></strong></div>
+      <div><span>Caja PYS</span><strong>{{ current.pysBox || '—' }}</strong></div>
+      <div><span>Expedientes</span><strong class="num">{{ number(records().length) }}</strong></div>
+    </div>
+  }
+  @if (boxLoading()) { <p class="panel-intro" role="status">Cargando los expedientes de la caja…</p> }
+  @else {
+    <section class="form-section" aria-labelledby="common-title">
+      <h3 id="common-title">Datos de toda la caja</h3>
+      <p class="panel-intro">Se piden una sola vez y se aplican a todos los expedientes.</p>
+      <div class="common-grid">
+        <div class="form-row"><label for="box-reception">Recepción PYS</label>
+          <input id="box-reception" type="text" name="receptionDate" maxlength="50" placeholder="dd-mmm-aaaa" [(ngModel)]="common.receptionDate" [disabled]="boxSaving()"></div>
+        <div class="form-row"><label for="box-type">Tipo</label>
+          <input id="box-type" type="text" name="type" maxlength="50" [(ngModel)]="common.type" [disabled]="boxSaving()"></div>
+        <div class="form-row"><label for="box-series">Serie o subserie</label>
+          <input id="box-series" type="text" name="series" maxlength="250" [(ngModel)]="common.seriesOrSubseries" [disabled]="boxSaving()"></div>
+        <div class="form-row common-wide"><label for="box-unit">Identificación de la unidad de almacenamiento (expediente, carpeta, libro)</label>
+          <input id="box-unit" type="text" name="storageUnit" maxlength="250" [(ngModel)]="common.storageUnit" [disabled]="boxSaving()"></div>
+        <div class="form-row common-wide"><label for="box-observations">Observaciones</label>
+          <textarea id="box-observations" name="observations" rows="2" maxlength="2000" [(ngModel)]="common.observations" [disabled]="boxSaving()"></textarea></div>
+      </div>
+    </section>
+
+    <section class="form-section" aria-labelledby="records-title">
+      <h3 id="records-title">Expedientes</h3>
+      <p class="panel-intro">Los ID de los archivos ya cargados vienen escritos; agrega los que falten. El número se asigna solo, en orden.</p>
+      <div class="table-wrapper record-grid" tabindex="0" role="region" aria-label="Expedientes de la caja">
+        <table class="data-table">
+          <thead><tr>
+            <th scope="col" class="num">Número</th><th scope="col">ID *</th>
+            <th scope="col" class="col-actions"><span class="visually-hidden">Quitar</span></th>
+          </tr></thead>
+          <tbody>
+            @for (row of records(); track row; let i = $index) {
+              <tr>
+                <td class="num">{{ i + 1 }}</td>
+                <td><input type="text" class="cell-input" [class.is-invalid]="isDuplicate(row) || !row.id.trim()" [attr.aria-label]="'ID del expediente ' + (i + 1)" [attr.aria-invalid]="isDuplicate(row)"
+                  maxlength="100" [(ngModel)]="row.id" [ngModelOptions]="{ standalone: true }" [disabled]="boxSaving()"></td>
+                <td class="col-actions"><button type="button" class="btn btn-ghost btn-sm" [attr.aria-label]="'Quitar el expediente ' + (i + 1)" [disabled]="boxSaving() || records().length === 1" (click)="removeRecord(i)">Quitar</button></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    <div><button type="button" class="btn btn-secondary btn-sm" [disabled]="boxSaving()" (click)="addRecord()">+ Agregar expediente</button></div>
+    </section>
+    @if (duplicateIds().size) { <p class="callout callout--danger" role="alert">Hay ID repetidos en la lista; cada expediente debe tener un ID distinto.</p> }
+    @if (boxError()) { <p class="callout callout--danger" role="alert">{{ boxError() }}</p> }
+    @if (boxResult(); as summary) {
+      <p class="callout callout--danger" role="alert">No se asoció la caja: {{ number(summary.rejectedRows) }} {{ summary.rejectedRows === 1 ? 'expediente tiene' : 'expedientes tienen' }} un problema.</p>
+      <div class="table-wrapper table-wrapper--sm" role="region" aria-label="Errores por expediente" tabindex="0">
+        <table class="data-table">
+          <thead><tr><th scope="col" class="num">Renglón</th><th scope="col">ID</th><th scope="col">Motivo</th></tr></thead>
+          <tbody>@for (issue of summary.errors; track $index) { <tr><td class="num">{{ issue.rowNumber || '—' }}</td><td><code>{{ issue.id || '—' }}</code></td><td>{{ issue.message }}</td></tr> }</tbody>
+        </table>
+      </div>
+    }
+  }
+
+  <ng-container modal-footer>
+    <button type="button" class="btn btn-secondary" [disabled]="boxSaving()" (click)="closeBox()">Cancelar</button>
+    <button type="button" class="btn btn-primary" [class.is-loading]="boxSaving()" [disabled]="!canSaveBox()" (click)="saveBox()"
+      [attr.title]="canSaveBox() ? null : 'Completa el ID de cada expediente (sin repetir)'">{{ boxSaving() ? 'Asociando…' : 'Asociar caja' }}</button>
+  </ng-container>
+</app-modal>
