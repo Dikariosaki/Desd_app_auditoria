@@ -29,6 +29,7 @@ public static class WebApplicationBuilderExtensions
         builder.Services.AddHostedService<EvidenceSyncService>();
         builder.Services.AddSingleton<ProductionSpreadsheetReader>();
         builder.Services.AddSingleton<AssignmentSpreadsheetReader>();
+        builder.Services.AddSingleton<UserSpreadsheetReader>();
         builder.Services.AddSingleton<QualityValidationService>();
         builder.Services.AddScoped<IUserRepository, UserRepository>();
         builder.Services.AddScoped<IEmpresaRepository, EmpresaRepository>();
@@ -47,6 +48,7 @@ public static class WebApplicationBuilderExtensions
         builder.Services.AddScoped<AuditResultsService>();
         builder.Services.AddScoped<ProductionService>();
         builder.Services.AddScoped<PlanimetriaService>();
+        builder.Services.AddScoped<LoadedBoxAssignmentService>();
         builder.Services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;

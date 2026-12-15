@@ -12,6 +12,13 @@ public sealed class PlanimetriaRepository(ProductionDbContext db) : IPlanimetria
     private const int InsertChunk = 500;
     private const string Ci = "COLLATE Latin1_General_100_CI_AS";
 
+    /// <summary>Código de caja de la carpeta de un archivo cargado; algunas cargas traen el prefijo «CAJA » (CAJA I2204 = I2204).</summary>
+    private const string FolderCode = """
+        CASE WHEN TRIM(CONVERT(nvarchar(50), f.carpeta)) LIKE N'CAJA %'
+             THEN TRIM(SUBSTRING(TRIM(CONVERT(nvarchar(50), f.carpeta)), 6, 50))
+             ELSE TRIM(CONVERT(nvarchar(50), f.carpeta)) END
+        """;
+
     private SqlParameter Empresa => new("@empresaId", SqlDbType.Int) { Value = db.CurrentEmpresaId };
 
     public async Task<PlanimetriaPage> ListAsync(string? query, int page, int pageSize, CancellationToken cancellationToken)
@@ -75,10 +82,10 @@ public sealed class PlanimetriaRepository(ProductionDbContext db) : IPlanimetria
         db.CurrentEmpresaId <= 0 ? [] : await db.Database.SqlQueryRaw<PendingBox>($"""
             SELECT c.Code, MAX(p.pys_box) AS PysBox, CAST(MAX(CASE WHEN p.id IS NULL THEN 0 ELSE 1 END) AS bit) AS InPlanimetria,
                    COUNT(*) AS Files
-            FROM (SELECT f.empresa_id, TRIM(CONVERT(nvarchar(50), f.carpeta)) {Ci} AS Code
+            FROM (SELECT f.empresa_id, {FolderCode} {Ci} AS Code
                   FROM dbo.result_file f
                   JOIN dbo.[result] r ON r.id = f.result_id AND r.deleted_at IS NULL
-                  WHERE f.empresa_id = @empresaId AND NULLIF(TRIM(CONVERT(nvarchar(50), f.carpeta)), N'') IS NOT NULL) c
+                  WHERE f.empresa_id = @empresaId AND NULLIF({FolderCode}, N'') IS NOT NULL) c
             LEFT JOIN dbo.production_box b ON b.empresa_id = c.empresa_id AND b.codigo {Ci} = c.Code
             LEFT JOIN dbo.planimetria p ON p.empresa_id = c.empresa_id AND p.archivo_central = c.Code
             WHERE b.id IS NULL
@@ -91,7 +98,7 @@ public sealed class PlanimetriaRepository(ProductionDbContext db) : IPlanimetria
             SELECT CONVERT(nvarchar(500), f.filename) AS Value
             FROM dbo.result_file f
             JOIN dbo.[result] r ON r.id = f.result_id AND r.deleted_at IS NULL
-            WHERE f.empresa_id = @empresaId AND TRIM(CONVERT(nvarchar(50), f.carpeta)) {Ci} = @code
+            WHERE f.empresa_id = @empresaId AND {FolderCode} {Ci} = @code
             """, Empresa, new SqlParameter("@code", SqlDbType.NVarChar, 50) { Value = code }).ToListAsync(cancellationToken);
 
     public async Task<bool> BoxExistsAsync(string code, CancellationToken cancellationToken) =>

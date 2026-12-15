@@ -27,6 +27,17 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
         await db.SaveChangesAsync(cancellationToken);
     }
 
+    public async Task<bool> DeleteLeaderMappingAsync(string leaderKey, CancellationToken cancellationToken)
+    {
+        var key = leaderKey.Trim();
+        var empresaId = db.CurrentEmpresaId;
+        var holder = await db.EmpresaUsuarios.SingleOrDefaultAsync(item => item.EmpresaId == empresaId && item.LeaderKey == key, cancellationToken);
+        if (holder is null) return false;
+        holder.LeaderKey = null;
+        await db.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
     public async Task<ProductionAssignmentPage> GetAssignmentsAsync(ProductionAssignmentQuery query, CancellationToken cancellationToken)
     {
         var entries = db.Entries.AsNoTracking();
@@ -423,6 +434,157 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
         });
         await db.SaveChangesAsync(cancellationToken);
         return new(applied, errors.Count, errors);
+    }
+
+    public async Task<AssignmentImportSummary> ImportLoadedBoxesAsync(string fileName, IReadOnlyList<LoadedBoxRow> rows,
+        int changedByUserId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var errors = new List<ImportRowError>();
+        var warnings = new List<ImportRowError>();
+        var boxNames = rows.Select(row => row.Box.Trim()).Where(box => box.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var entries = boxNames.Length == 0 ? [] : await db.Entries
+            .Where(entry => boxNames.Contains(entry.Box!.Code.Trim()))
+            .ToListAsync(cancellationToken);
+        var members = await (from membership in db.EmpresaUsuarios.AsNoTracking()
+            join user in db.Users.AsNoTracking() on membership.UserId equals user.Id
+            where membership.EmpresaId == db.CurrentEmpresaId && membership.IsActive && user.IsActive && !user.IsSuperAdmin
+            select new { user.Id, user.Username, membership.Role, membership.LeaderKey }).ToListAsync(cancellationToken);
+        // DOCUMENTO = username del digitalizador (la cédula); el líder operativo sale de la referencia de líder de su cuenta.
+        var typists = members.Where(member => member.Role is "user" or "operator").ToArray();
+        var coordinators = members
+            .Where(member => member.Role.Trim().Equals("admin", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(member.LeaderKey))
+            .GroupBy(member => member.LeaderKey!.Trim().ToUpperInvariant())
+            .ToDictionary(group => group.Key, group => group.First().Id, StringComparer.Ordinal);
+        var repeated = rows.GroupBy(row => row.Box.Trim(), StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var coordinatorEventBoxes = new HashSet<int>();
+        var details = new List<LoadedBoxOutcome>(rows.Count);
+        var missing = new Dictionary<string, (string Name, int Rows, HashSet<string> Boxes)>(StringComparer.OrdinalIgnoreCase);
+        var accepted = 0;
+        var assignedAny = false;
+
+        foreach (var row in rows)
+        {
+            var box = row.Box.Trim();
+            var document = row.Document.Trim();
+            var leader = row.Leader.Trim();
+            string? error = null;
+            if (row.HasFormula) error = "No se admiten fórmulas; pega los valores antes de cargar el archivo.";
+            else if (box.Length is 0 or > 50 || row.PysBox.Trim().Length == 0 || document.Length is 0 or > 250)
+                error = "Indica Caja PROC, CAJA PYS y DOCUMENTO válidos.";
+            else if (leader.Length > 200) error = "El líder no puede superar 200 caracteres.";
+            else if (repeated.Contains(box)) error = "La caja aparece más de una vez en el archivo; ninguna de sus filas se aplicó.";
+            var inBox = error is null
+                ? entries.Where(entry => entry.ProcessingBox.Trim().Equals(box, StringComparison.OrdinalIgnoreCase)).ToList() : [];
+            if (error is null && inBox.Count == 0) error = "La caja no existe en esta empresa ni tiene archivos cargados en la planimetría.";
+            if (error is null && !BoxCodes.SamePys(inBox[0].PysBox, row.PysBox))
+                error = $"CAJA PYS no coincide: la caja {box} es la PYS {inBox[0].PysBox.Trim()}.";
+            var typist = error is null
+                ? typists.FirstOrDefault(member => member.Username.Trim().Equals(document, StringComparison.OrdinalIgnoreCase)) : null;
+            if (error is null && typist is null)
+            {
+                error = $"No hay un digitalizador activo con documento {document}{(row.Name.Trim().Length > 0 ? $" ({row.Name.Trim()})" : "")}.";
+                var known = missing.GetValueOrDefault(document, (row.Name.Trim(), 0, new HashSet<string>(StringComparer.OrdinalIgnoreCase)));
+                known.Item3.Add(box);
+                missing[document] = (known.Item1, known.Item2 + 1, known.Item3);
+            }
+            if (error is not null)
+            {
+                errors.Add(new(row.RowNumber, null, error));
+                details.Add(new(row.RowNumber, box, row.PysBox.Trim(), document, row.Name.Trim(), leader, "Rechazada", error));
+                continue;
+            }
+
+            int? coordinatorId = leader.Length > 0 && coordinators.TryGetValue(leader.ToUpperInvariant(), out var found) ? found : null;
+            int assigned = 0, otherUser = 0, leaderSet = 0, otherLeader = 0, coordinatorSet = 0, otherCoordinator = 0;
+            foreach (var entry in inBox)
+            {
+                if (entry.AssignedUserId is null)
+                {
+                    db.Events.Add(ProductionEvents.Assignment(entry, changedByUserId, typist!.Id, now));
+                    entry.AssignedUserId = typist.Id;
+                    entry.AssignedAt = now;
+                    assigned++;
+                }
+                else if (entry.AssignedUserId != typist!.Id) otherUser++;
+
+                if (leader.Length > 0)
+                {
+                    if (entry.LeaderName.Trim().Length == 0) { entry.LeaderName = leader; leaderSet++; }
+                    else if (!entry.LeaderName.Trim().Equals(leader, StringComparison.OrdinalIgnoreCase)) otherLeader++;
+                }
+                if (coordinatorId is int coordinator)
+                {
+                    if (entry.CoordinatorUserId is null)
+                    {
+                        entry.CoordinatorUserId = coordinator;
+                        entry.CoordinatorAssignedAt = now;
+                        entry.CoordinatorAssignedByUserId = changedByUserId;
+                        coordinatorSet++;
+                    }
+                    else if (entry.CoordinatorUserId != coordinator) otherCoordinator++;
+                }
+            }
+            if (coordinatorSet > 0 && coordinatorEventBoxes.Add(inBox[0].BoxId))
+                db.Events.Add(ProductionEvents.ForAction(ProductionEventActions.CoordinatorAssigned, changedByUserId, now,
+                    boxId: inBox[0].BoxId, targetUserId: coordinatorId));
+            assignedAny |= assigned > 0;
+            accepted++;
+
+            var notes = new List<string>();
+            if (otherUser > 0) notes.Add($"{otherUser} expedientes ya tenían otro usuario y no se tocaron");
+            if (otherLeader > 0) notes.Add($"{otherLeader} expedientes ya tenían otro líder y no se tocaron");
+            if (otherCoordinator > 0) notes.Add($"la caja ya tiene otro líder operativo en {otherCoordinator} expedientes");
+            if (leader.Length > 0 && coordinatorId is null)
+                notes.Add($"«{leader}» no tiene cuenta de líder operativo (créala en «Referencias de líderes del Excel»); solo se guardó como texto");
+            if (assigned == 0 && leaderSet == 0 && coordinatorSet == 0) notes.Add("sin cambios: la caja ya tenía todo asignado");
+            if (notes.Count > 0) warnings.Add(new(row.RowNumber, null, $"Caja {box}: {string.Join("; ", notes)}."));
+            var changed = assigned > 0 || leaderSet > 0 || coordinatorSet > 0;
+            details.Add(new(row.RowNumber, box, row.PysBox.Trim(), document, row.Name.Trim(), leader,
+                changed ? "Asignada" : "Sin cambios",
+                $"{assigned} de {inBox.Count} expedientes asignados a {document}{(notes.Count > 0 ? "; " + string.Join("; ", notes) : "")}",
+                assigned, leaderSet, coordinatorSet));
+        }
+
+        var batch = new ProductionImport
+        {
+            EmpresaId = db.CurrentEmpresaId, Kind = "loaded", FileName = SafeImportFileName(fileName),
+            ImportedAt = now, ImportedByUserId = changedByUserId, AcceptedRows = accepted, RejectedRows = errors.Count
+        };
+        await using var transaction = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(cancellationToken) : null;
+        db.Imports.Add(batch);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            if (transaction is not null) await transaction.CommitAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            if (transaction is not null)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                await transaction.DisposeAsync();
+            }
+            db.ChangeTracker.Clear();
+            return new(0, rows.Count, [new ImportRowError(0, null,
+                "Conflicto de concurrencia: no se aplicó ninguna fila. Actualiza y vuelve a cargar el archivo.")], []);
+        }
+        // Los expedientes asignados con evidencia COMPLETED pasan a contar como completados de ese usuario.
+        if (assignedAny) await WorkStateSync.RunAsync(db, cancellationToken);
+        return new(accepted, errors.Count, errors, warnings, details,
+            missing.Select(item => new MissingUser(item.Key, item.Value.Name, item.Value.Rows, item.Value.Boxes.Order().ToArray()))
+                .OrderBy(item => item.Document, StringComparer.Ordinal).ToArray());
+    }
+
+    public async Task<IReadOnlySet<string>> GetTypistUsernamesAsync(CancellationToken cancellationToken)
+    {
+        var names = await (from membership in db.EmpresaUsuarios.AsNoTracking()
+            join user in db.Users.AsNoTracking() on membership.UserId equals user.Id
+            where membership.EmpresaId == db.CurrentEmpresaId && membership.IsActive && user.IsActive && !user.IsSuperAdmin
+                && (membership.Role == "user" || membership.Role == "operator")
+            select user.Username).ToListAsync(cancellationToken);
+        return names.Select(name => name.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
     private static string SafeImportFileName(string fileName)

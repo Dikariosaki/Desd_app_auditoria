@@ -7,6 +7,7 @@
     </div>
     <div class="page-actions">
       <button type="button" class="btn btn-secondary" (click)="excelOpen.set(true)">Asignar desde Excel</button>
+      <button type="button" class="btn btn-secondary" (click)="loadedOpen.set(true)" title="Asigna líder y digitalizador a cajas ya cargadas que quedaron sin asignar">Asignar cajas cargadas</button>
       <button type="button" class="btn btn-ghost" [class.is-loading]="loading()" [disabled]="loading()" (click)="reloadAll()">Actualizar</button>
     </div>
   </header>
@@ -99,6 +100,7 @@
 </section>
 
 <app-assignment-excel-dialog kind="coordinator" [open]="excelOpen()" (closed)="excelOpen.set(false)" (imported)="onExcelImported()" />
+<app-assignment-excel-dialog kind="loaded" [open]="loadedOpen()" (closed)="loadedOpen.set(false)" (imported)="onExcelImported()" />
 
 <app-modal [open]="qualityWarning()" title="Hay cajas ya asignadas a digitalizadores"
   subtitle="Antes de quitar el líder operativo, elige qué hacer con esas asignaciones." [busy]="busy()" (closed)="qualityWarning.set(false)">

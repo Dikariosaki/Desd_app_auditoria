@@ -105,6 +105,40 @@ public sealed class ProductionController(ProductionService production) : ApiCont
         FromResult(await production.AssignBoxesToCoordinatorAsync(request.BoxCodes, request.CoordinatorUserId, request.QualityMode,
             CurrentActor, cancellationToken));
 
+    [HttpGet("assignments/loaded-boxes/template")]
+    public IActionResult LoadedBoxesTemplate(AssignmentSpreadsheetReader reader) => !CurrentActor.CanImportInventory
+        ? Forbid()
+        : File(reader.CreateLoadedBoxTemplate(),
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "plantilla-cajas-cargadas.xlsx");
+
+    /// <summary>Asigna líder y digitalizador a cajas ya cargadas (Caja PROC, CAJA PYS, NOMBRE, DOCUMENTO, FECHA ENTREGA, LIDER).</summary>
+    [HttpPost("assignments/loaded-boxes/import-excel")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(ProductionSpreadsheetReader.MaximumFileBytes + 1024 * 1024)]
+    public async Task<IActionResult> ImportLoadedBoxes(IFormFile? file, AssignmentSpreadsheetReader reader,
+        LoadedBoxAssignmentService loadedBoxes, CancellationToken cancellationToken)
+    {
+        if (!CurrentActor.CanImportInventory) return Forbid();
+        if (file is null || file.Length == 0) return BadRequest(new { error = "Selecciona un archivo .xlsx." });
+        if (!Path.GetExtension(file.FileName).Equals(".xlsx", StringComparison.OrdinalIgnoreCase))
+            return BadRequest(new { error = "Solo se admiten archivos .xlsx." });
+        if (file.Length > ProductionSpreadsheetReader.MaximumFileBytes)
+            return BadRequest(new { error = "El archivo supera el límite de 10 MB." });
+        try
+        {
+            await using var stream = file.OpenReadStream();
+            using var workbook = new ClosedXML.Excel.XLWorkbook(stream);
+            var parsed = reader.ReadLoadedBoxes(workbook);
+            if (parsed.Errors.Count > 0)
+                return UnprocessableEntity(new AssignmentImportSummary(0, parsed.Errors.Count, parsed.Errors));
+            return FromResult(await loadedBoxes.ImportAsync(file.FileName, parsed.Rows, CurrentActor, cancellationToken), value => Ok(value));
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or InvalidDataException)
+        {
+            return BadRequest(new { error = "No se pudo leer el libro. Usa un archivo .xlsx válido." });
+        }
+    }
+
     [HttpGet("coordinator-assignments/template")]
     public IActionResult CoordinatorAssignmentTemplate(AssignmentSpreadsheetReader reader) => !CurrentActor.CanImportInventory
         ? Forbid()

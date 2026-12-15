@@ -243,6 +243,22 @@ export class ApiService {
     form.append('file', file, file.name);
     return this.http.post<AssignmentImportSummary>('/api/production/coordinator-assignments/import-excel', form);
   }
+  usersTemplate(): Observable<Blob> {
+    return this.http.get('/api/admin/users/template', { responseType: 'blob' });
+  }
+  uploadUsers(file: File): Observable<AssignmentImportSummary> {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    return this.http.post<AssignmentImportSummary>('/api/admin/users/import-excel', form);
+  }
+  loadedBoxesTemplate(): Observable<Blob> {
+    return this.http.get('/api/production/assignments/loaded-boxes/template', { responseType: 'blob' });
+  }
+  uploadLoadedBoxes(file: File): Observable<AssignmentImportSummary> {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    return this.http.post<AssignmentImportSummary>('/api/production/assignments/loaded-boxes/import-excel', form);
+  }
   uploadAssignments(file: File): Observable<AssignmentImportSummary> {
     const form = new FormData();
     form.append('file', file, file.name);
@@ -274,6 +290,9 @@ export class ApiService {
   leaderMappings(): Observable<LeaderMapping[]> { return this.http.get<LeaderMapping[]>('/api/admin/leader-mappings'); }
   saveLeaderMapping(leader: string, userId: number): Observable<LeaderMapping> {
     return this.http.put<LeaderMapping>('/api/admin/leader-mappings', { leader, userId });
+  }
+  deleteLeaderMapping(leader: string): Observable<boolean> {
+    return this.http.delete<boolean>('/api/admin/leader-mappings', { params: { leader } });
   }
   previewLeaderMapping(leader: string, userId: number): Observable<LeaderMappingImpact> {
     return this.http.post<LeaderMappingImpact>('/api/admin/leader-mappings/preview', { leader, userId });

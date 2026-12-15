@@ -25,6 +25,10 @@ public sealed record CoordinatorRecordRow(string Box, string Id, string? Assigne
 public sealed record AssignmentSpreadsheetRow(int RowNumber, string Box, string? Id, string User, string? Observation,
     bool HasFormula = false);
 
+/// <summary>Fila del Excel de cajas cargadas sin asignar: caja, su CAJA PYS, el digitalizador (DOCUMENTO = su username) y el líder.</summary>
+public sealed record LoadedBoxRow(int RowNumber, string Box, string PysBox, string Name, string Document, string Leader,
+    bool HasFormula = false);
+
 public sealed record ImportRowError(int RowNumber, string? Id, string Message);
 
 public sealed record ImportSummary(
@@ -39,7 +43,19 @@ public sealed record ImportSummary(
 /// <summary>Resultado por fila de una carga: "Cargado" o "Rechazado" con su motivo (alimenta el reporte CSV).</summary>
 public sealed record ImportRowResult(int RowNumber, string? Id, string Status, string Reason, string? Box = null);
 
-public sealed record AssignmentImportSummary(int AcceptedRows, int RejectedRows, IReadOnlyList<ImportRowError> Errors);
+/// <summary>Resultado de una fila del Excel de cajas cargadas (alimenta el CSV detallado). Status: Asignada, Sin cambios o Rechazada.</summary>
+public sealed record LoadedBoxOutcome(int RowNumber, string Box, string PysBox, string Document, string Name, string Leader,
+    string Status, string Detail, int AssignedRecords = 0, int LeaderWritten = 0, int CoordinatorAssigned = 0);
+
+/// <summary>Documento del Excel sin cuenta de digitalizador activa en la base: hay que crearla.</summary>
+public sealed record MissingUser(string Document, string Name, int Rows, IReadOnlyList<string> Boxes);
+
+/// <param name="Warnings">Avisos de filas aceptadas (algo no se pudo completar o se respetó lo que ya estaba asignado).</param>
+/// <param name="Details">Una fila por fila del Excel, con su resultado.</param>
+/// <param name="MissingUsers">Documentos sin cuenta de digitalizador, sin repetir.</param>
+public sealed record AssignmentImportSummary(int AcceptedRows, int RejectedRows, IReadOnlyList<ImportRowError> Errors,
+    IReadOnlyList<ImportRowError>? Warnings = null, IReadOnlyList<LoadedBoxOutcome>? Details = null,
+    IReadOnlyList<MissingUser>? MissingUsers = null);
 
 public sealed record ProductionSearch(
     string? Query,
