@@ -8,11 +8,15 @@ import { ApiService } from '../../core/api.service';
 import { LeaderMapping, UserAccount } from '../../core/models';
 import { CompanySettingsComponent } from './company-settings.component';
 import { BoxCoordinationComponent } from '../box-coordination/box-coordination.component';
+import { AssignmentExcelDialogComponent } from '../dashboard/assignment-excel-dialog.component';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatSelectModule } from '@angular/material/select';
+import { SearchableSelectDirective } from '../../shared/searchable-select.directive';
 
 @Component({
   selector: 'app-admin-panel',
   standalone: true,
-  imports: [CommonModule, FormsModule, CompanySettingsComponent, BoxCoordinationComponent],
+  imports: [CommonModule, FormsModule, MatFormFieldModule, MatSelectModule, SearchableSelectDirective, CompanySettingsComponent, BoxCoordinationComponent, AssignmentExcelDialogComponent],
   templateUrl: './admin-panel.component.html',
   styleUrl: './admin-panel.component.scss',
 })
@@ -61,6 +65,8 @@ export class AdminPanelComponent {
   readonly editMessage = signal('');
   editPassword = '';
   readonly mappingBusy = signal(false);
+  readonly editingKey = signal<string | null>(null);
+  readonly usersExcelOpen = signal(false);
   readonly teamBusy = signal(false);
   readonly error = signal('');
   readonly message = signal('');
@@ -187,8 +193,40 @@ export class AdminPanelComponent {
   saveMapping(): void {
     if (!this.leader.trim() || !this.leaderUserId || this.mappingBusy()) return;
     this.mappingBusy.set(true);
-    this.api.saveLeaderMapping(this.leader, Number(this.leaderUserId)).subscribe({
-      next: saved => { this.mappingBusy.set(false); this.leader = ''; this.leaderUserId = ''; this.mappings.update(rows => [...rows.filter(row => row.leaderKey !== saved.leaderKey), saved].sort((a, b) => a.leaderName.localeCompare(b.leaderName))); this.toast.success('Referencia de líder guardada.'); },
+    // Al editar un nombre se quita primero la referencia anterior (la llave es el nombre).
+    const previous = this.editingKey();
+    const renamed = previous !== null && previous.trim().toUpperCase() !== this.leader.trim().toUpperCase();
+    const save = () => this.api.saveLeaderMapping(this.leader, Number(this.leaderUserId)).subscribe({
+      next: saved => {
+        this.mappingBusy.set(false); this.leader = ''; this.leaderUserId = ''; this.editingKey.set(null);
+        this.mappings.update(rows => [...rows.filter(row => row.leaderKey !== saved.leaderKey && row.userId !== saved.userId && (!renamed || row.leaderKey !== previous)), saved]
+          .sort((a, b) => a.leaderName.localeCompare(b.leaderName)));
+        this.toast.success('Referencia de líder guardada.');
+      },
+      error: error => { this.mappingBusy.set(false); this.fail(error); },
+    });
+    if (renamed) this.api.deleteLeaderMapping(previous!).subscribe({ next: save, error: error => { this.mappingBusy.set(false); this.fail(error); } });
+    else save();
+  }
+
+  editMapping(mapping: LeaderMapping): void {
+    this.editingKey.set(mapping.leaderKey);
+    this.leader = mapping.leaderName;
+    this.leaderUserId = mapping.userId.toString();
+  }
+
+  cancelMappingEdit(): void { this.editingKey.set(null); this.leader = ''; this.leaderUserId = ''; }
+
+  deleteMapping(mapping: LeaderMapping): void {
+    if (this.mappingBusy() || !confirm(`¿Quitar la referencia «${mapping.leaderName}»? La cuenta quedará sin nombre de líder.`)) return;
+    this.mappingBusy.set(true);
+    this.api.deleteLeaderMapping(mapping.leaderKey).subscribe({
+      next: () => {
+        this.mappingBusy.set(false);
+        if (this.editingKey() === mapping.leaderKey) this.cancelMappingEdit();
+        this.mappings.update(rows => rows.filter(row => row.leaderKey !== mapping.leaderKey));
+        this.toast.success('Referencia de líder eliminada.');
+      },
       error: error => { this.mappingBusy.set(false); this.fail(error); },
     });
   }
@@ -214,6 +252,11 @@ export class AdminPanelComponent {
   }
 
   eligibleUsers(): UserAccount[] { return this.users().filter(user => user.isActive && !user.isAdmin); }
+  /** Un nombre de líder se liga solo a cuentas de líder operativo activas. */
+  leaderAccounts(): UserAccount[] {
+    return this.users().filter(user => user.isActive && !user.isSuperAdmin && (user.isAdmin || this.roleKey(user.role) === 'admin'))
+      .sort((a, b) => a.username.localeCompare(b.username, 'es', { numeric: true }));
+  }
   eligibleManagers(): UserAccount[] { return this.users().filter(user => user.isActive && this.roleKey(user.role) === 'admin'); }
   usernameFor(id: number): string { return this.users().find(user => user.id === id)?.username ?? `Cuenta ${id}`; }
   isLinked(id: number): boolean { return this.teamUserIds().includes(id); }
