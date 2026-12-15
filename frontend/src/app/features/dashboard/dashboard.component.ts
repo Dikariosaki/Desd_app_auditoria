@@ -96,6 +96,7 @@ export class DashboardComponent implements OnInit {
   processingBox = '';
   loadStatus = '';
   boxState = '';
+  activityStatus = '';
   pageSize = 25;
   assignedFilter = '';
   metricsFrom = '';
@@ -120,6 +121,7 @@ export class DashboardComponent implements OnInit {
     this.closeBox();
     this.activityPage.set(1);
     this.peoplePage.set(1);
+    this.activityStatus = '';
     this.errors.set({});
     const query: ProductionDashboardQuery = {
       query: this.query.trim() || undefined,
@@ -309,6 +311,16 @@ export class DashboardComponent implements OnInit {
     return !!value && value !== 'PDF' && value !== 'APPLICATION/PDF';
   }
 
+  /** Filtra la tabla de colecciones por estado (todas / completadas / en curso / fallidas) sin recargar el resto. */
+  filterActivity(status: string): void {
+    this.activityStatus = status;
+    this.activeQuery = { ...this.activeQuery, activityStatus: status || undefined };
+    this.request('activity', this.api.productionOverview({ ...this.activeQuery, activityPage: 1 }), data => {
+      this.overview.update(current => current && ({ ...current, recent: data.recent, recentTotal: data.recentTotal }));
+      this.activityPage.set(1);
+    });
+  }
+
   changeOverview(section: 'people' | 'activity', page: number): void {
     if (this.pending()[section] || page < 1) return;
     const pageParam = section === 'people' ? { peoplePage: page } : { activityPage: page };
@@ -317,7 +329,7 @@ export class DashboardComponent implements OnInit {
         this.overview.update(current => current && ({ ...current, people: data.people, peopleTotal: data.peopleTotal }));
         this.peoplePage.set(page);
       } else {
-        this.overview.update(current => current && ({ ...current, recent: data.recent }));
+        this.overview.update(current => current && ({ ...current, recent: data.recent, recentTotal: data.recentTotal }));
         this.activityPage.set(page);
       }
     });

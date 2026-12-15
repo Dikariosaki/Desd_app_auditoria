@@ -164,7 +164,8 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
             || query.ProcessingBox?.Length > MaximumTextLength || query.CollectionId?.Length > 250
             || query.AssignmentState is not ("all" or "assigned" or "unassigned")
             || query.ReviewState is not ("all" or "pending" or "reviewed")
-            || query.BoxState is not (null or "completed" or "pending"))
+            || query.BoxState is not (null or "completed" or "pending")
+            || query.ActivityStatus is not (null or "" or "all" or "COMPLETED" or "IN_PROGRESS" or "FAILED"))
             return ServiceResult<ProductionDashboardOverview>.Fail("Los filtros de producción no son válidos.", 400);
         var scope = await GetScopeAsync(actor, cancellationToken);
         if (query.UserId is int userId && !actor.HasCompanyWideAccess && !scope.Contains(userId))

@@ -416,10 +416,12 @@ export interface ProductionDashboardQuery {
   collectionId?: string;
   loadStatus?: string;
   boxState?: string;
+  activityStatus?: string;
 }
 
 export interface ProductionDashboardOverview extends AuditResultsDashboard {
   peopleTotal: number;
+  recentTotal?: number;
   people: {
     userId: number;
     person: string;

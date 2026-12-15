@@ -52,19 +52,50 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
                 FROM FileProgress GROUP BY result_id
             ), Collections AS
             (
-                SELECT DISTINCT result_id AS ResultId, collection_id AS CollectionId, created_at AS CreatedAt,
-                       result_user_id AS UserId, COALESCE(EvidenceStatus, 'SIN ESTADO') AS Status
-                FROM #production_scope WHERE HasResult = 1
+                -- Una fila por carga (result); si un resultado trae varios estados, manda el peor.
+                SELECT ResultId, MAX(CollectionId) AS CollectionId, MAX(CreatedAt) AS CreatedAt, MAX(UserId) AS UserId,
+                       CASE WHEN SUM(CASE WHEN Status = 'FAILED' THEN 1 ELSE 0 END) > 0 THEN 'FAILED'
+                            WHEN SUM(CASE WHEN Status <> 'COMPLETED' THEN 1 ELSE 0 END) = 0 THEN 'COMPLETED'
+                            ELSE COALESCE(MAX(CASE WHEN Status NOT IN ('COMPLETED', 'FAILED') THEN Status END), 'SIN ESTADO') END AS Status
+                FROM (SELECT DISTINCT result_id AS ResultId, collection_id AS CollectionId, created_at AS CreatedAt,
+                             result_user_id AS UserId, COALESCE(EvidenceStatus, 'SIN ESTADO') AS Status
+                      FROM #production_scope WHERE HasResult = 1) scoped
+                GROUP BY ResultId
+            ), CollectionParts AS
+            (
+                -- Una colección puede llegar en partes (I2208_20261215_115905_b01, ..._b02): se agrupan por carga
+                -- quitando el sufijo _bNN y solo se muestra el código de la caja (primer segmento).
+                SELECT c.*, CASE WHEN part.Name LIKE '[bB][0-9]%' AND part.Name NOT LIKE '[bB]%[^0-9]%'
+                                 THEN LEFT(c.CollectionId, part.LastUnderscore - 1) ELSE c.CollectionId END AS RunKey
+                FROM Collections c
+                CROSS APPLY (SELECT LEN(c.CollectionId) - CHARINDEX(N'_', REVERSE(c.CollectionId)) + 1 AS LastUnderscore) position
+                CROSS APPLY (SELECT CASE WHEN CHARINDEX(N'_', c.CollectionId) > 0
+                                         THEN SUBSTRING(c.CollectionId, position.LastUnderscore + 1, 50) ELSE N'' END AS Name,
+                                    position.LastUnderscore AS LastUnderscore) part
+            ), PartRows AS
+            (
+                SELECT c.*, COALESCE(f.Files, 0) AS Files, COALESCE(f.FilesProcessed, 0) AS FilesProcessed,
+                       COALESCE(f.Pages, 0) AS Pages, COALESCE(f.ItemsProcessed, 0) AS ItemsProcessed,
+                       COALESCE(f.PredictedPages, 0) AS PredictedPages, COALESCE(f.Duplicates, 0) AS Duplicates
+                FROM CollectionParts c
+                LEFT JOIN CollectionFiles f ON f.result_id = c.ResultId
             )
-            SELECT c.*, COALESCE(u.username, N'Usuario no disponible') AS Username,
-                   COALESCE(f.Files, 0) AS Files, COALESCE(f.FilesProcessed, 0) AS FilesProcessed,
-                   COALESCE(f.Pages, 0) AS Pages, COALESCE(f.Pages, 0) AS Items,
-                   COALESCE(f.ItemsProcessed, 0) AS ItemsProcessed, COALESCE(f.PredictedPages, 0) AS PredictedPages,
-                   COALESCE(f.Duplicates, 0) AS Duplicates
+            SELECT MIN(p.ResultId) AS ResultId,
+                   LEFT(p.RunKey, CHARINDEX(N'_', p.RunKey + N'_') - 1) AS CollectionId,
+                   MIN(p.CreatedAt) AS CreatedAt, MIN(p.UserId) AS UserId,
+                   -- Completada solo cuando todas sus partes están completadas.
+                   CASE WHEN SUM(CASE WHEN p.Status = 'FAILED' THEN 1 ELSE 0 END) > 0 THEN 'FAILED'
+                        WHEN SUM(CASE WHEN p.Status <> 'COMPLETED' THEN 1 ELSE 0 END) = 0 THEN 'COMPLETED'
+                        ELSE COALESCE(MAX(CASE WHEN p.Status NOT IN ('COMPLETED', 'FAILED') THEN p.Status END), 'SIN ESTADO') END AS Status,
+                   COALESCE(MAX(u.username), N'Usuario no disponible') AS Username,
+                   CONVERT(int, SUM(p.Files)) AS Files, CONVERT(int, SUM(p.FilesProcessed)) AS FilesProcessed,
+                   CONVERT(int, SUM(p.Pages)) AS Pages, CONVERT(int, SUM(p.Pages)) AS Items,
+                   CONVERT(int, SUM(p.ItemsProcessed)) AS ItemsProcessed, CONVERT(int, SUM(p.PredictedPages)) AS PredictedPages,
+                   CONVERT(int, SUM(p.Duplicates)) AS Duplicates
             INTO #production_activity
-            FROM Collections c
-            LEFT JOIN CollectionFiles f ON f.result_id = c.ResultId
-            LEFT JOIN dbo.[user] u ON u.id = c.UserId;
+            FROM PartRows p
+            LEFT JOIN dbo.[user] u ON u.id = p.UserId
+            GROUP BY p.RunKey;
 
             WITH People AS
             (
@@ -93,7 +124,14 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
                                FROM People p LEFT JOIN dbo.[user] u ON u.id = p.assigned_user_id
                                ORDER BY p.PendingFiles DESC, p.assigned_user_id
                                OFFSET @peopleOffset ROWS FETCH NEXT @pageSize ROWS ONLY FOR JSON PATH), N'[]')) AS People,
-                   JSON_QUERY(COALESCE((SELECT * FROM #production_activity ORDER BY CreatedAt DESC, ResultId DESC
+                   COUNT(CASE WHEN (@activityStatus IS NULL OR @activityStatus IN (N'', N'all') OR (@activityStatus = N'COMPLETED' AND Status = 'COMPLETED')
+                       OR (@activityStatus = N'FAILED' AND Status = 'FAILED')
+                       OR (@activityStatus = N'IN_PROGRESS' AND Status NOT IN ('COMPLETED', 'FAILED'))) THEN 1 END) AS RecentTotal,
+                   JSON_QUERY(COALESCE((SELECT * FROM #production_activity
+                               WHERE (@activityStatus IS NULL OR @activityStatus IN (N'', N'all') OR (@activityStatus = N'COMPLETED' AND Status = 'COMPLETED')
+                       OR (@activityStatus = N'FAILED' AND Status = 'FAILED')
+                       OR (@activityStatus = N'IN_PROGRESS' AND Status NOT IN ('COMPLETED', 'FAILED')))
+                               ORDER BY CreatedAt DESC, ResultId DESC
                                OFFSET @pageOffset ROWS FETCH NEXT @pageSize ROWS ONLY FOR JSON PATH), N'[]')) AS Recent
             FROM #production_activity
             FOR JSON PATH, WITHOUT_ARRAY_WRAPPER) AS [Value];
@@ -106,7 +144,8 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
             Date(query.From), Date(query.To?.AddDays(1)), query.AssignmentState, query.ReviewState,
             query.ProcessingBox, null, query.CollectionId, query.LoadStatus, activityPage, batchSize, query.BoxState, coordinatorUserId);
         var rows = await db.Database.SqlQueryRaw<string>(sql, [..parameters,
-            new SqlParameter("@peopleOffset", SqlDbType.Int) { Value = (peoplePage - 1) * batchSize }])
+            new SqlParameter("@peopleOffset", SqlDbType.Int) { Value = (peoplePage - 1) * batchSize },
+            new SqlParameter("@activityStatus", SqlDbType.NVarChar, 16) { Value = (object?)query.ActivityStatus ?? DBNull.Value }])
             .ToListAsync(cancellationToken);
         return JsonSerializer.Deserialize<ProductionDashboardOverview>(string.Concat(rows))
             ?? throw new InvalidOperationException("No fue posible leer el resumen de producción.");
@@ -120,20 +159,20 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
     {
         if (db.CurrentEmpresaId <= 0) return ([], 0);
         var sql = InventorySql.FilesCte + """
-            , ScopedRows AS
-            (
-                SELECT * FROM DashboardScope
-                WHERE (@assignmentState = N'all' OR (@assignmentState = N'unassigned' AND assigned_user_id IS NULL)
-                       OR (@assignmentState = N'assigned' AND assigned_user_id IS NOT NULL))
-                  AND (@reviewState = N'all' OR (@reviewState = N'pending' AND PendingReview = 1)
-                       OR (@reviewState = N'reviewed' AND PendingReview = 0))
-            ), ScopedFiles AS
+            -- Se materializa una sola vez: si no, el CTE completo se recalcula en cada referencia (ScopedFiles, FilteredBoxes…).
+            SELECT * INTO #scoped_rows FROM DashboardScope
+            WHERE (@assignmentState = N'all' OR (@assignmentState = N'unassigned' AND assigned_user_id IS NULL)
+                   OR (@assignmentState = N'assigned' AND assigned_user_id IS NOT NULL))
+              AND (@reviewState = N'all' OR (@reviewState = N'pending' AND PendingReview = 1)
+                   OR (@reviewState = N'reviewed' AND PendingReview = 0));
+
+            WITH ScopedFiles AS
             (
                 -- Same definition as the coordinator dashboard: result_file.pages counted once per FileId;
                 -- "processed" when at least one linked record has work_completed_at.
                 SELECT FileId, MAX(CONVERT(bigint, COALESCE(Pages, 0))) AS Pages,
                        MAX(CASE WHEN work_completed_at IS NOT NULL THEN 1 ELSE 0 END) AS Processed
-                FROM ScopedRows
+                FROM #scoped_rows
                 WHERE FileId IS NOT NULL
                 GROUP BY FileId
             ), FilteredBoxes AS
@@ -145,7 +184,7 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
                        SUM(CASE WHEN FileId IS NULL THEN 1 ELSE 0 END) AS UnknownPageFiles,
                        CONVERT(bit, CASE WHEN MAX(BoxPending) = 0 THEN 1 ELSE 0 END) AS Completed,
                        SUM(CASE WHEN EvidenceStatus = 'COMPLETED' THEN 1 ELSE 0 END) AS BoxProcessedFiles
-                FROM ScopedRows
+                FROM #scoped_rows
                 GROUP BY ProcessingBoxKey
             )
             SELECT ProcessingBoxKey AS ProcessingBox, FileCount, UnassignedFiles, PendingFiles, PendingPages, UnknownPageFiles,
@@ -163,7 +202,7 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
             ORDER BY ProcessingBoxKey
             OFFSET @pageOffset ROWS FETCH NEXT @pageSize ROWS ONLY;
 
-            DROP TABLE #inventory_evidence;
+            DROP TABLE #scoped_rows, #inventory_evidence;
             """;
         var rows = await db.Database.SqlQueryRaw<ProductionInventoryBoxAggregate>(sql,
             InventorySql.Parameters(db.CurrentEmpresaId, query, selectedUserId, visibleUserIds, allUsers, includeUnassigned, fromUtc, toUtc,
