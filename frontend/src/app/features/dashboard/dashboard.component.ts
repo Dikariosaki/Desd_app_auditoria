@@ -85,8 +85,6 @@ export class DashboardComponent implements OnInit {
   readonly lastUpdated = signal<Date | null>(null);
   readonly expandedBox = signal<string | null>(null);
   readonly expandedFileId = signal<string | null>(null);
-  readonly selectedIds = signal<Set<string>>(new Set());
-  readonly assigning = signal(false);
   readonly exporting = signal(false);
   readonly activityPage = signal(1);
   readonly peoplePage = signal(1);
@@ -99,7 +97,6 @@ export class DashboardComponent implements OnInit {
   loadStatus = '';
   boxState = '';
   pageSize = 25;
-  assignUserId = '';
   assignedFilter = '';
   metricsFrom = '';
   metricsTo = '';
@@ -121,7 +118,6 @@ export class DashboardComponent implements OnInit {
     this.overview.set(null);
     this.lastUpdated.set(null);
     this.closeBox();
-    this.clearSelection();
     this.activityPage.set(1);
     this.peoplePage.set(1);
     this.errors.set({});
@@ -207,7 +203,7 @@ export class DashboardComponent implements OnInit {
   downloadInventory(): void {
     if (this.exporting()) return;
     this.exporting.set(true);
-    this.api.exportProductionInventory().pipe(
+    this.api.boxReport({ state: 'todas' }).pipe(
       takeUntilDestroyed(this.destroyRef),
       finalize(() => this.exporting.set(false)),
     ).subscribe({
@@ -215,12 +211,12 @@ export class DashboardComponent implements OnInit {
         const url = URL.createObjectURL(file);
         const link = document.createElement('a');
         link.href = url;
-        link.download = 'inventario-produccion.xlsx';
+        link.download = 'reporte-cajas.xlsx';
         link.click();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
         this.toast.success('Inventario exportado', 'Revisa tu carpeta de descargas.');
       },
-      error: error => this.toast.error('No se pudo descargar el inventario', errorText(error, 'Intenta de nuevo.')),
+      error: error => this.toast.error('No se pudo descargar el reporte', errorText(error, 'Intenta de nuevo.')),
     });
   }
 
@@ -347,40 +343,7 @@ export class DashboardComponent implements OnInit {
     return this.people().find(person => person.id === id)?.username ?? `Cuenta ${id}`;
   }
 
-  toggleSelected(id: string, checked: boolean): void {
-    this.selectedIds.update(current => {
-      const next = new Set(current);
-      if (!checked) next.delete(id);
-      else if (next.size < 100) next.add(id);
-      return next;
-    });
-  }
-
-  clearSelection(): void { this.selectedIds.set(new Set()); }
   qualityPeople(): Person[] { return this.people().filter(person => person.role.toLowerCase() === 'user'); }
-
-  async assignSelected(): Promise<void> {
-    const ids = [...this.selectedIds()];
-    const target = this.qualityPeople().find(person => person.id === Number(this.assignUserId));
-    if (!this.isCoordinator() || this.assigning() || !ids.length || !target) return;
-    const accepted = await this.toast.confirm({
-      title: 'Confirmar asignación',
-      message: `Se asignarán ${ids.length} ${ids.length === 1 ? 'expediente' : 'expedientes'} a ${target.username}. Los expedientes con trabajo iniciado se conservan.`,
-      confirmLabel: 'Asignar',
-    });
-    if (!accepted) return;
-    this.assigning.set(true);
-    this.api.assignRecords(ids, target.id).pipe(finalize(() => this.assigning.set(false))).subscribe({
-      next: result => {
-        const assigned = result.results.filter(row => row.status === 'assigned').length;
-        if (assigned === ids.length) this.toast.success('Asignación completada', `${assigned} expedientes asignados a ${target.username}.`);
-        else this.toast.warning(`${assigned} de ${ids.length} expedientes asignados`, 'Los demás estaban protegidos, sin cambios o en conflicto.');
-        this.queueRefresh.update(value => value + 1);
-        this.load();
-      },
-      error: error => this.toast.error('No fue posible asignar los expedientes', errorText(error, 'Intenta de nuevo.')),
-    });
-  }
 
   batchPending(section: Batch): boolean { return !!this.pending()[section]; }
   batchError(section: Batch): string | undefined { return this.errors()[section]; }

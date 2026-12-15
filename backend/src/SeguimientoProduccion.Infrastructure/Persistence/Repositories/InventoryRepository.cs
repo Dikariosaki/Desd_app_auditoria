@@ -12,7 +12,8 @@ namespace SeguimientoProduccion.Infrastructure.Persistence;
 public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepository
 {
     public async Task<ProductionDashboardOverview> GetProductionOverviewAsync(ProductionDashboardQuery query,
-        IReadOnlySet<int> scope, bool allUsers, int peoplePage, int activityPage, CancellationToken cancellationToken)
+        IReadOnlySet<int> scope, bool allUsers, int peoplePage, int activityPage, CancellationToken cancellationToken,
+        int? coordinatorUserId = null)
     {
         const int batchSize = 25;
         var sql = InventorySql.FilesCte + """
@@ -103,7 +104,7 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
             ? new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero) : null;
         var parameters = InventorySql.Parameters(db.CurrentEmpresaId, query.Query, query.UserId, scope, allUsers, allUsers,
             Date(query.From), Date(query.To?.AddDays(1)), query.AssignmentState, query.ReviewState,
-            query.ProcessingBox, null, query.CollectionId, query.LoadStatus, activityPage, batchSize, query.BoxState);
+            query.ProcessingBox, null, query.CollectionId, query.LoadStatus, activityPage, batchSize, query.BoxState, coordinatorUserId);
         var rows = await db.Database.SqlQueryRaw<string>(sql, [..parameters,
             new SqlParameter("@peopleOffset", SqlDbType.Int) { Value = (peoplePage - 1) * batchSize }])
             .ToListAsync(cancellationToken);
@@ -115,7 +116,7 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
         string? query, int? selectedUserId, IReadOnlyCollection<int> visibleUserIds, bool allUsers,
         bool includeUnassigned, DateTimeOffset? fromUtc, DateTimeOffset? toUtc, string assignmentState,
         string reviewState, string? processingBox, string? collectionId, string? loadStatus, int page, int pageSize,
-        CancellationToken cancellationToken, string? boxState = null)
+        CancellationToken cancellationToken, string? boxState = null, int? coordinatorUserId = null)
     {
         if (db.CurrentEmpresaId <= 0) return ([], 0);
         var sql = InventorySql.FilesCte + """
@@ -166,7 +167,7 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
             """;
         var rows = await db.Database.SqlQueryRaw<ProductionInventoryBoxAggregate>(sql,
             InventorySql.Parameters(db.CurrentEmpresaId, query, selectedUserId, visibleUserIds, allUsers, includeUnassigned, fromUtc, toUtc,
-                assignmentState, reviewState, processingBox, null, collectionId, loadStatus, page, pageSize, boxState)).ToListAsync(cancellationToken);
+                assignmentState, reviewState, processingBox, null, collectionId, loadStatus, page, pageSize, boxState, coordinatorUserId)).ToListAsync(cancellationToken);
         return (rows, rows.FirstOrDefault()?.TotalCount ?? 0);
     }
 
@@ -174,7 +175,8 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
         string processingBox, string? query, int? selectedUserId, IReadOnlyCollection<int> visibleUserIds,
         bool allUsers, bool includeUnassigned, DateTimeOffset? fromUtc, DateTimeOffset? toUtc,
         string assignmentState, string reviewState, string? collectionId, string? loadStatus,
-        int page, int pageSize, CancellationToken cancellationToken, string? boxState = null, string? boxSearch = null)
+        int page, int pageSize, CancellationToken cancellationToken, string? boxState = null, string? boxSearch = null,
+        int? coordinatorUserId = null)
     {
         if (db.CurrentEmpresaId <= 0) return ([], 0);
         var sql = InventorySql.FilesCte + """
@@ -202,7 +204,7 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
             DROP TABLE #inventory_evidence;
             """;
         var parameters = InventorySql.Parameters(db.CurrentEmpresaId, query, selectedUserId, visibleUserIds, allUsers, includeUnassigned,
-            fromUtc, toUtc, assignmentState, reviewState, boxSearch, processingBox, collectionId, loadStatus, page, pageSize, boxState);
+            fromUtc, toUtc, assignmentState, reviewState, boxSearch, processingBox, collectionId, loadStatus, page, pageSize, boxState, coordinatorUserId);
         var rows = await db.Database.SqlQueryRaw<ProductionInventoryFileQueryRow>(sql, parameters).ToListAsync(cancellationToken);
         return (rows, rows.FirstOrDefault()?.TotalCount ?? 0);
     }
@@ -234,6 +236,46 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
         var parameters = InventorySql.Parameters(db.CurrentEmpresaId, null, null, scope, allUsers, allUsers, null, null,
             "all", "all", null, null, null, null, 1, 1);
         return db.Database.SqlQueryRaw<InventoryExportRow>(sql, parameters).AsAsyncEnumerable();
+    }
+
+    public async Task<IReadOnlyList<BoxReportRow>> GetBoxReportAsync(string state, DateOnly? from, DateOnly? to,
+        string? processingBox, int? coordinatorUserId, CancellationToken cancellationToken)
+    {
+        if (db.CurrentEmpresaId <= 0) return [];
+        var connection = db.Database.GetDbConnection();
+        var wasClosed = connection.State != ConnectionState.Open;
+        if (wasClosed) await connection.OpenAsync(cancellationToken);
+        try
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = "dbo.sp_reporte_cajas";
+            command.CommandType = CommandType.StoredProcedure;
+            command.CommandTimeout = 120;
+            void Add(string name, SqlDbType type, object? value, int size = 0)
+            {
+                var parameter = new SqlParameter(name, type) { Value = value ?? DBNull.Value };
+                if (size > 0) parameter.Size = size;
+                command.Parameters.Add(parameter);
+            }
+            Add("@EmpresaId", SqlDbType.Int, db.CurrentEmpresaId);
+            Add("@Estado", SqlDbType.NVarChar, state, 12);
+            Add("@Desde", SqlDbType.Date, from?.ToDateTime(TimeOnly.MinValue));
+            Add("@Hasta", SqlDbType.Date, to?.ToDateTime(TimeOnly.MinValue));
+            Add("@CajaProc", SqlDbType.NVarChar, string.IsNullOrWhiteSpace(processingBox) ? null : processingBox.Trim(), 50);
+            Add("@CoordinadorId", SqlDbType.Int, coordinatorUserId);
+            var rows = new List<BoxReportRow>();
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+                rows.Add(new BoxReportRow(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetInt32(3),
+                    reader.GetInt32(4), reader.GetInt64(5),
+                    reader.IsDBNull(6) ? null : DateOnly.FromDateTime(reader.GetDateTime(6)),
+                    reader.GetString(7), reader.GetString(8)));
+            return rows;
+        }
+        finally
+        {
+            if (wasClosed) await connection.CloseAsync();
+        }
     }
 
     public async Task<ProductionFileMetadata?> GetProductionFileMetadataAsync(string recordId, int resultId, CancellationToken cancellationToken)

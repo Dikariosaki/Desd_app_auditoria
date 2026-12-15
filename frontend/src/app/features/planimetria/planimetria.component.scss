@@ -1,0 +1,76 @@
+:host { display: block; grid-column: 1 / -1; min-inline-size: 0; }
+
+.planimetria { display: grid; gap: 1.5rem; min-inline-size: 0; }
+
+/* Resumen: tarjetas con aire y números grandes. */
+.summary-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 1rem; }
+.summary-row .summary-stat { gap: .25rem; padding: 1rem 1.15rem; border-radius: .8rem; background: var(--surface); }
+.summary-row .summary-stat strong { font-size: 1.75rem; line-height: 1.1; }
+
+/* Pestañas y panel: una sola tarjeta continua. */
+.tabs { margin-block-end: 0; }
+.panel { display: grid; gap: 1.1rem; padding: 1.25rem; border: 1px solid var(--border); border-radius: .9rem; background: var(--surface); }
+.panel-intro { margin: 0; max-inline-size: 46rem; color: var(--muted-ink); font-size: .86rem; line-height: 1.55; }
+
+.toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: .85rem 1rem; }
+.toolbar form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .6rem; }
+.toolbar .form-row { gap: .4rem; min-inline-size: min(100%, 18rem); }
+.toolbar label { font-size: .78rem; font-weight: 600; color: var(--ink-soft); }
+.toolbar input { min-block-size: 2.5rem; }
+
+/* Tabla: filas más altas y encabezado discreto. */
+.table-wrapper { max-block-size: min(32rem, 60vh); border-radius: .7rem; }
+.data-table { font-size: .875rem; }
+.data-table thead th { padding: .75rem 1rem; font-size: .72rem; letter-spacing: .03em; text-transform: uppercase; }
+.data-table tbody :is(th, td) { padding: .85rem 1rem; }
+.data-table code { padding: .15rem .45rem; border-radius: .35rem; background: var(--surface-muted); color: var(--ink); font-size: .84rem; }
+.data-table .col-actions { inline-size: 1%; text-align: end !important; white-space: nowrap; }
+.table-empty { padding: 2.5rem 1rem !important; }
+
+.state { display: inline-flex; align-items: center; gap: .45rem; font-size: .8rem; font-weight: 600; }
+.state::before { content: ""; inline-size: .55rem; block-size: .55rem; border-radius: 50%; background: var(--border-strong); }
+.state--ok { color: var(--success); }
+.state--ok::before { background: var(--success); }
+.state--warn { color: var(--warning); }
+.state--warn::before { background: var(--warning); }
+
+.pagination { justify-content: space-between; padding-block-start: .25rem; }
+.pagination .controls { display: flex; align-items: center; gap: .6rem; }
+
+/* Diálogo: pasos numerados con separación clara. */
+.dialog-steps { display: grid; gap: 1.5rem; }
+.dialog-step { display: grid; gap: .75rem; }
+.dialog-step h3 { display: flex; align-items: center; gap: .6rem; margin: 0; font-size: .95rem; font-weight: 650; }
+.dialog-step h3 span { display: inline-grid; place-items: center; inline-size: 1.6rem; block-size: 1.6rem; border-radius: 50%; background: var(--primary-soft); color: var(--primary-ink); font-size: .8rem; }
+.dialog-step p { margin: 0; color: var(--ink-soft); font-size: .86rem; line-height: 1.5; }
+.dialog-step .column-list { gap: .5rem; }
+.dialog-step .import-summary { grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); }
+
+@media (max-width: 640px) {
+  .panel { padding: 1rem; }
+  .toolbar > .btn, .toolbar form { inline-size: 100%; }
+}
+
+/* Filtro de cajas sin asociar. */
+.filter-bar { display: flex; flex-wrap: wrap; gap: .5rem; }
+.filter-bar .chip { min-block-size: 2.1rem; padding-inline: .9rem; font-size: .8rem; }
+.filter-bar .chip .num { color: var(--muted-ink); }
+
+/* Formulario de la caja. */
+.box-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 1rem; margin-block-end: 1.1rem; padding: 1rem 1.15rem; border: 1px solid var(--border); border-radius: .8rem; background: var(--surface-muted); }
+.box-facts div { display: grid; gap: .2rem; }
+.box-facts span { color: var(--muted-ink); font-size: .75rem; font-weight: 600; }
+.box-facts strong { font-size: 1.05rem; }
+.form-section { display: grid; gap: .75rem; margin-block-start: 1.25rem; }
+.form-section h3 { margin: 0; font-size: .95rem; font-weight: 650; }
+.common-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 1rem; }
+.common-grid .common-wide { grid-column: 1 / -1; }
+.common-grid label { font-size: .78rem; font-weight: 600; color: var(--ink-soft); }
+.common-grid input { min-block-size: 2.5rem; }
+.common-grid textarea { inline-size: 100%; min-block-size: 4rem; resize: vertical; }
+.record-grid { max-block-size: min(18rem, 40vh); }
+.record-grid .data-table tbody td { padding: .5rem .75rem; }
+.record-grid .data-table td.num, .record-grid .data-table th.num { inline-size: 5rem; color: var(--muted-ink); }
+.cell-input { inline-size: 100%; min-inline-size: 10rem; min-block-size: 2.4rem; }
+.cell-input.is-invalid { border-color: var(--danger); }
+.callout--danger { background: #fef3f2; color: #912018; }

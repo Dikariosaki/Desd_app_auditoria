@@ -233,6 +233,10 @@ public sealed record InventoryExportRow(bool BoxCompleted, bool FileProcessed, s
     string? LoadStatus, string? FileName, string? FilePath, string? Source, int? Pages, long? SizeBytes,
     DateTime? FileCreatedAt, string? FileFormat, double? DpiX, double? DpiY, bool? HasOcr, string? Compression, int? FileId, string? TaskId, int EmpresaId);
 
+/// <summary>Una caja del reporte de cajas procesadas y faltantes (dbo.sp_reporte_cajas).</summary>
+public sealed record BoxReportRow(string ProcessingBox, string PysBox, string Status, int Folders, int PendingFolders,
+    long TotalImages, DateOnly? ClosedOn, string Supervisor, string Officials);
+
 public sealed record UnlinkedAuditFile(int FileId, int ResultId, string FileName, string CollectionId,
     int Pages, DateTime CreatedAt, int TotalCount);
 public sealed record UnlinkedAuditFilePage(IReadOnlyList<UnlinkedAuditFile> Items, int Page, int PageSize, int Total);
@@ -251,3 +255,24 @@ public sealed record KpiRecordRow(string RecordId, string BoxCode, int? Assigned
 public sealed record CoordinatorAnalystLoad(int UserId, string Username, int AssignedBoxes, int CompletedBoxes,
     int InProgressBoxes, int PendingBoxes, int AssignedRecords, int CompletedRecords, int Files,
     int ProcessedFiles, long TotalPages, long ProcessedPages);
+
+/// <summary>Una caja de la planimetría: PYS ↔ ARCHIVO CENTRAL (= CAJA PROC).</summary>
+public sealed record PlanimetriaPair(string PysBox, string CentralArchive);
+
+public sealed record PlanimetriaRow(int Id, string PysBox, string CentralArchive, bool InInventory);
+
+public sealed record PlanimetriaTotals(int Total, int InInventory);
+
+public sealed record PlanimetriaPage(IReadOnlyList<PlanimetriaRow> Items, int Page, int PageSize, int Total, int InInventory);
+
+public sealed record PlanimetriaSpreadsheetRow(int RowNumber, string PysBox, string CentralArchive);
+
+/// <summary>Caja que llegó en una carga (carpeta de los archivos) y todavía no está en el inventario.</summary>
+public sealed record PendingBox(string Code, string? PysBox, bool InPlanimetria, int Files);
+
+/// <summary>Expediente de una caja pendiente que el administrador escribe a mano al asociarla.</summary>
+public sealed record BoxRecordInput(string Id, string? ReceptionDate, string? SeriesOrSubseries, string? StorageUnit,
+    string? Type, string? Number, string? Observations = null);
+
+/// <summary>Datos para precargar la plantilla de asociación de una caja pendiente.</summary>
+public sealed record PendingBoxTemplate(string Code, string PysBox, IReadOnlyList<string> Ids);

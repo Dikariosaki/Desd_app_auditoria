@@ -42,7 +42,9 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
             CREATE INDEX IX_CoordinatorFiles_Record ON #CoordinatorFiles(empresaId, ResultId, RecordKey) INCLUDE(FileId, Pages);
             CREATE UNIQUE INDEX IX_CoordinatorFiles_File ON #CoordinatorFiles(FileId);
             SELECT p.empresa_id, p.id AS RecordPk, p.codigo AS id, TRIM(b.codigo) AS BoxCode, p.assigned_user_id,
-                   p.work_completed_at, e.ResultId, e.[Status] AS ExternalStatus
+                   p.work_completed_at, e.ResultId, e.[Status] AS ExternalStatus,
+                   -- Completado = el trabajo del usuario terminó O la carga del expediente está COMPLETED (aunque no tenga usuario asignado).
+                   CAST(CASE WHEN p.work_completed_at IS NOT NULL OR e.[Status] = N'COMPLETED' THEN 1 ELSE 0 END AS int) AS Done
             INTO #CoordinatorRecords
             FROM dbo.production_record p
             JOIN dbo.production_box b ON b.id = p.box_id
@@ -53,7 +55,7 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
               AND (@toUtc IS NULL OR p.assigned_at < @toUtc)
               AND (@coordinatorUserId IS NULL OR p.coordinator_user_id = @coordinatorUserId);
             CREATE INDEX IX_CoordinatorRecords_Id ON #CoordinatorRecords(empresa_id, id);
-            SELECT record.id AS RecordId, record.BoxCode, record.work_completed_at,
+            SELECT record.id AS RecordId, record.BoxCode, record.Done,
                    record.ExternalStatus, coordinatorFile.FileId, coordinatorFile.Pages
             INTO #CoordinatorFileRows
             FROM #CoordinatorRecords record
@@ -61,7 +63,7 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
             JOIN #CoordinatorFiles coordinatorFile ON coordinatorFile.EmpresaId = record.empresa_id
                 AND coordinatorFile.FileId = link.result_file_id
             UNION ALL
-            SELECT record.id, record.BoxCode, record.work_completed_at, record.ExternalStatus,
+            SELECT record.id, record.BoxCode, record.Done, record.ExternalStatus,
                    coordinatorFile.FileId, coordinatorFile.Pages
             FROM #CoordinatorRecords record
             JOIN #CoordinatorFiles coordinatorFile ON coordinatorFile.EmpresaId = record.empresa_id
@@ -70,10 +72,10 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
             WHERE NOT EXISTS (SELECT 1 FROM dbo.production_file_link link
                 WHERE link.result_file_id = coordinatorFile.FileId);
             SELECT FileId, MAX(Pages) AS Pages,
-                   MAX(CASE WHEN work_completed_at IS NOT NULL THEN 1 ELSE 0 END) AS Processed,
+                   MAX(Done) AS Processed,
                    MAX(CASE WHEN ExternalStatus = N'COMPLETED' THEN 1 ELSE 0 END) AS ExternallyCompleted
             INTO #CoordinatorUniqueFiles FROM #CoordinatorFileRows GROUP BY FileId;
-            SELECT BoxCode, MAX(CASE WHEN work_completed_at IS NULL THEN 1 ELSE 0 END) AS HasPending
+            SELECT BoxCode, MAX(CASE WHEN Done = 0 THEN 1 ELSE 0 END) AS HasPending
             INTO #CoordinatorBoxStates FROM #CoordinatorRecords
             WHERE BoxCode <> N'' GROUP BY BoxCode;
             SELECT (SELECT COUNT(*) FROM #CoordinatorBoxStates) AS TotalBoxes,
@@ -121,7 +123,7 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
         var records = db.Entries.AsNoTracking();
         if (coordinatorUserId is int coordinator) records = records.Where(entry => entry.CoordinatorUserId == coordinator);
         if (assignedUserId is int userId) records = records.Where(entry => entry.AssignedUserId == userId);
-        if (pendingOnly) records = records.Where(entry => entry.WorkCompletedAt == null);
+        if (pendingOnly) records = records.Where(entry => entry.WorkCompletedAt == null && (entry.Evidence == null || entry.Evidence.Status != "COMPLETED"));
         if (assignmentState == "assigned") records = records.Where(entry => entry.AssignedUserId != null);
         else if (assignmentState == "unassigned") records = records.Where(entry => entry.AssignedUserId == null);
         if (!string.IsNullOrWhiteSpace(query)) records = records.Where(entry => entry.Box!.Code.Contains(query));
@@ -129,7 +131,10 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
         if (toUtc is not null) records = records.Where(entry => entry.AssignedAt < toUtc);
         var rows = await records.Where(entry => entry.Box!.Code.Trim() != "")
             .Select(entry => new { ProcessingBox = entry.Box!.Code, entry.AssignedUserId, entry.AssignedAt, entry.LeaderName,
-                entry.WorkOpenedAt, entry.WorkStartedAt, entry.WorkCompletedAt })
+                entry.WorkOpenedAt, entry.WorkStartedAt,
+                // Completado = trabajo terminado o carga COMPLETED, tenga o no usuario asignado.
+                WorkCompletedAt = entry.WorkCompletedAt ?? (entry.Evidence != null && entry.Evidence.Status == "COMPLETED"
+                    ? entry.Evidence.RecordedAt : (DateTimeOffset?)null) })
             .ToListAsync(cancellationToken);
         return rows.GroupBy(entry => entry.ProcessingBox.Trim(), StringComparer.OrdinalIgnoreCase)
             .Select(group =>

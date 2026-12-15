@@ -45,6 +45,8 @@ export const routes: Routes = [
     loadComponent: () => import('./features/records/record-search.component').then(module => module.RecordSearchComponent) },
   { path: 'importaciones', canActivate: [requireAccess], title: 'Importaciones', data: { imports: true },
     loadComponent: () => import('./features/imports/import-center.component').then(module => module.ImportCenterComponent) },
+  { path: 'planimetria', canActivate: [requireAccess], title: 'Planimetría', data: { imports: true, customHeading: true },
+    loadComponent: () => import('./features/planimetria/planimetria.component').then(module => module.PlanimetriaComponent) },
   { path: 'administracion', canActivate: [requireAccess], title: 'Administración', data: { admin: true },
     loadComponent: () => import('./features/admin/admin-panel.component').then(module => module.AdminPanelComponent) },
   { path: 'asignaciones', canActivate: [requireAccess], title: 'Asignaciones', data: { assignments: true },

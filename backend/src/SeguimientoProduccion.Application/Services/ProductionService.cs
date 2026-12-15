@@ -170,7 +170,8 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         if (query.UserId is int userId && !actor.HasCompanyWideAccess && !scope.Contains(userId))
             return ServiceResult<ProductionDashboardOverview>.Fail("No tienes permiso para consultar esa persona.", 403);
         return ServiceResult<ProductionDashboardOverview>.Ok(await inventoryRepository.GetProductionOverviewAsync(
-            query, scope, actor.HasCompanyWideAccess, peoplePage, activityPage, cancellationToken));
+            query, scope, actor.HasCompanyWideAccess, peoplePage, activityPage, cancellationToken,
+            actor.IsQualityCoordinator ? actor.UserId : null));
     }
 
     public async Task<ServiceResult<ProductionInventoryBoxPage>> GetInventoryBoxesAsync(
@@ -192,7 +193,8 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         page = Math.Max(1, page);
         var (items, total) = await inventoryRepository.GetInventoryBoxesAsync(search.Query?.Trim(), search.UserId, scope,
             actor.HasCompanyWideAccess, actor.HasCompanyWideAccess, fromUtc, toUtc, assignmentState, reviewState,
-            processingBox, collectionId, loadStatus, page, pageSize, cancellationToken, boxState);
+            processingBox, collectionId, loadStatus, page, pageSize, cancellationToken, boxState,
+            actor.IsQualityCoordinator ? actor.UserId : null);
         var summary = items.FirstOrDefault();
         return ServiceResult<ProductionInventoryBoxPage>.Ok(new(items.Select(box => new ProductionInventoryBox(
             box.ProcessingBox, box.FileCount, box.UnassignedFiles, box.PendingFiles, box.PendingPages,
@@ -224,7 +226,8 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         page = Math.Max(1, page);
         var (rows, total) = await inventoryRepository.GetInventoryFilesForBoxAsync(processingBox, search.Query?.Trim(),
             search.UserId, scope, actor.HasCompanyWideAccess, actor.HasCompanyWideAccess, fromUtc, toUtc,
-            assignmentState, reviewState, collectionId, loadStatus, page, pageSize, cancellationToken, boxState, boxSearch);
+            assignmentState, reviewState, collectionId, loadStatus, page, pageSize, cancellationToken, boxState, boxSearch,
+            actor.IsQualityCoordinator ? actor.UserId : null);
         var files = rows.Select(row => new ProductionInventoryFile(row.Id, row.FileName, row.TotalPages,
             row.AuditStatus, row.AssignedUserId, row.Status, row.PendingPages, row.PendingReview, row.Processed)).ToArray();
         return ServiceResult<ProductionInventoryFilePage>.Ok(new(files, page, pageSize, total));
@@ -232,6 +235,27 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
 
     public async Task<IAsyncEnumerable<InventoryExportRow>> ReadInventoryExportAsync(Actor actor, CancellationToken cancellationToken) =>
         inventoryRepository.ReadInventoryExportAsync(await GetScopeAsync(actor, cancellationToken), actor.HasCompanyWideAccess);
+
+    /// <summary>
+    /// Cajas procesadas y faltantes (una fila por caja). El administrador ve todo el producto; el líder operativo,
+    /// únicamente las cajas que tiene asignadas.
+    /// </summary>
+    public async Task<ServiceResult<IReadOnlyList<BoxReportRow>>> GetBoxReportAsync(string state, DateOnly? from, DateOnly? to,
+        string? processingBox, Actor actor, CancellationToken cancellationToken)
+    {
+        if (!actor.CanImportInventory && !actor.IsQualityCoordinator)
+            return ServiceResult<IReadOnlyList<BoxReportRow>>.Fail("No tienes permiso para descargar el reporte de cajas.", 403);
+        state = state.Trim().ToLowerInvariant();
+        if (state is not ("todas" or "procesadas" or "faltantes"))
+            return ServiceResult<IReadOnlyList<BoxReportRow>>.Fail("El estado debe ser todas, procesadas o faltantes.", 400);
+        if (from > to)
+            return ServiceResult<IReadOnlyList<BoxReportRow>>.Fail("La fecha inicial debe ser anterior a la final.", 400);
+        if (processingBox is { Length: > 50 })
+            return ServiceResult<IReadOnlyList<BoxReportRow>>.Fail("La caja no puede superar 50 caracteres.", 400);
+        return ServiceResult<IReadOnlyList<BoxReportRow>>.Ok(
+            await inventoryRepository.GetBoxReportAsync(state, from, to, processingBox,
+                actor.CanImportInventory ? null : actor.UserId, cancellationToken));
+    }
 
     public async Task<ServiceResult<ProductionFileMetadata?>> GetProductionFileMetadataAsync(
         string id, Actor actor, CancellationToken cancellationToken)
