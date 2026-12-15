@@ -132,9 +132,17 @@
     </div>
 
     <section class="card" aria-labelledby="activity-heading">
-      <header class="card-head"><h2 id="activity-heading">Actividad reciente por colección</h2></header>
+      <header class="card-head">
+        <h2 id="activity-heading">Actividad reciente por colección</h2>
+        <div class="segmented" role="group" aria-label="Estado de la colección">
+          <button type="button" [attr.aria-pressed]="activityStatus === ''" (click)="filterActivity('')">Todas</button>
+          <button type="button" [attr.aria-pressed]="activityStatus === 'COMPLETED'" (click)="filterActivity('COMPLETED')">Completadas</button>
+          <button type="button" [attr.aria-pressed]="activityStatus === 'IN_PROGRESS'" (click)="filterActivity('IN_PROGRESS')">En curso</button>
+          <button type="button" [attr.aria-pressed]="activityStatus === 'FAILED'" (click)="filterActivity('FAILED')">Fallidas</button>
+        </div>
+      </header>
       <div class="table-wrapper scroll-batch" tabindex="0" role="region" aria-labelledby="activity-heading"
-           (scroll)="advanceOnScroll($event, !!pending().activity || !!errors().activity, activityPage() * overviewBatchSize < data.collections, nextActivity)">
+           (scroll)="advanceOnScroll($event, !!pending().activity || !!errors().activity, activityPage() * overviewBatchSize < (data.recentTotal ?? data.collections), nextActivity)">
         <table class="data-table">
           <thead><tr><th scope="col">Colección</th><th scope="col">Responsable</th><th scope="col">Fecha de creación</th>
             <th scope="col">Estado</th><th scope="col" class="num">Expedientes proc. / total</th><th scope="col" class="num">Páginas proc. / total</th>
@@ -153,10 +161,10 @@
         </table>
       </div>
       <ng-container *ngTemplateOutlet="batchStatus; context: { $implicit: 'activity' }"></ng-container>
-      <nav class="pagination" aria-label="Páginas de colecciones" *ngIf="data.collections > overviewBatchSize">
+      <nav class="pagination" aria-label="Páginas de colecciones" *ngIf="(data.recentTotal ?? data.collections) > overviewBatchSize">
         <button type="button" class="btn btn-secondary btn-sm" [disabled]="activityPage() <= 1 || pending().activity" (click)="changeOverview('activity', activityPage() - 1)">Anterior</button>
-        <span class="num">Página {{ activityPage() }} de {{ totalPages(data.collections, overviewBatchSize) }}</span>
-        <button type="button" class="btn btn-secondary btn-sm" [disabled]="activityPage() * overviewBatchSize >= data.collections || pending().activity" (click)="nextActivity()">Siguiente</button>
+        <span class="num">Página {{ activityPage() }} de {{ totalPages(data.recentTotal ?? data.collections, overviewBatchSize) }}</span>
+        <button type="button" class="btn btn-secondary btn-sm" [disabled]="activityPage() * overviewBatchSize >= (data.recentTotal ?? data.collections) || pending().activity" (click)="nextActivity()">Siguiente</button>
       </nav>
     </section>
   } @else if (pending().dashboard) {

@@ -213,11 +213,11 @@ public sealed record CoordinatorBoxSummary(string BoxCode, int RecordCount, int 
 
 public sealed record ProductionDashboardQuery(string? Query, int? UserId, DateOnly? From, DateOnly? To,
     string AssignmentState = "all", string ReviewState = "all", string? ProcessingBox = null,
-    string? CollectionId = null, string? LoadStatus = null, string? BoxState = null);
+    string? CollectionId = null, string? LoadStatus = null, string? BoxState = null, string? ActivityStatus = null);
 
 public sealed record ProductionDashboardOverview(int Collections, int ActiveCollections, int FailedCollections,
     long Files, long FilesProcessed, long Items, long ItemsProcessed, long PredictedPages, long DuplicateItems,
-    int PeopleTotal, IReadOnlyList<ProductionDashboardPerson> People, IReadOnlyList<RecentAuditResult> Recent);
+    int PeopleTotal, IReadOnlyList<ProductionDashboardPerson> People, IReadOnlyList<RecentAuditResult> Recent, int RecentTotal = 0);
 
 public sealed record ProductionDashboardPerson(int UserId, string Person, int AssignedFiles, int AttendedFiles,
     int PendingFiles, long PendingPages, int UnknownPageFiles, int Loads);
