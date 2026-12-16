@@ -31,7 +31,8 @@ internal static class ProductionEvents
     public static ProductionNote ToNote(ProductionEvent item, string reference) =>
         new()
         {
-            Id = item.Id, EmpresaId = item.EmpresaId, ReferenceId = reference, Kind = item.IsMissing ? "Missing" : "Observation",
+            Id = item.Id, EmpresaId = item.EmpresaId, ReferenceId = reference, RecordKey = item.RecordId,
+            Kind = item.IsMissing ? "Missing" : "Observation",
             Text = item.Text ?? "", CreatedAt = item.At, CreatedByUserId = item.UserId
         };
 }
@@ -43,4 +44,22 @@ internal static class ProductionDbContextExtensions
         db.EmpresaUsuarios.AsNoTracking()
             .Where(item => item.EmpresaId == db.CurrentEmpresaId && item.LeaderKey != null && item.LeaderKey != "")
             .Select(item => new LeaderUserMapping { EmpresaId = item.EmpresaId, LeaderKey = item.LeaderKey!, LeaderName = item.LeaderKey!, UserId = item.UserId });
+
+    /// <summary>Cajas sin ningún expediente («Sin anexos»).</summary>
+    public static IQueryable<ProductionBox> EmptyBoxes(this ProductionDbContext db) =>
+        db.Boxes.Where(box => box.Code.Trim() != "" && !db.Entries.Any(entry => entry.BoxId == box.Id));
+
+    /// <summary>Líderes operativos activos por su referencia de líder del Excel (en mayúsculas).</summary>
+    public static async Task<Dictionary<string, int>> CoordinatorsByLeaderAsync(this ProductionDbContext db,
+        CancellationToken cancellationToken)
+    {
+        var members = await (from membership in db.EmpresaUsuarios.AsNoTracking()
+            join user in db.Users.AsNoTracking() on membership.UserId equals user.Id
+            where membership.EmpresaId == db.CurrentEmpresaId && membership.IsActive && user.IsActive && !user.IsSuperAdmin
+                && membership.LeaderKey != null && membership.LeaderKey != ""
+            select new { user.Id, membership.Role, membership.LeaderKey }).ToListAsync(cancellationToken);
+        return members.Where(member => RoleNames.IsAdministrator(member.Role))
+            .GroupBy(member => member.LeaderKey!.Trim().ToUpperInvariant())
+            .ToDictionary(group => group.Key, group => group.First().Id, StringComparer.Ordinal);
+    }
 }

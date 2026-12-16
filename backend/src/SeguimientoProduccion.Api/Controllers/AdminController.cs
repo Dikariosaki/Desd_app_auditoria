@@ -194,7 +194,7 @@ public sealed class AdminController(AuthenticationService authentication, Produc
 
     [HttpPut("production/assignments")]
     public async Task<IActionResult> AssignRecords(AssignRecordsRequest request, CancellationToken cancellationToken) =>
-        FromResult(await production.AssignEntriesAsync(request.RecordIds, request.UserId, CurrentActor, cancellationToken));
+        FromResult(await production.AssignEntriesAsync(request.RecordKeys, request.UserId, CurrentActor, cancellationToken));
 
     [HttpPost("manager-users")]
     public async Task<IActionResult> AddManagerUser(ManagerLinkRequest request, CancellationToken cancellationToken) =>
@@ -208,9 +208,9 @@ public sealed class AdminController(AuthenticationService authentication, Produc
     public async Task<IActionResult> GetManagerUsers(int managerId, CancellationToken cancellationToken) =>
         FromResult(await production.GetManagerUsersAsync(managerId, CurrentActor, cancellationToken));
 
-    [HttpPut("production/{id}/assignment")]
-    public async Task<IActionResult> AssignRecord(string id, AssignRecordRequest request, CancellationToken cancellationToken) =>
-        FromResult(await production.AssignEntryAsync(id, request.UserId, CurrentActor, cancellationToken), _ => NoContent());
+    [HttpPut("production/records/{key:long}/assignment")]
+    public async Task<IActionResult> AssignRecord(long key, AssignRecordRequest request, CancellationToken cancellationToken) =>
+        FromResult(await production.AssignEntryAsync(key, request.UserId, CurrentActor, cancellationToken), _ => NoContent());
 
     private static AdminUserResponse ToSafeUser(AppUser user) => new(user.Id, user.Username,
         user.Role, user.Role.Equals("admin", StringComparison.OrdinalIgnoreCase), user.IsActive, user.IsSuperAdmin,

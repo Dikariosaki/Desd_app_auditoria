@@ -219,7 +219,7 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
     {
         if (db.CurrentEmpresaId <= 0) return ([], 0);
         var sql = InventorySql.FilesCte + """
-            SELECT id AS Id, FileName, Pages AS TotalPages, AuditStatus, assigned_user_id AS AssignedUserId,
+            SELECT record_pk AS [Key], id AS Id, FileName, Pages AS TotalPages, AuditStatus, assigned_user_id AS AssignedUserId,
                    CASE
                        WHEN EvidenceStatus = 'COMPLETED' AND assigned_user_id IS NOT NULL AND assigned_at IS NULL THEN N'Cargada · antigüedad sin determinar'
                        WHEN EvidenceStatus = 'COMPLETED' AND recorded_at < assigned_at THEN N'Ya estaba cargada'
@@ -237,7 +237,7 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
                    OR (@assignmentState = N'assigned' AND assigned_user_id IS NOT NULL))
               AND (@reviewState = N'all' OR (@reviewState = N'pending' AND PendingReview = 1)
                    OR (@reviewState = N'reviewed' AND PendingReview = 0))
-            ORDER BY id
+            ORDER BY id, record_pk
             OFFSET @pageOffset ROWS FETCH NEXT @pageSize ROWS ONLY;
 
             DROP TABLE #inventory_evidence;
@@ -317,7 +317,8 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
         }
     }
 
-    public async Task<ProductionFileMetadata?> GetProductionFileMetadataAsync(string recordId, int resultId, CancellationToken cancellationToken)
+    public async Task<ProductionFileMetadata?> GetProductionFileMetadataAsync(long recordKey, string recordId, int resultId,
+        CancellationToken cancellationToken)
     {
         var sql = $"""
 
@@ -335,13 +336,14 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
             LEFT JOIN dbo.production_file_link link ON link.result_file_id = f.id
             LEFT JOIN dbo.production_record linked ON linked.id = link.record_id
             WHERE f.empresa_id = @empresaId AND f.result_id = @resultId
-              AND (linked.codigo = @recordId OR (link.result_file_id IS NULL
+              AND (linked.id = @recordKey OR (link.result_file_id IS NULL
                    AND TRIM(fileKey.Value) COLLATE Latin1_General_100_CI_AS = @recordId COLLATE Latin1_General_100_CI_AS))
             ORDER BY CASE WHEN link.result_file_id IS NULL THEN 1 ELSE 0 END, f.id DESC
             """;
         var rows = await db.Database.SqlQueryRaw<ProductionFileMetadata>(sql,
             new SqlParameter("@empresaId", SqlDbType.Int) { Value = db.CurrentEmpresaId },
             new SqlParameter("@resultId", SqlDbType.Int) { Value = resultId },
+            new SqlParameter("@recordKey", SqlDbType.BigInt) { Value = recordKey },
             new SqlParameter("@recordId", SqlDbType.NVarChar, 250) { Value = recordId })
             .ToListAsync(cancellationToken);
         return rows.SingleOrDefault();

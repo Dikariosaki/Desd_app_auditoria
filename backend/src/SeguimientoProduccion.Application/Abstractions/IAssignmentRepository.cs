@@ -10,7 +10,7 @@ public interface IAssignmentRepository
     /// <summary>Quita la referencia de líder (deja sin líder a la cuenta que la tenía). False si no existía.</summary>
     Task<bool> DeleteLeaderMappingAsync(string leaderKey, CancellationToken cancellationToken);
     Task<ProductionAssignmentPage> GetAssignmentsAsync(ProductionAssignmentQuery query, CancellationToken cancellationToken);
-    Task<AssignmentBatchResult> AssignEntriesAsync(IReadOnlyList<string> ids, int userId, int changedByUserId,
+    Task<AssignmentBatchResult> AssignEntriesAsync(IReadOnlyList<long> recordKeys, int userId, int changedByUserId,
         DateTimeOffset now, CancellationToken cancellationToken, int? coordinatorScope = null);
     Task<BoxQualityBatchResult> AssignBoxesToQualityAsync(IReadOnlyList<string> boxCodes, int userId, int changedByUserId,
         DateTimeOffset now, CancellationToken cancellationToken, int? coordinatorScope = null);

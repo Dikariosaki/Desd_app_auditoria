@@ -28,26 +28,29 @@ public sealed record UserCreateRequest(
     int? EmpresaId = null);
 public sealed record UserUpdateRequest([Required, StringLength(250)] string Username, [Required] string Role, bool IsActive, string? Password, int? EmpresaId = null);
 public sealed record AddNoteRequest([Required] string Kind, string? Text);
+/// <summary>Faltante u observación de un ID que no está en el inventario.</summary>
+public sealed record AddMissingNoteRequest([Required, StringLength(250)] string Id, [Required] string Kind, string? Text);
 public sealed record LeaderMappingRequest([Required, StringLength(250)] string Leader, [Range(1, int.MaxValue)] int UserId);
 public sealed record AssignRecordRequest([Range(1, int.MaxValue)] int UserId);
-public sealed record AssignRecordsRequest([Required, MinLength(1), MaxLength(100)] IReadOnlyList<string> RecordIds, [Range(1, int.MaxValue)] int UserId);
+public sealed record AssignRecordsRequest([Required, MinLength(1), MaxLength(100)] IReadOnlyList<long> RecordKeys, [Range(1, int.MaxValue)] int UserId);
 public sealed record AssignBoxesToQualityRequest([Required, MinLength(1), MaxLength(100)] IReadOnlyList<string> BoxCodes, [Range(1, int.MaxValue)] int UserId);
 public sealed record AssignBoxesToCoordinatorRequest([Required, MinLength(1), MaxLength(200)] IReadOnlyList<string> BoxCodes, int? CoordinatorUserId,
     string? QualityMode = null);
 public sealed record ManagerLinkRequest([Range(1, int.MaxValue)] int ManagerId, [Range(1, int.MaxValue)] int UserId);
 public sealed record DpiOverrideRequest([Range(1, int.MaxValue)] int ResultFileId,
-    [Required, StringLength(250)] string ProductionRecordId, [Required, StringLength(500)] string Reason);
+    [Range(1, long.MaxValue)] long ProductionRecordKey, [Required, StringLength(500)] string Reason);
 public sealed record DpiOverrideRevokeRequest([Range(1, int.MaxValue)] int ResultFileId,
-    [Required, StringLength(250)] string ProductionRecordId);
+    [Range(1, long.MaxValue)] long ProductionRecordKey);
 
+/// <param name="Key">Expediente (caja + ID = <c>production_record.id</c>): lo usan las rutas; <paramref name="Id"/> es el ID visible.</param>
 public sealed record ProductionRecordResponse(
-    string Id, string ReceptionDateRaw, DateOnly? ReceptionDate, string PysBox, string ProcessingBox,
+    long Key, string Id, string ReceptionDateRaw, DateOnly? ReceptionDate, string PysBox, string ProcessingBox,
     string SeriesOrSubseries, string StorageUnit, string Type, string Number, string Observations,
     string Additional, string LeaderName, int? AssignedUserId, string Status,
     DateTimeOffset? WorkStartedAt, DateTimeOffset? WorkCompletedAt, double? ProcessingMinutes, LoadEvidence? Evidence)
 {
     public static ProductionRecordResponse From(ProductionEntry record) => new(
-        record.Id,
+        record.RecordId, record.Id,
         record.ReceptionDateRaw ?? record.ReceptionDate?.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture) ?? "",
         record.ReceptionDate, record.PysBox, record.ProcessingBox,
         record.SeriesOrSubseries, record.StorageUnit, record.Type, record.Number, record.Observations,
@@ -55,11 +58,14 @@ public sealed record ProductionRecordResponse(
         record.WorkStartedAt, record.WorkCompletedAt, record.ProcessingDuration?.TotalMinutes, record.Evidence);
 }
 
-public sealed record NoteResponse(long Id, string IdReference, string Kind, string Text, DateTimeOffset CreatedAt, int CreatedByUserId)
+/// <param name="RecordKey">Expediente de la nota; null si el ID no está en el inventario.</param>
+public sealed record NoteResponse(long Id, string IdReference, long? RecordKey, string Kind, string Text, DateTimeOffset CreatedAt, int CreatedByUserId)
 {
-    public static NoteResponse From(ProductionNote note) => new(note.Id, note.ReferenceId, note.Kind, note.Text, note.CreatedAt, note.CreatedByUserId);
+    public static NoteResponse From(ProductionNote note) =>
+        new(note.Id, note.ReferenceId, note.RecordKey, note.Kind, note.Text, note.CreatedAt, note.CreatedByUserId);
 }
 
-public sealed record RecordLookupResponse(bool Exists, ProductionRecordResponse? Record, IReadOnlyList<NoteResponse> Notes);
+/// <summary>Consulta por ID: un expediente por cada caja que tiene ese ID.</summary>
+public sealed record RecordLookupResponse(bool Exists, IReadOnlyList<ProductionRecordResponse> Records, IReadOnlyList<NoteResponse> Notes);
 public sealed record PersonResponse(int Id, string Username, string Role);
 public sealed record CompanySettingsRequest([Range(0, int.MaxValue, ErrorMessage = "El DPI mínimo debe ser mayor o igual a 0.")] int? MinDpi);

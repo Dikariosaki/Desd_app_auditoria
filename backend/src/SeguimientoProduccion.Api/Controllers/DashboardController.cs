@@ -32,9 +32,10 @@ public sealed class DashboardController(ProductionService production, AuditResul
     [HttpPut("results/files/{fileId:int}/production-link")]
     public async Task<IActionResult> LinkFile(int fileId, [FromBody] LinkAuditFileRequest request,
         CancellationToken cancellationToken) =>
-        FromResult(await auditResults.LinkFileAsync(fileId, request.ProductionRecordId, CurrentActor, cancellationToken));
+        FromResult(await auditResults.LinkFileAsync(fileId, request.ProductionRecordKey, CurrentActor, cancellationToken));
 
-    public sealed record LinkAuditFileRequest(string? ProductionRecordId);
+    /// <param name="ProductionRecordKey">Expediente (caja + ID = production_record.id).</param>
+    public sealed record LinkAuditFileRequest(long ProductionRecordKey);
 
     [HttpGet("results/{resultId:int}/files")]
     public async Task<IActionResult> GetResultFiles(int resultId, CancellationToken cancellationToken) =>

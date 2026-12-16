@@ -12,6 +12,7 @@ public sealed partial class PlanimetriaService(IPlanimetriaRepository repository
 {
     private const int MaximumRows = 10_000;
     private const int MaximumCodeLength = 50;
+    private const int MaximumLeaderLength = 200;
 
     public async Task<ServiceResult<PlanimetriaPage>> ListAsync(string? query, int page, Actor actor, CancellationToken cancellationToken)
     {
@@ -32,7 +33,10 @@ public sealed partial class PlanimetriaService(IPlanimetriaRepository repository
         return ServiceResult<IReadOnlyList<PlanimetriaRow>>.Ok(page.Items);
     }
 
-    /// <summary>Agrega cajas a la planimetría. Carga parcial: las nuevas se agregan, las idénticas se omiten y los conflictos se rechazan con su motivo.</summary>
+    /// <summary>
+    /// Agrega cajas a la planimetría. Carga parcial: las nuevas se agregan, las idénticas se omiten y los conflictos se
+    /// rechazan con su motivo. Con LIDER ASIGNADO la caja queda creada (aunque sin anexos) con su líder.
+    /// </summary>
     public async Task<ServiceResult<ImportSummary>> ImportAsync(IReadOnlyList<PlanimetriaSpreadsheetRow> rows, Actor actor,
         CancellationToken cancellationToken)
     {
@@ -46,11 +50,19 @@ public sealed partial class PlanimetriaService(IPlanimetriaRepository repository
         var byPys = existing.ToDictionary(pair => pair.PysBox, pair => pair.CentralArchive, StringComparer.OrdinalIgnoreCase);
         var toAdd = new List<PlanimetriaPair>();
         var results = new List<ImportRowResult>(rows.Count);
+        var leaders = new Dictionary<string, BoxLeader>(StringComparer.OrdinalIgnoreCase);
+        var warnings = new List<ImportRowError>();
         foreach (var row in rows)
         {
             var pys = row.PysBox.Trim();
             var central = row.CentralArchive.Trim();
-            var (status, reason) = Classify(pys, central, byCentral, byPys);
+            var leader = row.Leader.Trim();
+            var (status, reason) = leader.Length > MaximumLeaderLength
+                ? ("Rechazado", $"El líder no puede superar {MaximumLeaderLength} caracteres.")
+                : Classify(pys, central, byCentral, byPys);
+            if (status != "Rechazado" && leader.Length > 0 && !leaders.TryAdd(central, new BoxLeader(pys, central, leader))
+                && !leaders[central].Leader.Equals(leader, StringComparison.OrdinalIgnoreCase))
+                warnings.Add(new(row.RowNumber, central, $"Caja {central}: aparece con otro líder en el archivo; se usó el primero."));
             if (status == "Cargado")
             {
                 byCentral[central] = pys;
@@ -60,10 +72,29 @@ public sealed partial class PlanimetriaService(IPlanimetriaRepository repository
             results.Add(new ImportRowResult(row.RowNumber, central, status, reason, pys));
         }
         if (toAdd.Count > 0) await repository.AddAsync(toAdd, actor.UserId, cancellationToken);
+        if (leaders.Count > 0)
+        {
+            var outcomes = await repository.AssignLeadersAsync(leaders.Values.ToArray(), actor.UserId, cancellationToken);
+            var reported = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (var index = 0; index < results.Count; index++)
+            {
+                var item = results[index];
+                if (item.Status == "Rechazado" || rows[index].Leader.Trim().Length == 0
+                    || !outcomes.TryGetValue(item.Id ?? "", out var outcome) || !reported.Add(item.Id!)) continue;
+                if (outcome.Warning is not null) warnings.Add(new(item.RowNumber, item.Id, outcome.Warning));
+                if (outcome.Changed)
+                    results[index] = item with
+                    {
+                        Status = "Cargado",
+                        Reason = item.Status == "Cargado" ? "" : "Ya existía en la planimetría; se guardó el líder en la caja."
+                    };
+            }
+        }
         var errors = results.Where(item => item.Status == "Rechazado")
             .Select(item => new ImportRowError(item.RowNumber, item.Id, item.Reason)).ToArray();
-        return ServiceResult<ImportSummary>.Ok(new(errors.Length == 0, "Planimetría", rows.Count, toAdd.Count, errors.Length,
-            errors, null, results));
+        return ServiceResult<ImportSummary>.Ok(new(errors.Length == 0, "Planimetría", rows.Count,
+            results.Count(item => item.Status == "Cargado"), errors.Length, errors, null, results,
+            warnings.OrderBy(item => item.RowNumber).ToArray()));
     }
 
     private static (string Status, string Reason) Classify(string pys, string central,

@@ -96,11 +96,11 @@ public sealed class CoordinatorAndQualityTests
     {
         KpiRecordRow[] records =
         [
-            new("R1", "BOX", 20, T0, T0, T0, 20, "COMPLETED"),
-            new("R2", "BOX", 20, T0, T0, T0, 20),
-            new("R3", "BOX-2", 30, T0, null, null, null)
+            new(1, "BOX", 20, T0, T0, T0, 20, "COMPLETED"),
+            new(2, "BOX", 20, T0, T0, T0, 20),
+            new(3, "BOX-2", 30, T0, null, null, null)
         ];
-        RecordFileLink[] links = [new("R1", 1, 10), new("R2", 1, 10), new("R2", 2, 4), new("R3", 3, 6)];
+        RecordFileLink[] links = [new(1, 1, 10), new(2, 1, 10), new(2, 2, 4), new(3, 3, 6)];
 
         var metrics = ProductionKpis.BuildCoordinatorMetrics(records, links);
         Assert.Equal((3, 2, 14L, 20L, 1), (metrics.TotalFiles, metrics.ProcessedFiles, metrics.ProcessedPages,
@@ -121,12 +121,12 @@ public sealed class CoordinatorAndQualityTests
     {
         KpiRecordRow[] records =
         [
-            new("R1", "B1", 20, T0, null, null, null),
-            new("R2", "B1", 20, T0, null, null, null),
-            new("R3", "B1", 20, T0, null, null, null),   // sin archivo de auditoría
-            new("R4", "B2", 30, T0, null, null, null)
+            new(1, "B1", 20, T0, null, null, null),
+            new(2, "B1", 20, T0, null, null, null),
+            new(3, "B1", 20, T0, null, null, null),   // sin archivo de auditoría
+            new(4, "B2", 30, T0, null, null, null)
         ];
-        RecordFileLink[] links = [new("R1", 1, 10), new("R1", 2, 4)];   // dos archivos para un mismo expediente
+        RecordFileLink[] links = [new(1, 1, 10), new(1, 2, 4)];   // dos archivos para un mismo expediente
 
         var work = ProductionKpis.BuildQualityWorkMetrics(records, links, 20, null, null);
 
@@ -209,7 +209,7 @@ public sealed class CoordinatorAndQualityTests
         Assert.Equal((CoordinatorId, (int?)QualityTwoId, "Prioridad alta"), (change.UserId, change.TargetUserId, change.Text));
         var batch = await db.Imports.AsNoTracking().SingleAsync(import => import.Kind == "assignment");
         Assert.Equal(("asignaciones.xlsx", 1, 5, CoordinatorId), (batch.FileName, batch.AcceptedRows, batch.RejectedRows, batch.ImportedByUserId));
-        var history = (await service.GetProductionHistoryAsync("C1", Coordinator, default)).Value!;
+        var history = (await service.GetProductionHistoryAsync(Key("C1"), Coordinator, default)).Value!;
         Assert.Equal("Prioridad alta", history.Events.Single(item => item.Kind == "assigned").Observation);
 
         Assert.Equal(403, (await service.ImportAssignmentsAsync("a.xlsx", rows, QualityOne, default)).StatusCode);
@@ -266,18 +266,18 @@ public sealed class CoordinatorAndQualityTests
         await service.AssignBoxesToCoordinatorAsync(["BOX-C"], CoordinatorId, null, Administrator, default);
         await service.AssignBoxesToCoordinatorAsync(["BOX-B"], OtherCoordinatorId, null, Administrator, default);
 
-        Assert.True((await service.AssignEntryAsync("C1", QualityOneId, Coordinator, default)).IsSuccess);
+        Assert.True((await service.AssignEntryAsync(Key("C1"), QualityOneId, Coordinator, default)).IsSuccess);
         Assert.Equal(QualityOneId, (await db.Entries.AsNoTracking().SingleAsync(entry => entry.Id == "C1")).AssignedUserId);
-        Assert.Equal(403, (await service.AssignEntryAsync("B1", QualityOneId, Coordinator, default)).StatusCode);
-        Assert.Equal(403, (await service.AssignEntryAsync("A1", QualityOneId, Coordinator, default)).StatusCode);
+        Assert.Equal(403, (await service.AssignEntryAsync(Key("B1"), QualityOneId, Coordinator, default)).StatusCode);
+        Assert.Equal(403, (await service.AssignEntryAsync(Key("A1"), QualityOneId, Coordinator, default)).StatusCode);
         var page = (await service.GetAssignmentsAsync(null, "all", null, 1, 50, Coordinator, default)).Value!;
         Assert.Equal(new[] { "C1" }, page.Items.Select(item => item.Id).ToArray());
 
         // Reasignar la caja a otro líder operativo conserva el trabajo de calidad y le quita el control al anterior.
         await service.AssignBoxesToCoordinatorAsync(["BOX-C"], OtherCoordinatorId, null, Administrator, default);
-        Assert.Equal(403, (await service.AssignEntryAsync("C1", QualityTwoId, Coordinator, default)).StatusCode);
+        Assert.Equal(403, (await service.AssignEntryAsync(Key("C1"), QualityTwoId, Coordinator, default)).StatusCode);
         Assert.Equal(QualityOneId, (await db.Entries.AsNoTracking().SingleAsync(entry => entry.Id == "C1")).AssignedUserId);
-        Assert.True((await service.AssignEntryAsync("C1", QualityTwoId, OtherCoordinator, default)).IsSuccess);
+        Assert.True((await service.AssignEntryAsync(Key("C1"), QualityTwoId, OtherCoordinator, default)).IsSuccess);
     }
 
     [Fact]
@@ -404,7 +404,7 @@ public sealed class CoordinatorAndQualityTests
             Assert.True((await service.RecordQualityBoxOpenAsync("BOX-O", QualityOne, default)).IsSuccess);
             clock.Now = T0.AddMinutes(5);
             Assert.True((await service.RecordQualityBoxOpenAsync(" BOX-O ", QualityOne, default)).IsSuccess);
-            Assert.True((await service.RecordQualityOpenAsync("O1", QualityOne, default)).IsSuccess);
+            Assert.True((await service.RecordQualityOpenAsync(Key("O1"), QualityOne, default)).IsSuccess);
             Assert.Equal(404, (await service.RecordQualityBoxOpenAsync("BOX-O", QualityTwo, default)).StatusCode);
             Assert.Equal(409, (await service.SaveQualityBoxReviewAsync("BOX-O", true, QualityOne, default)).StatusCode);
 
@@ -450,7 +450,7 @@ public sealed class CoordinatorAndQualityTests
         await db.SaveChangesAsync();
         var service = CreateService(db);
 
-        var validation = (await service.GetQualityValidationAsync("T1", QualityOne, default)).Value!;
+        var validation = (await service.GetQualityValidationAsync(Key("T1"), QualityOne, default)).Value!;
         Assert.Equal(QualityValidationService.InvalidFormatCode, Assert.Single(validation.Files).BlockingCode);
         Assert.False(validation.CanStart);
         Assert.False(validation.CanClose);
@@ -459,8 +459,8 @@ public sealed class CoordinatorAndQualityTests
         {
             await service.SaveQualityBoxReviewAsync("BOX-T", false, QualityOne, default),
             await service.SaveQualityBoxReviewAsync("BOX-T", true, QualityOne, default),
-            await service.SaveReviewAsync("T1", false, QualityOne, default),
-            await service.SaveReviewAsync("T1", true, QualityOne, default)
+            await service.SaveReviewAsync(Key("T1"), false, QualityOne, default),
+            await service.SaveReviewAsync(Key("T1"), true, QualityOne, default)
         })
         {
             Assert.Equal(422, result.StatusCode);
@@ -481,7 +481,7 @@ public sealed class CoordinatorAndQualityTests
         var service = CreateService(db);
         var audit = TestServices.Audit(db);
 
-        var validation = (await service.GetQualityValidationAsync("L1", QualityOne, default)).Value!;
+        var validation = (await service.GetQualityValidationAsync(Key("L1"), QualityOne, default)).Value!;
         Assert.Equal(QualityValidationService.LowDpiCode, Assert.Single(validation.Files).BlockingCode);
         Assert.True(validation.CanStart);
         Assert.False(validation.CanClose);
@@ -489,12 +489,12 @@ public sealed class CoordinatorAndQualityTests
         Assert.True((await service.SaveQualityBoxReviewAsync("BOX-L", false, QualityOne, default)).IsSuccess);
         var boxClose = await service.SaveQualityBoxReviewAsync("BOX-L", true, QualityOne, default);
         Assert.Equal((422, true), (boxClose.StatusCode, boxClose.Error!.Contains("DPI")));
-        var recordClose = await service.SaveReviewAsync("L1", true, QualityOne, default);
+        var recordClose = await service.SaveReviewAsync(Key("L1"), true, QualityOne, default);
         Assert.Equal((422, true), (recordClose.StatusCode, recordClose.Error!.Contains("DPI")));
-        Assert.True((await service.SaveReviewAsync("L2", true, QualityOne, default)).IsSuccess);
+        Assert.True((await service.SaveReviewAsync(Key("L2"), true, QualityOne, default)).IsSuccess);
 
-        Assert.True((await audit.ApproveDpiOverrideAsync(1, "L1", "Escaneo histórico aprobado", Coordinator, T0, default)).IsSuccess);
-        var approved = (await service.GetQualityValidationAsync("L1", QualityOne, default)).Value!;
+        Assert.True((await audit.ApproveDpiOverrideAsync(1, Key("L1"), "Escaneo histórico aprobado", Coordinator, T0, default)).IsSuccess);
+        var approved = (await service.GetQualityValidationAsync(Key("L1"), QualityOne, default)).Value!;
         Assert.True(approved.CanClose);
         Assert.Equal(1, approved.ApprovedDpiOverridesCount);
         Assert.True((await service.SaveQualityBoxReviewAsync("BOX-L", true, QualityOne, default)).IsSuccess);
@@ -512,22 +512,22 @@ public sealed class CoordinatorAndQualityTests
         await db.SaveChangesAsync();
         var audit = TestServices.Audit(db);
 
-        Assert.Equal(403, (await audit.ApproveDpiOverrideAsync(1, "D1", "Motivo válido", QualityOne, T0, default)).StatusCode);
-        Assert.Equal(403, (await audit.ApproveDpiOverrideAsync(1, "D1", "Motivo válido", new Actor(11, "encargado", false, EmpresaId), T0, default)).StatusCode);
+        Assert.Equal(403, (await audit.ApproveDpiOverrideAsync(1, Key("D1"), "Motivo válido", QualityOne, T0, default)).StatusCode);
+        Assert.Equal(403, (await audit.ApproveDpiOverrideAsync(1, Key("D1"), "Motivo válido", new Actor(11, "encargado", false, EmpresaId), T0, default)).StatusCode);
         foreach (var reason in new string?[] { null, "", "    ", "abcd", " ab  ", new string('x', 501) })
-            Assert.Equal(400, (await audit.ApproveDpiOverrideAsync(1, "D1", reason, Coordinator, T0, default)).StatusCode);
-        Assert.Equal(404, (await audit.ApproveDpiOverrideAsync(2, "D1", "Archivo de otro expediente", Coordinator, T0, default)).StatusCode);
+            Assert.Equal(400, (await audit.ApproveDpiOverrideAsync(1, Key("D1"), reason, Coordinator, T0, default)).StatusCode);
+        Assert.Equal(404, (await audit.ApproveDpiOverrideAsync(2, Key("D1"), "Archivo de otro expediente", Coordinator, T0, default)).StatusCode);
         Assert.Null((await db.AuditResultFiles.AsNoTracking().SingleAsync(file => file.Id == 1)).DpiApprovedByUserId);
 
-        Assert.True((await audit.ApproveDpiOverrideAsync(1, " D1 ", "  " + new string('m', 500) + "  ", Coordinator, T0, default)).IsSuccess);
+        Assert.True((await audit.ApproveDpiOverrideAsync(1, Key("D1"), "  " + new string('m', 500) + "  ", Coordinator, T0, default)).IsSuccess);
         var file = await db.AuditResultFiles.AsNoTracking().SingleAsync(item => item.Id == 1);
         Assert.Equal((CoordinatorId, T0, 500), (file.DpiApprovedByUserId!.Value, file.DpiApprovedAtUtc!.Value, file.DpiApprovalReason!.Length));
 
-        Assert.Equal(403, (await audit.RevokeDpiOverrideAsync(1, "D1", QualityOne, T0, default)).StatusCode);
-        Assert.True((await audit.RevokeDpiOverrideAsync(1, "D1", Coordinator, T0.AddHours(1), default)).IsSuccess);
+        Assert.Equal(403, (await audit.RevokeDpiOverrideAsync(1, Key("D1"), QualityOne, T0, default)).StatusCode);
+        Assert.True((await audit.RevokeDpiOverrideAsync(1, Key("D1"), Coordinator, T0.AddHours(1), default)).IsSuccess);
         Assert.Null((await db.AuditResultFiles.AsNoTracking().SingleAsync(item => item.Id == 1)).DpiApprovalReason);
-        Assert.Equal(404, (await audit.RevokeDpiOverrideAsync(1, "D1", Coordinator, T0, default)).StatusCode);
-        Assert.False((await CreateService(db).GetQualityValidationAsync("D1", Coordinator, default)).Value!.CanClose);
+        Assert.Equal(404, (await audit.RevokeDpiOverrideAsync(1, Key("D1"), Coordinator, T0, default)).StatusCode);
+        Assert.False((await CreateService(db).GetQualityValidationAsync(Key("D1"), Coordinator, default)).Value!.CanClose);
     }
 
     // ---------- helpers ----------
@@ -596,16 +596,19 @@ public sealed class CoordinatorAndQualityTests
 
     private static ProductionEntry Entry(string id, int? assignedUserId, string box, string leader = "") => new()
     {
-        EmpresaId = EmpresaId, Id = id, AssignedUserId = assignedUserId, AssignedAt = T0.AddDays(-1),
+        EmpresaId = EmpresaId, RecordId = Key(id), Id = id, AssignedUserId = assignedUserId, AssignedAt = T0.AddDays(-1),
         ImportedAt = T0.AddDays(-2), ImportedByUserId = CoordinatorId, ImportBatchId = 1,
         ReceptionDateRaw = "", PysBox = "", ProcessingBox = box, SeriesOrSubseries = "", StorageUnit = "",
         Type = "", Number = "", Observations = "", Additional = "", LeaderName = leader, ConcurrencyToken = [1],
         CoordinatorUserId = CoordinatorId, CoordinatorAssignedAt = T0.AddDays(-3), CoordinatorAssignedByUserId = AdminId
     };
 
+    /// <summary>Clave fija del expediente sembrado (letra + número, p. ej. "D1"), para usarla en rutas y evidencias.</summary>
+    private static long Key(string id) => id[0] * 100L + long.Parse(id[1..]);
+
     private static LoadEvidence Evidence(string recordId, string status = "RUNNING") => new()
     {
-        EmpresaId = EmpresaId, RecordId = recordId, ResultId = ResultId, MatchType = "ID", UserId = QualityOneId,
+        EmpresaId = EmpresaId, RecordId = Key(recordId), ResultId = ResultId, MatchType = "ID", UserId = QualityOneId,
         Status = status, RecordedAt = T0
     };
 

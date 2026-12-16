@@ -17,7 +17,8 @@ public sealed record ProductionSpreadsheetRow(
     string Additional,
     string Leader);
 
-public sealed record ObservationSpreadsheetRow(int RowNumber, string Id, string Observation, bool HasFormula = false);
+/// <param name="Box">CAJA PROC (opcional): obligatoria cuando el ID está en varias cajas.</param>
+public sealed record ObservationSpreadsheetRow(int RowNumber, string Id, string Observation, bool HasFormula = false, string Box = "");
 
 /// <summary>Expediente de una caja asignada al líder operativo, con su digitalizador actual (si lo tiene).</summary>
 public sealed record CoordinatorRecordRow(string Box, string Id, string? AssignedUsername);
@@ -38,9 +39,9 @@ public sealed record ImportSummary(
     int AcceptedRows,
     int RejectedRows,
     IReadOnlyList<ImportRowError> Errors, IReadOnlyList<string>? MissingIds = null,
-    IReadOnlyList<ImportRowResult>? Rows = null);
+    IReadOnlyList<ImportRowResult>? Rows = null, IReadOnlyList<ImportRowError>? Warnings = null);
 
-/// <summary>Resultado por fila de una carga: "Cargado" o "Rechazado" con su motivo (alimenta el reporte CSV).</summary>
+/// <summary>Resultado por fila de una carga: "Cargado", "Completado", "Omitido" o "Rechazado" con su motivo (alimenta el reporte CSV).</summary>
 public sealed record ImportRowResult(int RowNumber, string? Id, string Status, string Reason, string? Box = null);
 
 /// <summary>Resultado de una fila del Excel de cajas cargadas (alimenta el CSV detallado). Status: Asignada, Sin cambios o Rechazada.</summary>
@@ -73,13 +74,13 @@ public sealed record ProductionInventoryBoxAggregate(string ProcessingBox, int F
 public sealed record ProductionInventoryBoxPage(IReadOnlyList<ProductionInventoryBox> Items, int Page, int PageSize, int Total,
     int TotalFiles, int UnassignedFiles, int PendingFiles, int PendingPages, int UnknownPageFiles,
     int ProcessedFiles = 0, int CompletedBoxes = 0, long TotalPages = 0, long ProcessedPages = 0);
-public sealed record ProductionInventoryFile(string Id, string? FileName, int? TotalPages, string? AuditStatus,
+public sealed record ProductionInventoryFile(long Key, string Id, string? FileName, int? TotalPages, string? AuditStatus,
     int? AssignedUserId, string Status, int? PendingPages, bool PendingReview, bool Processed = false);
-public sealed record ProductionInventoryFileQueryRow(string Id, string? FileName, int? TotalPages, string? AuditStatus,
+public sealed record ProductionInventoryFileQueryRow(long Key, string Id, string? FileName, int? TotalPages, string? AuditStatus,
     int? AssignedUserId, string Status, int? PendingPages, bool PendingReview, int TotalCount, bool Processed);
 public sealed record ProductionInventoryFilePage(IReadOnlyList<ProductionInventoryFile> Items, int Page, int PageSize, int Total);
 public sealed record ProductionInventoryPageStatus(int Page, string Status, AuditResultPageRow? Prediction = null);
-public sealed record ProductionInventoryFileDetail(string Id, string? FileName, int? TotalPages, string? AuditStatus,
+public sealed record ProductionInventoryFileDetail(long Key, string Id, string? FileName, int? TotalPages, string? AuditStatus,
     IReadOnlyList<ProductionInventoryPageStatus> Pages, int? Page = null, int? PageSize = null);
 public sealed record ProductionInventoryAuditFile(int ResultId, int FileId, string FileName, int Pages, string? Status);
 
@@ -88,13 +89,13 @@ public sealed record ProductionAssignmentQuery(
     long? IdFrom = null, long? IdTo = null, int? EligibleFor = null, int? CoordinatorUserId = null);
 
 public sealed record ProductionAssignmentRow(
-    string Id, string LeaderName, int? AssignedUserId, string? AssignedUsername,
+    long Key, string Id, string LeaderName, int? AssignedUserId, string? AssignedUsername,
     string Status, DateTimeOffset ImportedAt, bool IsLocked, string ProcessingBox, DateTimeOffset? AssignedAt, Domain.LoadEvidence? Evidence);
 
 public sealed record ProductionAssignmentPage(
     IReadOnlyList<ProductionAssignmentRow> Items, int Page, int PageSize, int TotalCount);
 
-public sealed record AssignmentOutcome(string Id, string Status);
+public sealed record AssignmentOutcome(long Key, string Id, string Status);
 
 public sealed record AssignmentBatchResult(IReadOnlyList<AssignmentOutcome> Results);
 
@@ -132,7 +133,7 @@ public sealed record DashboardMetrics(
 public sealed record DashboardRecordPage(IReadOnlyList<DashboardRecord> Items, int Page, int PageSize, int Total);
 
 public sealed record DashboardRecord(
-    string Reference, string ProcessingBox, string? AssignedUsername, string Status,
+    long Key, string Reference, string ProcessingBox, string? AssignedUsername, string Status,
     string? UploadedBy, DateTimeOffset? RecordedAt, DashboardLoadProgress? Progress);
 
 public sealed record DashboardLoadProgress(
@@ -155,7 +156,8 @@ public sealed record AuditResultPageRow(int Page, bool Rotation, decimal? Rotati
 public sealed record DailyProduction(DateOnly Date, int Completed);
 public sealed record PersonProduction(int? UserId, string Person, int Total, int Completed, int NewOwnRecords, int Loads);
 
-public sealed record RecordLookup(bool Exists, Domain.ProductionEntry? Record, IReadOnlyList<Domain.ProductionNote> Notes);
+/// <summary>Consulta por ID: el ID puede estar en varias cajas (un expediente por caja).</summary>
+public sealed record RecordLookup(bool Exists, IReadOnlyList<Domain.ProductionEntry> Records, IReadOnlyList<Domain.ProductionNote> Notes);
 public sealed record ServiceResult<T>(T? Value, string? Error = null, int StatusCode = 200)
 {
     public bool IsSuccess => Error is null;
@@ -187,7 +189,7 @@ public sealed record ProductionHistory(IReadOnlyList<ProductionHistoryEvent> Eve
 public sealed record QualityWorkQuery(string? Query, string? Collection, DateOnly? From, DateOnly? To,
     string State = "all", int Page = 1, int PageSize = 20);
 
-public sealed record QualityWorkItem(string Id, string Box, string? FileName, string? Collection,
+public sealed record QualityWorkItem(long Key, string Id, string Box, string? FileName, string? Collection,
     int? Pages, int? PendingPages, DateOnly? ReceptionDate, string State);
 
 public sealed record QualityWorkPage(int Total, int Boxes, int Pending, int Completed, long PendingPages,
@@ -202,7 +204,7 @@ public sealed record QualityFileValidationResponse(int FileId, int ResultId, str
     bool HasLowDpi, bool HasUnknownDpi, bool HasApprovedDpiOverride, string? BlockingCode,
     long? SizeBytes = null, bool? HasOcr = null, string? Compression = null);
 
-public sealed record QualityRecordValidation(string RecordId, bool HasInvalidFormat, int LowDpiCount,
+public sealed record QualityRecordValidation(long Key, string RecordId, bool HasInvalidFormat, int LowDpiCount,
     int UnknownDpiCount, int ApprovedDpiOverridesCount, bool CanStart, bool CanClose,
     IReadOnlyList<QualityFileValidationResponse> Files, QualityRecordTracking Tracking);
 
@@ -213,7 +215,7 @@ public sealed record QualityRecordTracking(DateTimeOffset? OpenedAt, int? Opened
 public sealed record QualityBoxSummary(string BoxCode, int RecordCount, int FileCount, long TotalPages,
     DateTimeOffset? AssignedAt, string State, DateTimeOffset? FirstOpenedAt, DateTimeOffset? LastOpenedAt,
     DateTimeOffset? ProcessingStartedAt, DateTimeOffset? CompletedAt, bool HasInvalidFormat,
-    int LowDpiCount, int ApprovedDpiOverridesCount, bool CanClose, IReadOnlyList<string> RecordIds);
+    int LowDpiCount, int ApprovedDpiOverridesCount, bool CanClose, IReadOnlyList<long> RecordKeys);
 
 public sealed record CoordinatorDashboardMetrics(int TotalBoxes, int CompletedBoxes, int PendingBoxes,
     int TotalFiles, int ProcessedFiles, int PendingFiles, long ProcessedPages, long TotalPages,
@@ -260,10 +262,10 @@ public sealed record UnlinkedAuditFilePage(IReadOnlyList<UnlinkedAuditFile> Item
 public sealed record CompanySettings(int? MinDpi);
 
 /// <summary>Link between a production record and an audit file (result_file), with its page count.</summary>
-public sealed record RecordFileLink(string RecordId, int FileId, long? Pages);
+public sealed record RecordFileLink(long RecordId, int FileId, long? Pages);
 
 /// <summary>Production record slice used to compute coordinator/analyst KPIs.</summary>
-public sealed record KpiRecordRow(string RecordId, string BoxCode, int? AssignedUserId, DateTimeOffset? AssignedAt,
+public sealed record KpiRecordRow(long RecordId, string BoxCode, int? AssignedUserId, DateTimeOffset? AssignedAt,
     DateTimeOffset? WorkStartedAt, DateTimeOffset? WorkCompletedAt, int? WorkCompletedByUserId,
     string? ExternalStatus = null);
 
@@ -281,7 +283,13 @@ public sealed record PlanimetriaTotals(int Total, int InInventory);
 
 public sealed record PlanimetriaPage(IReadOnlyList<PlanimetriaRow> Items, int Page, int PageSize, int Total, int InInventory);
 
-public sealed record PlanimetriaSpreadsheetRow(int RowNumber, string PysBox, string CentralArchive);
+public sealed record PlanimetriaSpreadsheetRow(int RowNumber, string PysBox, string CentralArchive, string Leader = "");
+
+/// <summary>Líder del Excel de planimetría para una caja (tenga o no expedientes).</summary>
+public sealed record BoxLeader(string PysBox, string CentralArchive, string Leader);
+
+/// <summary>Qué pasó al guardar el líder de una caja: <paramref name="Warning"/> explica lo que se conservó o faltó.</summary>
+public sealed record BoxLeaderOutcome(bool Changed, string? Warning = null);
 
 /// <summary>Caja que llegó en una carga (carpeta de los archivos) y todavía no está en el inventario.</summary>
 public sealed record PendingBox(string Code, string? PysBox, bool InPlanimetria, int Files);

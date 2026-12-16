@@ -18,7 +18,7 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
     {
         var sql = InventorySql.FilesCte + """
 
-            SELECT id AS Id, ProcessingBoxKey AS Box, FileName, collection_id AS Collection,
+            SELECT record_pk AS [Key], id AS Id, ProcessingBoxKey AS Box, FileName, collection_id AS Collection,
                    Pages, PendingPages, reception_date AS ReceptionDate, review.State
             INTO #quality_work
             FROM DashboardScope
@@ -38,7 +38,7 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
                    COALESCE(SUM(CONVERT(bigint, PendingPages)), 0) AS PendingPages,
                    COUNT(CASE WHEN PendingPages IS NULL THEN 1 END) AS UnknownPages,
                    JSON_QUERY(COALESCE((SELECT * FROM #quality_work
-                       ORDER BY CASE State WHEN N'in-progress' THEN 0 WHEN N'pending' THEN 1 ELSE 2 END, Box, Id
+                       ORDER BY CASE State WHEN N'in-progress' THEN 0 WHEN N'pending' THEN 1 ELSE 2 END, Box, Id, [Key]
                        OFFSET @pageOffset ROWS FETCH NEXT @pageSize ROWS ONLY
                        FOR JSON PATH, INCLUDE_NULL_VALUES), N'[]')) AS Items
             FROM #quality_work FOR JSON PATH, WITHOUT_ARRAY_WRAPPER) AS [Value];
@@ -75,7 +75,7 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
         {
             var records = await coordinatorData.GetKpiRecordsAsync(null, null, null, null, false, cancellationToken);
             var own = records.Where(item => item.Record.AssignedUserId == userId || item.Record.WorkCompletedByUserId == userId).ToArray();
-            var files = await coordinatorData.GetRecordFileLinksAsync(own.Select(item => (item.Record.RecordId, item.ResultId)).ToArray(), cancellationToken);
+            var files = await coordinatorData.GetRecordFileLinksAsync(own.Select(item => (item.Record.RecordId, item.Code, item.ResultId)).ToArray(), cancellationToken);
             return ProductionKpis.BuildQualityWorkMetrics(records.Select(item => item.Record).ToArray(), files, userId, fromUtc, toUtc);
         }
         var metricsSql = $"""
@@ -84,7 +84,7 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
             INTO #own_records
             FROM dbo.production_record p
             JOIN dbo.production_box b ON b.id = p.box_id
-            LEFT JOIN dbo.production_load_evidence e ON e.EmpresaId = p.empresa_id AND e.RecordId = p.codigo
+            LEFT JOIN dbo.production_load_evidence e ON e.EmpresaId = p.empresa_id AND e.RecordId = p.id
             WHERE p.empresa_id = @empresaId
               AND (p.assigned_user_id = @userId OR p.work_completed_by_user_id = @userId);
 
@@ -136,7 +136,7 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
                 (SELECT COUNT(DISTINCT NULLIF(TRIM(processing_box), N'')) FROM #own_records
                  WHERE assigned_user_id = @userId AND assigned_at IS NOT NULL AND
                    (@fromDate IS NULL OR assigned_at >= @fromDate) AND (@toDate IS NULL OR assigned_at < @toDate)) AS AssignedBoxes,
-                (SELECT COUNT(DISTINCT id) FROM #own_records WHERE assigned_user_id = @userId AND assigned_at IS NOT NULL AND
+                (SELECT COUNT(DISTINCT record_pk) FROM #own_records WHERE assigned_user_id = @userId AND assigned_at IS NOT NULL AND
                    (@fromDate IS NULL OR assigned_at >= @fromDate) AND (@toDate IS NULL OR assigned_at < @toDate)) AS AssignedFiles,
                 (SELECT COUNT(*) FROM BoxCompletion box
                  JOIN LastBoxActor actor ON actor.BoxCode = box.BoxCode AND actor.Position = 1
@@ -173,13 +173,13 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
         // min_dpi and actor names are loaded once for the whole inbox instead of once per record.
         var minDpi = await qualityFileReader.GetCurrentMinDpiAsync(cancellationToken);
         var validationsById = (await BuildQualityValidationsAsync(records, minDpi, cancellationToken))
-            .ToDictionary(validation => validation.RecordId, StringComparer.OrdinalIgnoreCase);
+            .ToDictionary(validation => validation.Key);
         var groups = records.GroupBy(entry => entry.ProcessingBox.Trim(), StringComparer.OrdinalIgnoreCase);
         var results = new List<QualityBoxSummary>();
         foreach (var group in groups)
         {
             var entries = group.ToArray();
-            var validations = entries.Select(entry => validationsById.GetValueOrDefault(entry.Id))
+            var validations = entries.Select(entry => validationsById.GetValueOrDefault(entry.RecordId))
                 .OfType<QualityRecordValidation>().ToArray();
             if (validations.Length == 0) continue;
             var fileIds = new HashSet<int>();
@@ -201,17 +201,17 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
                 entries.Where(entry => entry.WorkStartedAt is not null).Min(entry => entry.WorkStartedAt),
                 entries.Where(entry => entry.WorkCompletedAt is not null).Max(entry => entry.WorkCompletedAt),
                 invalid, lowDpi, overrides, !invalid && validations.All(validation => validation.CanClose),
-                entries.Select(entry => entry.Id).ToArray()));
+                entries.Select(entry => entry.RecordId).ToArray()));
         }
         return results.OrderBy(box => box.State == "completed" ? 2 : box.State == "in-progress" ? 1 : 0)
             .ThenBy(box => box.BoxCode, StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
-    public async Task<QualityRecordValidation?> GetQualityValidationAsync(string recordId, int? assignedUserId,
+    public async Task<QualityRecordValidation?> GetQualityValidationAsync(long recordKey, int? assignedUserId,
         CancellationToken cancellationToken)
     {
         var record = await db.Entries.Include(entry => entry.Evidence)
-            .SingleOrDefaultAsync(entry => entry.Id == recordId
+            .SingleOrDefaultAsync(entry => entry.RecordId == recordKey
                 && (assignedUserId == null || entry.AssignedUserId == assignedUserId), cancellationToken);
         if (record is null) return null;
         var minDpi = await qualityFileReader.GetCurrentMinDpiAsync(cancellationToken);
@@ -241,7 +241,7 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
                     item.Validation.BlockingCode, item.File.SizeBytes, item.File.HasOcr, item.File.Compression)).ToArray();
             var hasInvalidFormat = validations.Any(file => file.HasInvalidFormat);
             var blockedByDpi = validations.Any(file => file.HasLowDpi && !file.HasApprovedDpiOverride);
-            result.Add(new QualityRecordValidation(record.Id, hasInvalidFormat,
+            result.Add(new QualityRecordValidation(record.RecordId, record.Id, hasInvalidFormat,
                 validations.Count(file => file.HasLowDpi), validations.Count(file => file.HasUnknownDpi),
                 validations.Count(file => file.HasApprovedDpiOverride), !hasInvalidFormat,
                 !hasInvalidFormat && !blockedByDpi, validations,
@@ -255,10 +255,10 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
         return result;
     }
 
-    public async Task<string> RecordQualityOpenAsync(string recordId, int userId, DateTimeOffset openedAt,
+    public async Task<string> RecordQualityOpenAsync(long recordKey, int userId, DateTimeOffset openedAt,
         CancellationToken cancellationToken)
     {
-        var record = await db.Entries.SingleOrDefaultAsync(entry => entry.Id == recordId
+        var record = await db.Entries.SingleOrDefaultAsync(entry => entry.RecordId == recordKey
             && entry.AssignedUserId == userId, cancellationToken);
         if (record is null) return "unavailable";
         if (record.WorkOpenedAt is not null) return "unchanged";
@@ -361,10 +361,10 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
         return "saved";
     }
 
-    public async Task<string> SaveReviewAsync(string id, int userId, bool complete, DateTimeOffset now,
+    public async Task<string> SaveReviewAsync(long recordKey, int userId, bool complete, DateTimeOffset now,
         CancellationToken cancellationToken)
     {
-        var entry = await db.Entries.SingleOrDefaultAsync(row => row.Id == id && row.AssignedUserId == userId,
+        var entry = await db.Entries.SingleOrDefaultAsync(row => row.RecordId == recordKey && row.AssignedUserId == userId,
             cancellationToken);
         if (entry is null) return "unavailable";
         var minDpi = await qualityFileReader.GetCurrentMinDpiAsync(cancellationToken);

@@ -5,10 +5,10 @@ namespace SeguimientoProduccion.Application.Abstractions;
 
 public interface IAuditRepository
 {
-    Task<bool> LinkAuditFileAsync(int fileId, string recordId, int userId, CancellationToken cancellationToken);
-    Task<bool> ApproveDpiOverrideAsync(int fileId, string recordId, int userId, string reason,
+    Task<bool> LinkAuditFileAsync(int fileId, long recordKey, int userId, CancellationToken cancellationToken);
+    Task<bool> ApproveDpiOverrideAsync(int fileId, long recordKey, int userId, string reason,
         DateTimeOffset approvedAt, CancellationToken cancellationToken);
-    Task<bool> RevokeDpiOverrideAsync(int fileId, string recordId, int userId,
+    Task<bool> RevokeDpiOverrideAsync(int fileId, long recordKey, int userId,
         DateTimeOffset revokedAt, CancellationToken cancellationToken);
     Task<UnlinkedAuditFilePage> GetUnlinkedAuditFilesAsync(int? owner, string? query, int page, CancellationToken cancellationToken);
     Task<AuditResultsDashboard> GetAuditResultsDashboardAsync(IReadOnlyCollection<int> visibleUserIds, int? selectedUserId,

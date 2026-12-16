@@ -71,24 +71,24 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
             join user in db.Users.AsNoTracking() on membership.UserId equals user.Id
             where membership.EmpresaId == db.CurrentEmpresaId && membership.IsActive && user.IsActive && ids.Contains(user.Id)
             select new { user.Id, user.Username }).ToDictionaryAsync(item => item.Id, item => item.Username, cancellationToken);
-        return new ProductionAssignmentPage(records.Select(entry => new ProductionAssignmentRow(entry.Id, entry.LeaderName,
+        return new ProductionAssignmentPage(records.Select(entry => new ProductionAssignmentRow(entry.RecordId, entry.Id, entry.LeaderName,
             entry.AssignedUserId, entry.AssignedUserId is int id ? names.GetValueOrDefault(id) : null,
             entry.Status, entry.ImportedAt, entry.WorkStartedAt is not null || entry.WorkCompletedAt is not null,
             entry.ProcessingBox, entry.AssignedAt, entry.Evidence)).ToArray(),
             query.Page, query.PageSize, total);
     }
 
-    public async Task<AssignmentBatchResult> AssignEntriesAsync(IReadOnlyList<string> ids, int userId,
+    public async Task<AssignmentBatchResult> AssignEntriesAsync(IReadOnlyList<long> recordKeys, int userId,
         int changedByUserId, DateTimeOffset now, CancellationToken cancellationToken, int? coordinatorScope = null)
     {
-        var result = new List<AssignmentOutcome>(ids.Count);
-        foreach (var id in ids)
+        var result = new List<AssignmentOutcome>(recordKeys.Count);
+        foreach (var key in recordKeys)
         {
-            var entry = await db.Entries.SingleOrDefaultAsync(row => row.Id == id, cancellationToken);
-            if (entry is null) { result.Add(new(id, "unavailable")); continue; }
-            if (coordinatorScope is int scope && entry.CoordinatorUserId != scope) { result.Add(new(id, "forbidden")); continue; }
-            if (entry.WorkStartedAt is not null || entry.WorkCompletedAt is not null) { result.Add(new(id, "locked")); continue; }
-            if (entry.AssignedUserId == userId) { result.Add(new(id, "unchanged")); continue; }
+            var entry = await db.Entries.SingleOrDefaultAsync(row => row.RecordId == key, cancellationToken);
+            if (entry is null) { result.Add(new(key, "", "unavailable")); continue; }
+            if (coordinatorScope is int scope && entry.CoordinatorUserId != scope) { result.Add(new(key, entry.Id, "forbidden")); continue; }
+            if (entry.WorkStartedAt is not null || entry.WorkCompletedAt is not null) { result.Add(new(key, entry.Id, "locked")); continue; }
+            if (entry.AssignedUserId == userId) { result.Add(new(key, entry.Id, "unchanged")); continue; }
 
             var change = ProductionEvents.Assignment(entry, changedByUserId, userId, now);
             entry.AssignedUserId = userId;
@@ -97,12 +97,12 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
             try
             {
                 await db.SaveChangesAsync(cancellationToken);
-                result.Add(new(id, "assigned"));
+                result.Add(new(key, entry.Id, "assigned"));
             }
             catch (DbUpdateConcurrencyException)
             {
                 db.Entry(change).State = EntityState.Detached;
-                result.Add(new(id, "conflict"));
+                result.Add(new(key, entry.Id, "conflict"));
             }
             finally
             {
@@ -121,7 +121,22 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
         {
             var box = code.Trim();
             var entries = await db.Entries.Where(entry => entry.Box!.Code.Trim() == box).ToListAsync(cancellationToken);
-            if (entries.Count == 0) { results.Add(new(code, "unavailable", 0, 0)); continue; }
+            var stored = await db.Boxes.FirstOrDefaultAsync(item => item.Code.Trim() == box, cancellationToken);
+            if (entries.Count == 0)
+            {
+                // Caja sin anexos: el digitalizador queda en la caja.
+                var boxStatus = stored is null ? "unavailable"
+                    : coordinatorScope is int boxScope && stored.CoordinatorUserId != boxScope ? "forbidden"
+                    : stored.AssignedUserId == userId ? "unchanged" : "assigned";
+                if (boxStatus == "assigned")
+                {
+                    stored!.AssignedUserId = userId;
+                    stored.AssignedAt = now;
+                    await db.SaveChangesAsync(cancellationToken);
+                }
+                results.Add(new(code, boxStatus, 0, 0));
+                continue;
+            }
             var owned = coordinatorScope is int scope ? entries.Where(entry => entry.CoordinatorUserId == scope).ToList() : entries;
             if (owned.Count == 0) { results.Add(new(code, "forbidden", 0, 0)); continue; }
 
@@ -136,6 +151,12 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
                 changes.Add(change);
             }
             db.Events.AddRange(changes);
+            // Si toda la caja es suya, los expedientes que lleguen después van al mismo digitalizador.
+            if (stored is not null && owned.Count == entries.Count && stored.AssignedUserId != userId)
+            {
+                stored.AssignedUserId = userId;
+                stored.AssignedAt = now;
+            }
             try
             {
                 await db.SaveChangesAsync(cancellationToken);
@@ -166,12 +187,15 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
         var entries = boxNames.Length == 0 ? [] : await db.Entries
             .Where(entry => boxNames.Contains(entry.Box!.Code.Trim()))
             .ToListAsync(cancellationToken);
+        var emptyBoxes = boxNames.Length == 0 ? [] : await db.EmptyBoxes()
+            .Where(box => boxNames.Contains(box.Code.Trim())).ToListAsync(cancellationToken);
         var users = await (from membership in db.EmpresaUsuarios.AsNoTracking()
             join user in db.Users.AsNoTracking() on membership.UserId equals user.Id
             where membership.EmpresaId == db.CurrentEmpresaId && membership.IsActive && user.IsActive
                 && !user.IsSuperAdmin && (membership.Role == "user" || membership.Role == "operator")
             select new { user.Id, user.Username }).ToListAsync(cancellationToken);
-        var claimedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var emptyAccepted = new List<(ProductionBox Box, int UserId)>();
+        var claimedIds = new HashSet<long>();
         var accepted = new List<(AssignmentSpreadsheetRow Row, List<ProductionEntry> Entries, int UserId)>();
 
         foreach (var row in rows)
@@ -189,6 +213,15 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
             if (error is null && destination is null) error = "El usuario no está activo como Digitalizador en esta empresa.";
 
             var inBox = entries.Where(entry => entry.ProcessingBox.Trim().Equals(row.Box.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+            var emptyBox = error is null && inBox.Count == 0 && string.IsNullOrWhiteSpace(row.Id)
+                ? emptyBoxes.FirstOrDefault(box => box.Code.Trim().Equals(row.Box.Trim(), StringComparison.OrdinalIgnoreCase)) : null;
+            if (emptyBox is not null)
+            {
+                if (coordinatorScope is int boxScope && emptyBox.CoordinatorUserId != boxScope)
+                    errors.Add(new(row.RowNumber, row.Id, "La caja no está asignada a tu coordinación."));
+                else emptyAccepted.Add((emptyBox, destination!.Id));
+                continue;
+            }
             if (error is null && inBox.Count == 0) error = "La caja no existe en esta empresa.";
             var targets = string.IsNullOrWhiteSpace(row.Id) ? inBox
                 : inBox.Where(entry => entry.Id.Equals(row.Id.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
@@ -202,31 +235,40 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
                 errors.Add(new(row.RowNumber, row.Id, error));
                 continue;
             }
-            if (targets.Any(entry => claimedIds.Contains(entry.Id)))
+            if (targets.Any(entry => claimedIds.Contains(entry.RecordId)))
             {
                 var overlappingRows = accepted.Where(item => item.Entries.Any(previous =>
-                    targets.Any(target => target.Id.Equals(previous.Id, StringComparison.OrdinalIgnoreCase)))).ToArray();
+                    targets.Any(target => target.RecordId == previous.RecordId))).ToArray();
                 foreach (var previous in overlappingRows)
                 {
                     accepted.Remove(previous);
                     errors.Add(new(previous.Row.RowNumber, previous.Row.Id,
                         "La fila se solapa con otra asignación del archivo; ninguna de las filas solapadas se aplicó."));
                 }
-                foreach (var target in targets) claimedIds.Add(target.Id);
+                foreach (var target in targets) claimedIds.Add(target.RecordId);
                 errors.Add(new(row.RowNumber, row.Id,
                     "La fila se solapa con otra asignación del archivo; ninguna de las filas solapadas se aplicó."));
                 continue;
             }
-            foreach (var target in targets) claimedIds.Add(target.Id);
+            foreach (var target in targets) claimedIds.Add(target.RecordId);
             accepted.Add((row, targets, destination!.Id));
         }
 
         var batch = new ProductionImport
         {
             EmpresaId = db.CurrentEmpresaId, Kind = "assignment", FileName = SafeImportFileName(fileName),
-            ImportedAt = now, ImportedByUserId = changedByUserId, AcceptedRows = accepted.Count,
+            ImportedAt = now, ImportedByUserId = changedByUserId, AcceptedRows = accepted.Count + emptyAccepted.Count,
             RejectedRows = errors.Count
         };
+        // Cajas asignadas completas (sin ID): los expedientes que lleguen después van al mismo digitalizador.
+        foreach (var (box, destinationId) in emptyAccepted.Concat(accepted
+            .Where(item => string.IsNullOrWhiteSpace(item.Row.Id) && item.Entries[0].Box is not null)
+            .Select(item => (Box: item.Entries[0].Box!, item.UserId))))
+        {
+            if (box.AssignedUserId == destinationId) continue;
+            box.AssignedUserId = destinationId;
+            box.AssignedAt = now;
+        }
         await using var transaction = db.Database.IsRelational()
             ? await db.Database.BeginTransactionAsync(cancellationToken)
             : null;
@@ -245,7 +287,7 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
             await db.SaveChangesAsync(cancellationToken);
             if (transaction is not null) await transaction.CommitAsync(cancellationToken);
             if (accepted.Count > 0) await WorkStateSync.RunAsync(db, cancellationToken);
-            return new(accepted.Count, errors.Count, errors);
+            return new(accepted.Count + emptyAccepted.Count, errors.Count, errors);
         }
         catch (DbUpdateConcurrencyException)
         {
@@ -301,6 +343,20 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
         }).ToListAsync(cancellationToken);
         var coordinatorIds = rows.Where(row => row.CoordinatorUserId != null).Select(row => row.CoordinatorUserId!.Value)
             .Distinct().ToArray();
+        var empty = db.EmptyBoxes().AsNoTracking();
+        if (!string.IsNullOrWhiteSpace(query.Query))
+        {
+            var term = query.Query.Trim();
+            empty = empty.Where(box => box.Code.Contains(term));
+        }
+        if (!string.IsNullOrWhiteSpace(query.Leader))
+        {
+            var leader = query.Leader.Trim().ToUpper();
+            empty = empty.Where(box => box.LeaderName.Trim().ToUpper() == leader);
+        }
+        var emptyRows = await empty.ToListAsync(cancellationToken);
+        coordinatorIds = coordinatorIds.Concat(emptyRows.Where(box => box.CoordinatorUserId != null)
+            .Select(box => box.CoordinatorUserId!.Value)).Distinct().ToArray();
         var names = coordinatorIds.Length == 0 ? new Dictionary<int, string>()
             : await db.Users.IgnoreQueryFilters().AsNoTracking().Where(user => coordinatorIds.Contains(user.Id))
                 .ToDictionaryAsync(user => user.Id, user => user.Username, cancellationToken);
@@ -317,7 +373,9 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
                 coordinator, coordinator is int id ? names.GetValueOrDefault(id) : null,
                 items.Max(item => item.CoordinatorAssignedAt), items.Count(item => item.AssignedUserId != null),
                 items.Count(item => item.WorkStartedAt != null || item.WorkCompletedAt != null), mixed);
-        });
+        }).Concat(emptyRows.Select(box => new CoordinatorBoxAssignment(box.Code.Trim(), 0,
+            box.LeaderName.Trim().Length > 0 ? [box.LeaderName.Trim()] : [], box.CoordinatorUserId,
+            box.CoordinatorUserId is int owner ? names.GetValueOrDefault(owner) : null, box.CoordinatorAssignedAt, 0, 0, false)));
         if (query.State == "unassigned") boxes = boxes.Where(box => box.CoordinatorUserId is null && !box.MixedCoordinators);
         else if (query.State == "assigned") boxes = boxes.Where(box => box.CoordinatorUserId is not null || box.MixedCoordinators);
         if (query.CoordinatorUserId is int filter)
@@ -338,19 +396,33 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
     private async Task<string> AssignBoxAsync(string boxCode, int? coordinatorUserId, int changedByUserId,
         DateTimeOffset now, bool removeQualityAssignments, CancellationToken cancellationToken)
     {
+        var box = await db.Boxes.FirstOrDefaultAsync(item => item.Code.Trim() == boxCode, cancellationToken);
+        if (box is null) return "unavailable";
         var entries = await db.Entries.Where(entry => entry.Box!.Code.Trim() == boxCode).ToListAsync(cancellationToken);
-        if (entries.Count == 0) return "unavailable";
         // Quitar coordinador: por defecto se respetan los expedientes ya asignados a un digitalizador;
         // con removeQualityAssignments también se libera su asignación (salvo los ya iniciados o cerrados).
         var removing = coordinatorUserId is null;
         bool Keeps(ProductionEntry entry) => removing && entry.AssignedUserId is not null
             && (!removeQualityAssignments || entry.WorkStartedAt is not null || entry.WorkCompletedAt is not null);
         var changing = entries.Where(entry => entry.CoordinatorUserId != coordinatorUserId && !Keeps(entry)).ToArray();
-        if (changing.Length == 0) return "unchanged";
+        // La caja guarda el líder operativo para los expedientes que todavía no han llegado.
+        var boxChanges = box.CoordinatorUserId != coordinatorUserId
+            && !(removing && box.AssignedUserId is not null && !removeQualityAssignments);
+        if (changing.Length == 0 && !boxChanges) return "unchanged";
         var released = removing && removeQualityAssignments ? changing.Count(entry => entry.AssignedUserId is not null) : 0;
         await using var transaction = db.Database.IsRelational()
             ? await db.Database.BeginTransactionAsync(cancellationToken)
             : null;
+        if (boxChanges)
+        {
+            if (removing && removeQualityAssignments)
+            {
+                box.AssignedUserId = null;
+                box.AssignedAt = null;
+            }
+            box.CoordinatorUserId = coordinatorUserId;
+            box.CoordinatorAssignedAt = coordinatorUserId is null ? null : now;
+        }
         foreach (var entry in changing)
         {
             if (removing && removeQualityAssignments && entry.AssignedUserId is not null)
@@ -365,7 +437,13 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
         try
         {
             await db.SaveChangesAsync(cancellationToken);
-            var boxId = changing[0].BoxId;
+            // Si los expedientes ya estaban así, solo se actualizó la caja para los que falten por llegar.
+            if (changing.Length == 0 && entries.Count > 0)
+            {
+                if (transaction is not null) await transaction.CommitAsync(cancellationToken);
+                return "unchanged";
+            }
+            var boxId = box.Id;
             db.Events.Add(ProductionEvents.ForAction(
                 coordinatorUserId is null ? ProductionEventActions.CoordinatorUnassigned : ProductionEventActions.CoordinatorAssigned,
                 changedByUserId, now, boxId: boxId, targetUserId: coordinatorUserId));
@@ -393,8 +471,8 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
         CancellationToken cancellationToken)
     {
         var errors = new List<ImportRowError>();
-        var boxNames = (await db.Entries.AsNoTracking().Where(entry => entry.Box!.Code.Trim() != "")
-            .Select(entry => entry.Box!.Code.Trim()).Distinct().ToListAsync(cancellationToken))
+        var boxNames = (await db.Boxes.AsNoTracking().Where(box => box.Code.Trim() != "")
+            .Select(box => box.Code.Trim()).ToListAsync(cancellationToken))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var coordinators = await GetCoordinatorOptionsAsync(cancellationToken);
         var repeated = rows.GroupBy(row => row.Box.Trim(), StringComparer.OrdinalIgnoreCase)
@@ -446,19 +524,17 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
         var entries = boxNames.Length == 0 ? [] : await db.Entries
             .Where(entry => boxNames.Contains(entry.Box!.Code.Trim()))
             .ToListAsync(cancellationToken);
-        var members = await (from membership in db.EmpresaUsuarios.AsNoTracking()
+        var boxes = boxNames.Length == 0 ? [] : await db.Boxes
+            .Where(box => boxNames.Contains(box.Code.Trim())).ToListAsync(cancellationToken);
+        // DOCUMENTO = username del digitalizador (la cédula); el líder operativo sale de la referencia de líder de su cuenta.
+        var typists = await (from membership in db.EmpresaUsuarios.AsNoTracking()
             join user in db.Users.AsNoTracking() on membership.UserId equals user.Id
             where membership.EmpresaId == db.CurrentEmpresaId && membership.IsActive && user.IsActive && !user.IsSuperAdmin
-            select new { user.Id, user.Username, membership.Role, membership.LeaderKey }).ToListAsync(cancellationToken);
-        // DOCUMENTO = username del digitalizador (la cédula); el líder operativo sale de la referencia de líder de su cuenta.
-        var typists = members.Where(member => member.Role is "user" or "operator").ToArray();
-        var coordinators = members
-            .Where(member => RoleNames.IsAdministrator(member.Role) && !string.IsNullOrWhiteSpace(member.LeaderKey))
-            .GroupBy(member => member.LeaderKey!.Trim().ToUpperInvariant())
-            .ToDictionary(group => group.Key, group => group.First().Id, StringComparer.Ordinal);
+                && (membership.Role == "user" || membership.Role == "operator")
+            select new { user.Id, user.Username }).ToListAsync(cancellationToken);
+        var coordinators = await db.CoordinatorsByLeaderAsync(cancellationToken);
         var repeated = rows.GroupBy(row => row.Box.Trim(), StringComparer.OrdinalIgnoreCase)
             .Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var coordinatorEventBoxes = new HashSet<int>();
         var details = new List<LoadedBoxOutcome>(rows.Count);
         var missing = new Dictionary<string, (string Name, int Rows, HashSet<string> Boxes)>(StringComparer.OrdinalIgnoreCase);
         var accepted = 0;
@@ -477,9 +553,12 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
             else if (repeated.Contains(box)) error = "La caja aparece más de una vez en el archivo; ninguna de sus filas se aplicó.";
             var inBox = error is null
                 ? entries.Where(entry => entry.ProcessingBox.Trim().Equals(box, StringComparison.OrdinalIgnoreCase)).ToList() : [];
-            if (error is null && inBox.Count == 0) error = "La caja no existe en esta empresa ni tiene archivos cargados en la planimetría.";
-            if (error is null && !BoxCodes.SamePys(inBox[0].PysBox, row.PysBox))
-                error = $"CAJA PYS no coincide: la caja {box} es la PYS {inBox[0].PysBox.Trim()}.";
+            var stored = error is null
+                ? boxes.FirstOrDefault(item => item.Code.Trim().Equals(box, StringComparison.OrdinalIgnoreCase)) : null;
+            if (error is null && stored is null && inBox.Count == 0) error = "La caja no existe en esta empresa ni está en la planimetría.";
+            var pys = inBox.Count > 0 ? inBox[0].PysBox : stored?.PysBox ?? "";
+            if (error is null && !BoxCodes.SamePys(pys, row.PysBox))
+                error = $"CAJA PYS no coincide: la caja {box} es la PYS {pys.Trim()}.";
             var typist = error is null
                 ? typists.FirstOrDefault(member => member.Username.Trim().Equals(document, StringComparison.OrdinalIgnoreCase)) : null;
             if (error is null && typist is null)
@@ -526,24 +605,57 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
                     else if (entry.CoordinatorUserId != coordinator) otherCoordinator++;
                 }
             }
-            if (coordinatorSet > 0 && coordinatorEventBoxes.Add(inBox[0].BoxId))
-                db.Events.Add(ProductionEvents.ForAction(ProductionEventActions.CoordinatorAssigned, changedByUserId, now,
-                    boxId: inBox[0].BoxId, targetUserId: coordinatorId));
+            // La caja guarda lo mismo (solo vacíos) para los expedientes que todavía no han llegado.
+            var boxChanged = false;
+            var boxCoordinated = false;
+            var notes = new List<string>();
+            if (stored is not null)
+            {
+                if (stored.AssignedUserId is null)
+                {
+                    stored.AssignedUserId = typist!.Id;
+                    stored.AssignedAt = now;
+                    boxChanged = true;
+                }
+                else if (inBox.Count == 0 && stored.AssignedUserId != typist!.Id) notes.Add("la caja ya tenía otro usuario y se conservó");
+                if (leader.Length > 0)
+                {
+                    if (stored.LeaderName.Trim().Length == 0) { stored.LeaderName = leader; boxChanged = true; }
+                    else if (inBox.Count == 0 && !stored.LeaderName.Trim().Equals(leader, StringComparison.OrdinalIgnoreCase))
+                        notes.Add("la caja ya tenía otro líder y se conservó");
+                }
+                if (coordinatorId is int boxCoordinator)
+                {
+                    if (stored.CoordinatorUserId is null)
+                    {
+                        stored.CoordinatorUserId = boxCoordinator;
+                        stored.CoordinatorAssignedAt = now;
+                        boxChanged = boxCoordinated = true;
+                    }
+                    else if (inBox.Count == 0 && stored.CoordinatorUserId != boxCoordinator)
+                        notes.Add("la caja ya tenía otro líder operativo y se conservó");
+                }
+                if (coordinatorSet > 0 || boxCoordinated)
+                    db.Events.Add(ProductionEvents.ForAction(ProductionEventActions.CoordinatorAssigned, changedByUserId, now,
+                        boxId: stored.Id, targetUserId: coordinatorId));
+            }
             assignedAny |= assigned > 0;
             accepted++;
 
-            var notes = new List<string>();
             if (otherUser > 0) notes.Add($"{otherUser} expedientes ya tenían otro usuario y no se tocaron");
             if (otherLeader > 0) notes.Add($"{otherLeader} expedientes ya tenían otro líder y no se tocaron");
             if (otherCoordinator > 0) notes.Add($"la caja ya tiene otro líder operativo en {otherCoordinator} expedientes");
             if (leader.Length > 0 && coordinatorId is null)
                 notes.Add($"«{leader}» no tiene cuenta de líder operativo (créala en «Referencias de líderes del Excel»); solo se guardó como texto");
-            if (assigned == 0 && leaderSet == 0 && coordinatorSet == 0) notes.Add("sin cambios: la caja ya tenía todo asignado");
+            var changed = assigned > 0 || leaderSet > 0 || coordinatorSet > 0 || boxChanged && inBox.Count == 0;
+            if (!changed) notes.Add("sin cambios: la caja ya tenía todo asignado");
             if (notes.Count > 0) warnings.Add(new(row.RowNumber, null, $"Caja {box}: {string.Join("; ", notes)}."));
-            var changed = assigned > 0 || leaderSet > 0 || coordinatorSet > 0;
+            var summary = inBox.Count == 0
+                ? "Caja sin anexos: la asignación queda en la caja para los expedientes que lleguen"
+                : $"{assigned} de {inBox.Count} expedientes asignados a {document}";
             details.Add(new(row.RowNumber, box, row.PysBox.Trim(), document, row.Name.Trim(), leader,
                 changed ? "Asignada" : "Sin cambios",
-                $"{assigned} de {inBox.Count} expedientes asignados a {document}{(notes.Count > 0 ? "; " + string.Join("; ", notes) : "")}",
+                $"{summary}{(notes.Count > 0 ? "; " + string.Join("; ", notes) : "")}",
                 assigned, leaderSet, coordinatorSet));
         }
 

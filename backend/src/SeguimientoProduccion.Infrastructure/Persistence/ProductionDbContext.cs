@@ -189,23 +189,31 @@ public sealed class ProductionDbContext(DbContextOptions<ProductionDbContext> op
             entity.Property(box => box.EmpresaId).HasColumnName("empresa_id");
             entity.Property(box => box.Code).HasColumnName("codigo").HasMaxLength(50).IsRequired();
             entity.Property(box => box.PysBox).HasColumnName("pys_box").HasMaxLength(50).IsRequired();
+            entity.Property(box => box.LeaderName).HasColumnName("leader_name").HasMaxLength(200).IsRequired();
+            entity.Property(box => box.CoordinatorUserId).HasColumnName("coordinator_user_id");
+            entity.Property(box => box.CoordinatorAssignedAt).HasColumnName("coordinator_assigned_at");
+            entity.Property(box => box.AssignedUserId).HasColumnName("assigned_user_id");
+            entity.Property(box => box.AssignedAt).HasColumnName("assigned_at");
             entity.HasIndex(box => new { box.EmpresaId, box.Code }).IsUnique();
         });
 
         modelBuilder.Entity<LoadEvidence>(entity =>
         {
-            // Vista production_load_evidence recreada sobre production_file_link (ver 14_arquitectura_dbml.sql).
+            // Vista production_load_evidence: una fila por expediente, RecordId = production_record.id
+            // (ver 19_expediente_por_caja.sql).
             entity.ToView("production_load_evidence", "dbo");
-            entity.HasKey(load => new { load.EmpresaId, load.RecordId });
+            entity.HasKey(load => load.RecordId);
             entity.HasOne<ProductionEntry>().WithOne(entry => entry.Evidence)
-                .HasPrincipalKey<ProductionEntry>(entry => new { entry.EmpresaId, entry.Id })
-                .HasForeignKey<LoadEvidence>(load => new { load.EmpresaId, load.RecordId });
+                .HasPrincipalKey<ProductionEntry>(entry => entry.RecordId)
+                .HasForeignKey<LoadEvidence>(load => load.RecordId);
         });
         modelBuilder.Entity<ProductionEntry>(entity =>
         {
-            entity.ToTable("production_record", "dbo");
+            // El disparador (20_cajas_con_lider.sql) obliga a EF a no usar OUTPUT al escribir.
+            entity.ToTable("production_record", "dbo", table => table.HasTrigger("TR_production_record_hereda_caja"));
             entity.HasKey(record => record.RecordId);
-            entity.HasAlternateKey(record => new { record.EmpresaId, record.Id });
+            // El ID se repite entre cajas: el expediente es (caja, ID).
+            entity.HasIndex(record => new { record.EmpresaId, record.BoxId, record.Id }).IsUnique();
             entity.Property(record => record.RecordId).HasColumnName("id").ValueGeneratedOnAdd();
             entity.Property(record => record.EmpresaId).HasColumnName("empresa_id");
             entity.Property(record => record.Id).HasColumnName("codigo").HasMaxLength(100).ValueGeneratedNever();
