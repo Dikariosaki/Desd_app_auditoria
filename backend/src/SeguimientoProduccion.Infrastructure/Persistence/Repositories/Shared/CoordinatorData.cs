@@ -68,6 +68,8 @@ internal sealed class CoordinatorData(ProductionDbContext db)
                     AND pr.codigo = requested.RecordId COLLATE DATABASE_DEFAULT
                 JOIN dbo.production_file_link link ON link.record_id = pr.id
                 JOIN dbo.result_file f ON f.id = link.result_file_id
+                JOIN dbo.production_box pb ON pb.id = pr.box_id
+                WHERE {LinkedFileScope.Matches("f", "link", "pb.codigo")}
                 UNION ALL
                 SELECT requested.RecordId, f.id, TRY_CONVERT(bigint, f.pages)
                 FROM OPENJSON(@records) WITH (RecordId nvarchar(250) '$.r', ResultId int '$.s') requested

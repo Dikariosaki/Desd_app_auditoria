@@ -41,15 +41,18 @@ internal sealed class QualityFiles(ProductionDbContext db)
             rows.AddRange(await db.Database.SqlQueryRaw<QualityFileRow>($"""
                 WITH Requested AS
                 (
-                    SELECT p.id AS RecordPk, p.codigo, e.ResultId
+                    SELECT p.id AS RecordPk, p.codigo, e.ResultId, b.codigo AS BoxCode
                     FROM OPENJSON(@records) WITH (Pk bigint '$') req
                     JOIN dbo.production_record p ON p.id = req.Pk AND p.empresa_id = @empresaId
+                    JOIN dbo.production_box b ON b.id = p.box_id
                     LEFT JOIN dbo.production_load_evidence e ON e.EmpresaId = p.empresa_id AND e.RecordId = p.codigo
                 ), Files AS
                 (
                     SELECT r.RecordPk, link.result_file_id AS FileId, 1 AS Linked
                     FROM Requested r
                     JOIN dbo.production_file_link link ON link.record_id = r.RecordPk
+                    JOIN dbo.result_file lf ON lf.id = link.result_file_id
+                    WHERE {LinkedFileScope.Matches("lf", "link", "r.BoxCode")}
                     UNION ALL
                     SELECT r.RecordPk, f.id, 0
                     FROM Requested r

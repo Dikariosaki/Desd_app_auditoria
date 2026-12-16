@@ -75,6 +75,7 @@ internal static class InventorySql
                     ORDER BY s.last_updated DESC, s.id DESC
                 ) latest
                 WHERE link.record_id = entry.record_pk
+                  AND {LinkedFileScope.Matches("f", "link", "entry.processing_box")}
                 ORDER BY f.id DESC
             ) auditFile
             OUTER APPLY
