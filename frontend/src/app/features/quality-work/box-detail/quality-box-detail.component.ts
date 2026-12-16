@@ -94,7 +94,7 @@ export class QualityBoxDetailComponent implements OnInit {
     const lastCompleted = tracks.filter(track => track.completedAt).sort((a, b) => b.completedAt!.localeCompare(a.completedAt!))[0];
     return [
       { label: 'Asignada', at: header?.assignedAt ?? null, user: this.assignees() || null },
-      { label: 'Abierta', at: header?.firstOpenedAt ?? null, user: earliest('openedAt', 'openedByUsername') },
+      { label: 'Abierta', at: header?.firstOpenedAt ?? null, user: earliest('openedAt', 'openedByUsername') ?? (header?.firstOpenedAt && !this.readMode() ? this.assignees() : null) },
       { label: 'Inicio procesamiento', at: header?.processingStartedAt ?? null, user: earliest('startedAt', 'startedByUsername') },
       { label: 'Finalizada', at: header?.completedAt ?? null, user: lastCompleted?.completedByUsername ?? null },
     ];

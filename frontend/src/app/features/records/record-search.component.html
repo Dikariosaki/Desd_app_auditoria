@@ -110,7 +110,11 @@
     </details>
     <p class="loading-state" role="status" aria-live="polite" *ngIf="loading()">Actualizando el inventario…</p>
     <div class="inventory-tree" *ngIf="inventory() as pageData">
-      <details class="inventory-box" *ngFor="let box of pageData.items" (toggle)="loadBox(box.processingBox)">
+      <details class="inventory-box" *ngFor="let box of pageData.items" (toggle)="box.fileCount && loadBox(box.processingBox)">
+        @if (box.fileCount === 0) {
+          <summary><span class="box-name">Caja {{ box.processingBox }}</span><span class="status-pill status-warning">Sin anexos</span><span>{{ box.assignedUsername || 'Sin usuario' }}</span></summary>
+          <p>Caja PYS {{ box.pysBox || '—' }} · Líder {{ box.leaderName || '—' }} · Líder operativo {{ box.coordinatorName || '—' }}</p>
+        } @else {
         <summary><span class="box-name">Caja: {{ box.processingBox }}</span><span>{{ box.fileCount }} expedientes</span><span class="status-pill" [class.status-warning]="box.unassignedFiles > 0" [class.status-success]="box.unassignedFiles === 0">{{ box.unassignedFiles }} sin asignar</span><span class="status-pill" [class.status-warning]="box.pendingFiles > 0" [class.status-success]="box.pendingFiles === 0">{{ box.pendingFiles }} pendientes</span><span>{{ box.pendingPages }} páginas pendientes</span><span *ngIf="box.unknownPageFiles > 0">{{ box.unknownPageFiles }} expedientes sin páginas identificadas</span></summary>
         <div class="inventory-files" *ngIf="boxFiles()[boxPageKey(box.processingBox)] as files; else filesLoading">
           <details class="inventory-file" *ngFor="let file of files.items" (toggle)="loadFile(file.key)">
@@ -127,6 +131,7 @@
           <nav class="inventory-pagination" [attr.aria-label]="'Páginas de expedientes de ' + box.processingBox" *ngIf="files.total > files.pageSize"><button type="button" [disabled]="files.page <= 1" (click)="loadBox(box.processingBox, files.page - 1)">Anterior</button><span>Página {{ files.page }} de {{ totalPages(files.total, files.pageSize) }}</span><button type="button" [disabled]="files.page * files.pageSize >= files.total" (click)="loadBox(box.processingBox, files.page + 1)">Siguiente</button></nav>
         </div>
         <ng-template #filesLoading><p class="loading-state">Cargando expedientes…</p></ng-template>
+        }
       </details>
       <p class="empty-cell" *ngIf="pageData.items.length === 0 && !loading()">No hay cajas que coincidan con estos filtros.</p>
       <nav class="inventory-pagination" aria-label="Páginas de cajas"><button type="button" [disabled]="pageData.page <= 1 || loading()" (click)="changeInventoryPage(pageData.page - 1)">Anterior</button><span>Página {{ pageData.page }} de {{ totalPages(pageData.total, pageData.pageSize) }}</span><button type="button" [disabled]="pageData.page * pageData.pageSize >= pageData.total || loading()" (click)="changeInventoryPage(pageData.page + 1)">Siguiente</button></nav>

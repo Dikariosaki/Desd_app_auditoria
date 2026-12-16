@@ -14,15 +14,19 @@ import { SkeletonComponent } from '../../shared/skeleton.component';
         <section class="kpi-block" aria-labelledby="kpi-boxes-title">
           <header class="kpi-block-head">
             <h2 id="kpi-boxes-title">Cajas</h2>
-            <span class="kpi-percent num">{{ boxesPercent() }} %</span>
+            @if (boxCatalogAvailable()) {
+              <span class="kpi-percent num">{{ boxesPercent() }} %</span>
+            }
           </header>
-          <div class="progress-bar" role="progressbar" aria-label="Avance de cajas" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="boxesPercent()">
-            <span [style.width.%]="boxesPercent()"></span>
-          </div>
+          @if (boxCatalogAvailable()) {
+            <div class="progress-bar" role="progressbar" aria-label="Avance de cajas" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="boxesPercent()">
+              <span [style.width.%]="boxesPercent()"></span>
+            </div>
+          }
           <dl class="kpi-row">
-            <div><dt>Total</dt><dd class="num">{{ n(m.totalBoxes) }}</dd></div>
+            <div><dt>Total</dt><dd class="num">{{ boxCatalogAvailable() ? n(m.totalBoxes) : 'No disponible' }}</dd></div>
             <div class="kpi--success"><dt>Realizadas</dt><dd class="num">{{ n(m.completedBoxes) }}</dd></div>
-            <div class="kpi--warning"><dt>Pendientes</dt><dd class="num">{{ n(m.pendingBoxes) }}</dd></div>
+            <div class="kpi--warning"><dt>Pendientes</dt><dd class="num">{{ boxCatalogAvailable() ? n(m.pendingBoxes) : 'No disponible' }}</dd></div>
           </dl>
         </section>
         <section class="kpi-block" aria-labelledby="kpi-files-title">
@@ -49,8 +53,12 @@ import { SkeletonComponent } from '../../shared/skeleton.component';
 })
 export class CoordinatorKpisComponent {
   readonly metrics = input<CoordinatorDashboardMetrics | null>(null);
+  readonly boxCatalogAvailable = input(true);
   readonly loading = input(false);
   readonly n = formatNumber;
-  readonly boxesPercent = computed(() => percent(this.metrics()?.completedBoxes, this.metrics()?.totalBoxes));
+  readonly boxesPercent = computed(() => {
+    const metrics = this.metrics();
+    return metrics ? percent(metrics.totalBoxes - metrics.pendingBoxes, metrics.totalBoxes) : 0;
+  });
   readonly recordsPercent = computed(() => percent(this.metrics()?.processedRecords, this.metrics()?.totalRecords));
 }

@@ -135,7 +135,11 @@ export interface ProductionRecord {
   processingMinutes: number | null;
 }
 
-export interface ProductionInventoryBox { processingBox: string; fileCount: number; unassignedFiles: number; pendingFiles: number; pendingPages: number; unknownPageFiles: number; completed: boolean; }
+export interface ProductionInventoryBox {
+  processingBox: string; fileCount: number; unassignedFiles: number; pendingFiles: number;
+  pendingPages: number; unknownPageFiles: number; completed: boolean;
+  pysBox?: string | null; leaderName?: string | null; coordinatorName?: string | null; assignedUsername?: string | null;
+}
 export interface ProductionInventoryBoxPage {
   items: ProductionInventoryBox[];
   page: number;
@@ -195,7 +199,7 @@ export interface QualityWorkPage {
 
 export interface QualityBoxSummary {
   boxCode: string; recordCount: number; fileCount: number; totalPages: number; assignedAt: string | null;
-  state: 'pending' | 'open' | 'in-progress' | 'completed'; firstOpenedAt: string | null; lastOpenedAt: string | null;
+  state: 'pending' | 'empty' | 'open' | 'in-progress' | 'completed'; firstOpenedAt: string | null; lastOpenedAt: string | null;
   processingStartedAt: string | null; completedAt: string | null; hasInvalidFormat: boolean; lowDpiCount: number;
   approvedDpiOverridesCount: number; canClose: boolean; recordKeys: number[];
 }

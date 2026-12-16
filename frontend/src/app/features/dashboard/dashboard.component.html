@@ -31,7 +31,8 @@
   }
 
   @if (canViewCoordinatorDashboard()) {
-    <app-coordinator-kpis [metrics]="kpis()" [loading]="metricsLoading() || (!kpis() && !!pending().dashboard)" />
+    <app-coordinator-kpis [metrics]="kpis()" [boxCatalogAvailable]="coordinatorMetrics() !== null"
+      [loading]="metricsLoading() || (!kpis() && !!pending().dashboard)" />
   }
 
   <details class="filter-disclosure card">
@@ -148,7 +149,7 @@
             <th scope="col">Estado</th><th scope="col" class="num">Expedientes proc. / total</th><th scope="col" class="num">Páginas proc. / total</th>
             <th scope="col" class="num">Con predicción</th><th scope="col" class="num">Duplicados</th></tr></thead>
           <tbody>
-            @for (result of data.recent; track result.resultId) {
+            @for (result of data.recent; track result.resultId + ':' + result.collectionId) {
               <tr><th scope="row"><span class="code">{{ result.collectionId }}</span></th>
                 <td>{{ result.username }}</td><td class="nowrap num">{{ formatDateTime(result.createdAt) }}</td>
                 <td><app-status-badge [kind]="result.status === 'FAILED' ? 'blocked' : result.status === 'COMPLETED' ? 'completed' : 'in-progress'"
@@ -178,13 +179,16 @@
       <header class="card-head">
         <div>
           <h2 id="inventory-heading">Detalle del inventario</h2>
-          <p class="card-sub">Selecciona una caja para ver sus expedientes, metadatos y validaciones de calidad.</p>
+          <p class="card-sub">Selecciona una caja para ver sus expedientes o la asignación de una caja sin anexos.</p>
         </div>
         <div class="card-actions" role="group" aria-label="Acciones del inventario">
           <div class="segmented" role="group" aria-label="Estado de la caja">
             <button type="button" [attr.aria-pressed]="boxState === ''" (click)="boxState = ''; load()">Todas</button>
             <button type="button" [attr.aria-pressed]="boxState === 'completed'" (click)="filterBoxes('completed')">Realizadas</button>
             <button type="button" [attr.aria-pressed]="boxState === 'pending'" (click)="filterBoxes('pending')">Pendientes</button>
+            @if (canViewCoordinatorDashboard()) {
+              <button type="button" [attr.aria-pressed]="boxState === 'empty'" (click)="filterBoxes('empty')">Sin anexos</button>
+            }
           </div>
           <label class="page-size-field">Filas
             <select [ngModel]="pageSize" (ngModelChange)="changePageSize($event)" aria-label="Filas por página">
@@ -207,8 +211,13 @@
             @for (box of stock.items; track box.processingBox) {
               <button class="box-toggle" type="button" (click)="toggleBox(box.processingBox)" [attr.aria-expanded]="expandedBox() === box.processingBox">
                 <strong class="code">{{ box.processingBox }}</strong>
-                <app-status-badge [kind]="box.completed ? 'completed' : 'pending'" [label]="box.completed ? 'Realizada' : 'Pendiente'" />
-                <small class="num">{{ formatNumber(box.fileCount) }} expedientes<span *ngIf="isCoordinator() && box.unassignedFiles"> · {{ formatNumber(box.unassignedFiles) }} sin asignar</span></small>
+                @if (box.fileCount === 0) {
+                  <app-status-badge kind="empty" />
+                  <small>{{ box.leaderName || box.coordinatorName || 'Sin líder' }} · {{ box.assignedUsername || 'Sin usuario' }}</small>
+                } @else {
+                  <app-status-badge [kind]="box.completed ? 'completed' : 'pending'" [label]="box.completed ? 'Realizada' : 'Pendiente'" />
+                  <small class="num">{{ formatNumber(box.fileCount) }} expedientes<span *ngIf="isCoordinator() && box.unassignedFiles"> · {{ formatNumber(box.unassignedFiles) }} sin asignar</span></small>
+                }
               </button>
             } @empty {
               <app-empty-state title="No hay cajas para estos filtros" text="Ajusta la búsqueda o el estado de la caja." actionLabel="Limpiar filtros" (action)="clearFilters()" />
@@ -226,11 +235,20 @@
           @if (expandedBox(); as box) {
             <div class="box-detail-head">
               <h3 id="selected-box" class="code">{{ box }}</h3>
-              @if (isCoordinator()) {
+              @if (isCoordinator() && !emptyBox()) {
                 <a class="btn btn-ghost btn-sm" [href]="boxUrl(box)" target="_blank" rel="noopener"
                   title="Abre el detalle de la caja en una pestaña nueva (modo lectura)">Ver detalle de calidad ↗</a>
               }
             </div>
+            @if (emptyBox(); as assignment) {
+              <p class="card-sub">Caja sin anexos. La asignación está registrada en la caja.</p>
+              <dl class="metadata-grid">
+                <div><dt>Caja PYS</dt><dd>{{ assignment.pysBox || 'Sin dato' }}</dd></div>
+                <div><dt>Líder</dt><dd>{{ assignment.leaderName || 'Sin asignar' }}</dd></div>
+                <div><dt>Líder operativo</dt><dd>{{ assignment.coordinatorName || 'Sin asignar' }}</dd></div>
+                <div><dt>Usuario asignado</dt><dd>{{ assignment.assignedUsername || 'Sin asignar' }}</dd></div>
+              </dl>
+            }
             @if (pending().files && !filePage()) { <app-skeleton [rows]="5" [columns]="6" label="Cargando expedientes…" /> }
             <ng-container *ngTemplateOutlet="batchStatus; context: { $implicit: 'files', skipLoading: true }"></ng-container>
             @if (filePage(); as files) {

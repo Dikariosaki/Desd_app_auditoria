@@ -66,7 +66,7 @@ export class DashboardComponent implements OnInit {
     if (metrics || !this.metricsFallback()) return metrics;
     const stock = this.inventory();
     return stock ? {
-      totalBoxes: stock.total, completedBoxes: stock.completedBoxes, pendingBoxes: stock.total - stock.completedBoxes,
+      totalBoxes: 0, completedBoxes: stock.completedBoxes, pendingBoxes: 0,
       totalFiles: stock.totalFiles, processedFiles: stock.processedFiles, pendingFiles: stock.totalFiles - stock.processedFiles,
       processedPages: stock.processedPages, totalPages: stock.totalPages, externallyCompletedFiles: 0,
       totalRecords: stock.totalFiles, processedRecords: stock.processedFiles, pendingRecords: stock.totalFiles - stock.processedFiles,
@@ -84,6 +84,8 @@ export class DashboardComponent implements OnInit {
   readonly errors = signal<Partial<Record<Batch, string>>>({});
   readonly lastUpdated = signal<Date | null>(null);
   readonly expandedBox = signal<string | null>(null);
+  readonly emptyBox = computed(() => this.inventory()?.items.find(
+    box => box.processingBox === this.expandedBox() && box.fileCount === 0));
   /** Expediente (caja + ID) abierto en el detalle de archivos. */
   readonly expandedFileKey = signal<number | null>(null);
   /** ID visible del expediente abierto. */
@@ -130,7 +132,7 @@ export class DashboardComponent implements OnInit {
       query: this.query.trim() || undefined,
       processingBox: this.processingBox.trim() || undefined,
       loadStatus: this.loadStatus || undefined,
-      boxState: this.boxState || undefined,
+      boxState: this.boxState === 'empty' ? undefined : this.boxState || undefined,
       assignmentState: 'all',
       reviewState: 'all',
     };
@@ -146,7 +148,7 @@ export class DashboardComponent implements OnInit {
       }
       this.request('dashboard', forkJoin({
         overview: this.api.productionOverview(query),
-        inventory: this.api.productionInventory({ ...query, page: 1, pageSize: this.pageSize }),
+        inventory: this.api.productionInventory({ ...query, boxState: this.boxState || undefined, page: 1, pageSize: this.pageSize }),
       }), data => {
         this.overview.set(data.overview);
         this.inventory.set(data.inventory);
@@ -166,7 +168,7 @@ export class DashboardComponent implements OnInit {
     this.load();
   }
 
-  /** KPIs use the coordinator endpoint (quality user and date filters; the API scopes a coordinator to their own boxes); falls back to inventory totals. */
+  /** El inventario de respaldo no incluye cifras de planimetría. */
   private loadCoordinatorMetrics(): void {
     this.metricsRequest?.unsubscribe();
     this.metricsLoading.set(true);
@@ -196,6 +198,8 @@ export class DashboardComponent implements OnInit {
   }
 
   viewBoxFiles(box: string): void {
+    this.boxState = '';
+    this.query = this.loadStatus = '';
     this.processingBox = box;
     this.load();
     setTimeout(() => document.getElementById('inventory-heading')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
@@ -233,7 +237,7 @@ export class DashboardComponent implements OnInit {
   changeBoxes(page: number): void {
     if (this.pending().boxes || !this.inventory() || page < 1) return;
     this.closeBox();
-    this.request('boxes', this.api.productionInventory({ ...this.activeQuery, page, pageSize: this.pageSize }), data => {
+    this.request('boxes', this.api.productionInventory({ ...this.activeQuery, boxState: this.boxState || undefined, page, pageSize: this.pageSize }), data => {
       if (page > 1 && !data.items.length) {
         this.load();
         return;
@@ -247,7 +251,7 @@ export class DashboardComponent implements OnInit {
     this.closeBox();
     if (wasOpen) return;
     this.expandedBox.set(box);
-    this.loadBox(1);
+    if (!this.emptyBox()) this.loadBox(1);
   }
 
   loadBox(page: number): void {
