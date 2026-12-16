@@ -7,7 +7,7 @@ namespace SeguimientoProduccion.Api.Services;
 internal static class BoxReportSpreadsheet
 {
     private static readonly string[] Headers =
-        ["Caja PROC", "Caja PYS", "Estado", "Cant carpeta", "Carpetas pendientes", "TT imágenes", "Fecha cierre", "Supervisor", "Funcionario"];
+        ["Caja PROC", "Caja PYS", "Estado", "Cant carpeta", "Carpetas pendientes", "TT imágenes", "Fecha cierre", "Supervisor", "Funcionario", "Origen"];
 
     public static byte[] Create(IReadOnlyList<BoxReportRow> rows)
     {
@@ -38,6 +38,7 @@ internal static class BoxReportSpreadsheet
             }
             sheet.Cell(line, 8).SetValue(row.Supervisor);
             sheet.Cell(line, 9).SetValue(row.Officials);
+            sheet.Cell(line, 10).SetValue(row.Origin);
         }
         sheet.SheetView.FreezeRows(1);
         sheet.Columns().AdjustToContents(8, 48);

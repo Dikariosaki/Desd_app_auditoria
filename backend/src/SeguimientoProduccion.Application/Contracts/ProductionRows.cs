@@ -255,7 +255,8 @@ public sealed record InventoryExportRow(bool BoxCompleted, bool FileProcessed, s
 
 /// <summary>Una caja del reporte de cajas procesadas y faltantes (dbo.sp_reporte_cajas).</summary>
 public sealed record BoxReportRow(string ProcessingBox, string PysBox, string Status, int Folders, int PendingFolders,
-    long TotalImages, DateOnly? ClosedOn, string Supervisor, string Officials);
+    long TotalImages, DateOnly? ClosedOn, string Supervisor, string Officials,
+    string Origin = "Inventario");
 
 public sealed record UnlinkedAuditFile(int FileId, int ResultId, string FileName, string CollectionId,
     int Pages, DateTime CreatedAt, int TotalCount);
