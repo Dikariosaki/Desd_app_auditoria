@@ -15,10 +15,10 @@
     </div>
     <div class="nav-group" *ngIf="isGlobalAdmin()">
       <p class="nav-label">Plataforma</p>
-      <a title="Productos" aria-label="Productos" routerLink="/plataforma" routerLinkActive="active" ariaCurrentWhenActive="page"
+      <a title="Empresas" aria-label="Empresas" routerLink="/plataforma" routerLinkActive="active" ariaCurrentWhenActive="page"
         [routerLinkActiveOptions]="{ exact: true }" (click)="closeMobileNavigation()">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18M5 21V5l7-3 7 3v16M9 8h1m4 0h1m-6 4h1m4 0h1m-6 4h1m4 0h1" /></svg>
-        <span *ngIf="!collapsed">Productos</span>
+        <span *ngIf="!collapsed">Empresas</span>
       </a>
       <a title="Usuarios" aria-label="Usuarios" routerLink="/plataforma/usuarios" routerLinkActive="active" ariaCurrentWhenActive="page" (click)="closeMobileNavigation()">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6m2 3a5 5 0 0 1 3 4v2"/></svg>
@@ -51,10 +51,10 @@
   </nav>
 </ng-template>
 
-<div [class.app-shell]="user()">
+<div [class.app-shell]="user()" [class.focus-layout]="focusLayout()">
   <a *ngIf="user()" class="skip-link" href="#main-content" (click)="$event.preventDefault(); mainContent.focus()">Saltar al contenido</a>
   <header class="topbar" *ngIf="user() as account">
-    <button #mobileMenuButton class="mobile-menu-toggle" type="button" aria-label="Abrir navegación"
+    <button *ngIf="!focusLayout()" #mobileMenuButton class="mobile-menu-toggle" type="button" aria-label="Abrir navegación"
       aria-controls="mobile-navigation" [attr.aria-expanded]="mobileNavigationOpen()" (click)="openMobileNavigation()">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
     </button>
@@ -67,14 +67,15 @@
       <span class="account-avatar" aria-hidden="true">{{ account.username.slice(0, 1).toUpperCase() }}</span>
       <span class="account-details"><strong>{{ account.username }}</strong><span class="role-badge" [attr.data-role]="role().key" [attr.title]="role().hint">{{ role().label }}</span></span>
       <button type="button" class="logout-button" (click)="logout()">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 17l5-5-5-5m5 5H3m10-9h5a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3h-5" /></svg>
+        <img *ngIf="focusLayout(); else logoutIcon" src="icons/plataforma/logout.svg" alt="" width="18" height="18">
+        <ng-template #logoutIcon><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 17l5-5-5-5m5 5H3m10-9h5a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3h-5" /></svg></ng-template>
         <span>Cerrar sesión</span>
       </button>
     </div>
   </header>
 
   <div [class.app-body]="user()" [class.sidebar-collapsed]="sidebarCollapsed()">
-    <aside *ngIf="user()" class="sidebar" [class.is-collapsed]="sidebarCollapsed()" aria-label="Navegación">
+    <aside *ngIf="user() && !focusLayout()" class="sidebar" [class.is-collapsed]="sidebarCollapsed()" aria-label="Navegación">
       <button class="sidebar-toggle" type="button" (click)="toggleSidebar()"
         [attr.aria-label]="sidebarCollapsed() ? 'Expandir menú lateral' : 'Contraer menú lateral'"
         [attr.title]="sidebarCollapsed() ? 'Expandir menú lateral' : 'Contraer menú lateral'">
@@ -94,7 +95,14 @@
           <h1>{{ sectionTitle() }}</h1>
         </header>
         <router-outlet />
-        <footer *ngIf="user()" class="app-footer">DESD <span aria-hidden="true">·</span> Seguimiento de producción <span aria-hidden="true">·</span> Colombia</footer>
+        <footer *ngIf="user() && !focusLayout()" class="app-footer">DESD <span aria-hidden="true">·</span> Seguimiento de producción <span aria-hidden="true">·</span> Colombia</footer>
+        <footer *ngIf="focusLayout()" class="focus-footer">
+          <a class="users-pill" routerLink="/plataforma/usuarios">
+            <img src="icons/plataforma/users.svg" alt="" width="20" height="20">
+            <span>Usuarios</span>
+          </a>
+          <span>Zona horaria Colombia</span>
+        </footer>
       </div>
     </main>
   </div>

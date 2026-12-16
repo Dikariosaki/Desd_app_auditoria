@@ -29,7 +29,7 @@ export const routes: Routes = [
     }],
   },
   { path: '', pathMatch: 'full', redirectTo: 'produccion' },
-  { path: 'plataforma', canActivate: [requireAccess], title: 'Productos', data: { superAdmin: true },
+  { path: 'plataforma', canActivate: [requireAccess], title: 'Empresas', data: { superAdmin: true, customHeading: true, focusLayout: true },
     loadComponent: () => import('./features/companies/companies.component').then(module => module.CompaniesComponent) },
   { path: 'plataforma/usuarios', canActivate: [requireAccess], title: 'Usuarios', data: { superAdmin: true },
     loadComponent: () => import('./features/admin/tenant-users.component').then(module => module.TenantUsersComponent) },

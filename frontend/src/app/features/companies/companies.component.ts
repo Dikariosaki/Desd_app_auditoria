@@ -1,6 +1,6 @@
 import { ToastService } from '../../shared/toast.service';
 import { CommonModule } from '@angular/common';
-import { Component, inject, signal } from '@angular/core';
+import { Component, ElementRef, ViewChild, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Router, RouterLink } from '@angular/router';
@@ -13,9 +13,10 @@ import { Company, CompanySettings, UserAccount } from '../../core/models';
   standalone: true,
   imports: [CommonModule, FormsModule, RouterLink],
   templateUrl: './companies.component.html',
-  styleUrl: './companies.component.scss',
 })
 export class CompaniesComponent {
+  @ViewChild('formDialog', { static: true }) private formDialog?: ElementRef<HTMLDialogElement>;
+  readonly formOpen = signal(false);
   private readonly api = inject(ApiService);
   private readonly toast = inject(ToastService);
   private readonly auth = inject(AuthService);
@@ -55,6 +56,11 @@ export class CompaniesComponent {
     });
   }
 
+  create(): void {
+    this.reset();
+    this.openForm();
+  }
+
   edit(company: Company): void {
     this.editing.set(company);
     this.name = company.nombre;
@@ -66,6 +72,24 @@ export class CompaniesComponent {
     this.active = company.isActive;
     this.error.set('');
     this.message.set('');
+    this.openForm();
+  }
+
+  closeForm(): void {
+    if (this.saving()) return;
+    this.formDialog?.nativeElement.close?.();
+    this.formClosed();
+  }
+
+  formClosed(): void {
+    this.formOpen.set(false);
+    this.reset();
+  }
+
+  private openForm(): void {
+    this.formOpen.set(true);
+    const dialog = this.formDialog?.nativeElement;
+    if (dialog && !dialog.open) dialog.showModal?.();
   }
 
   reset(): void {
@@ -103,9 +127,9 @@ export class CompaniesComponent {
       next: company => {
         this.companies.update(rows => [...rows.filter(row => row.id !== company.id), company]
           .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')));
-        this.reset();
-        this.toast.success(editing ? `Cambios guardados para ${company.nombre}.` : `Producto ${company.nombre} creado.`);
+        this.toast.success(editing ? `Cambios guardados para ${company.nombre}.` : `Empresa ${company.nombre} creada.`);
         this.saving.set(false);
+        this.closeForm();
       },
       error: error => { this.saving.set(false); this.fail(error); },
     });
@@ -117,7 +141,7 @@ export class CompaniesComponent {
     this.api.updateCompany(company.id, { ...company, isActive: !company.isActive }).subscribe({
       next: saved => {
         this.companies.update(rows => rows.map(row => row.id === saved.id ? saved : row));
-        this.toast.success(`Producto ${saved.isActive ? 'activado' : 'desactivado'}.`);
+        this.toast.success(`Empresa ${saved.isActive ? 'activada' : 'desactivada'}.`);
         this.busyCompanyId.set(null);
       },
       error: error => { this.busyCompanyId.set(null); this.fail(error); },

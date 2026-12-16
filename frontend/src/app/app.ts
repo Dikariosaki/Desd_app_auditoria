@@ -38,6 +38,9 @@ export class App {
     initialValue: this.route.snapshot.firstChild?.title,
   });
   readonly customHeading = toSignal(this.navigated.pipe(map(() => this.route.firstChild?.snapshot.data['customHeading'] === true)));
+  private readonly focusRoute = toSignal(this.navigated.pipe(map(() => this.route.firstChild?.snapshot.data['focusLayout'] === true)));
+  /** Sidebar-less layout for the global admin landing; a super admin inside a company keeps the menu. */
+  readonly focusLayout = computed(() => !!this.focusRoute() && this.isGlobalAdmin());
 
   constructor() {
     this.navigated.pipe(takeUntilDestroyed()).subscribe(() => this.closeMobileNavigation());

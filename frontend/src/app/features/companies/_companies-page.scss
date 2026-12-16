@@ -1,0 +1,88 @@
+// Diseño Figma «Empresas» del administrador global.
+.focus-layout {
+  --primary: #00288e;
+  --primary-ink: #001f70;
+  --ink: #1a1b22;
+  --muted-ink: #444653;
+  --border: #c4c5d5;
+  background: #fbf8ff;
+
+  .topbar { position: static; inline-size: min(100% - 4rem, 72rem); min-block-size: 0; margin-inline: auto; padding: 1.5rem 0 0; background: transparent; border: 0; }
+  .brand { gap: .5rem; }
+  .brand-mark { inline-size: 2.25rem; border-radius: .75rem; font-family: Mulish, inherit; font-size: 1rem; font-weight: 600; }
+  .brand-copy strong { font-weight: 600; letter-spacing: 0; }
+  .brand-copy > span { font-size: .75rem; }
+  .account-menu { gap: .5rem; }
+  .account-avatar { inline-size: 2rem; background: #e8e7f1; color: var(--primary); font-size: .75rem; }
+  .account-details strong, .account-details .role-badge { padding: 0; background: none; font-size: .75rem !important; }
+  .account-details .role-badge { color: var(--muted-ink) !important; font-weight: 400; }
+  .logout-button { min-block-size: 2.25rem; margin-inline-start: .5rem; border-color: var(--border); border-radius: .75rem; font-size: .75rem; }
+
+  .app-body { display: flex; flex-direction: column; }
+  main { display: flex; flex: 1; flex-direction: column; }
+  .main-inner { display: flex; flex: 1; flex-direction: column; inline-size: min(100% - 4rem, 72rem); padding: 2rem 0 1.5rem; }
+  app-companies { display: flex; flex: 1; flex-direction: column; justify-content: center; }
+}
+
+.focus-footer {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; padding-block-start: 1.5rem; color: var(--muted-ink); font-size: .75rem;
+
+  .users-pill { display: inline-flex; align-items: center; gap: .5rem; min-block-size: 2.625rem; padding-inline: 1.0625rem; border: 1px solid var(--border); border-radius: 999px; background: #fff; box-shadow: 0 1px 2px #0000000d; color: var(--ink); font-size: .875rem; font-weight: 600; text-decoration: none; }
+}
+
+.companies-page {
+  display: flex; flex-direction: column; align-items: center; gap: 2rem; inline-size: 100%;
+  font-family: 'Instrument Sans', Inter, 'Segoe UI', Arial, sans-serif;
+
+  h1, h2 { margin: 0; font-family: Mulish, Inter, 'Segoe UI', Arial, sans-serif; overflow-wrap: anywhere; }
+
+  .companies-header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 1rem; inline-size: min(100%, 50rem); }
+  .companies-title h1 { font-size: 2.25rem; line-height: 2.75rem; letter-spacing: -.5px; }
+  .companies-title p { margin: .25rem 0 0; color: var(--muted-ink); font-size: .875rem; }
+  .companies-toolbar { display: flex; align-items: center; gap: .75rem; margin-inline-start: auto; }
+  .company-total { color: var(--muted-ink); font-size: .75rem; }
+  .refresh-button, .create-button { display: inline-flex; align-items: center; gap: .5rem; min-block-size: 2.5rem; border: 0; border-radius: .75rem; font-size: .875rem; font-weight: 600; cursor: pointer; }
+  .refresh-button { padding-inline: .5rem; background: transparent; color: var(--primary); }
+  .create-button { padding-inline: 1.25rem; background: var(--primary); color: #fff; }
+
+  .company-grid { display: flex; flex-wrap: wrap; justify-content: center; gap: 2rem; max-inline-size: 64rem; inline-size: 100%; }
+  .company-card { display: flex; flex-direction: column; justify-content: space-between; gap: 1.5rem; inline-size: min(100%, 24rem); min-block-size: 24rem; padding: 2rem; border: 1px solid var(--border); border-radius: 1.5rem; background: #fff; box-shadow: 0 1px 2px #0000000d; }
+  .company-card-heading { display: flex; align-items: flex-start; justify-content: space-between; }
+  .company-mark { display: grid; place-items: center; inline-size: 3.5rem; aspect-ratio: 1; border-radius: 1rem; background: #f4f2fc; color: var(--primary); font-family: Mulish, inherit; font-size: 1.375rem; font-weight: 700; }
+  .status-chip { padding: .25rem .75rem; border-radius: 999px; background: #ecfdf5; color: #065f46; font-size: .75rem; font-weight: 600; }
+  .status-chip.inactive { background: #f4f2fc; color: var(--muted-ink); }
+  .company-identity { display: grid; gap: .5rem; min-inline-size: 0; overflow-wrap: anywhere; color: var(--muted-ink); font-size: .875rem; }
+  .company-identity h2 { color: var(--ink); font-size: 1.75rem; line-height: 2.125rem; }
+  .company-identity p { margin: 0; }
+  .company-identity .company-code { font-family: 'Source Code Pro', Consolas, monospace; font-size: .75rem; font-weight: 500; }
+  .company-actions { display: flex; justify-content: space-between; padding-block-start: 1.5rem; border-block-start: 1px solid #eeedf7; }
+  .card-action { display: grid; place-items: center; inline-size: 2.75rem; block-size: 2.75rem; padding: 0; border: 0; border-radius: 1rem; background: #f4f2fc; color: var(--muted-ink); cursor: pointer; }
+  .card-action svg { fill: none; stroke: currentColor; stroke-width: 1.8; }
+  .card-action.enter { background: var(--primary); }
+
+  .company-dialog {
+    inline-size: min(40rem, calc(100vw - 2rem)); max-block-size: calc(100dvh - 2rem); padding: 2rem; border: 1px solid var(--border); border-radius: 1.5rem; color: var(--ink); overflow-y: auto;
+
+    &::backdrop { background: rgb(26 27 34 / 45%); }
+    .eyebrow { margin: 0; color: var(--primary); font-size: .75rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+    .muted { margin: .25rem 0 1rem; }
+    fieldset { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem 1rem; }
+    fieldset > div { min-inline-size: 0; }
+    .wide { grid-column: 1 / -1; }
+    .hint { margin: .35rem 0 0; font-size: .82rem; }
+    .checkbox { display: flex; align-items: center; gap: .5rem; }
+    .checkbox input { inline-size: 1.125rem; min-block-size: 1.125rem; accent-color: var(--primary); }
+    .form-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .75rem; margin-block-start: 1.25rem; }
+  }
+}
+
+@media (max-width: 39rem) {
+  .focus-layout {
+    .topbar, .main-inner { inline-size: calc(100% - 1.5rem); }
+  }
+  .companies-page .company-dialog {
+    padding: 1.25rem;
+    fieldset { grid-template-columns: minmax(0, 1fr); }
+    .wide { grid-column: auto; }
+  }
+}
