@@ -106,6 +106,7 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
             FROM #own_records record
             JOIN dbo.production_file_link link ON link.record_id = record.record_pk
             JOIN dbo.result_file f ON f.id = link.result_file_id
+            WHERE {LinkedFileScope.Matches("f", "link", "record.processing_box")}
             UNION ALL
             SELECT record.id, record.assigned_user_id, record.assigned_at, record.work_completed_at,
                    record.work_completed_by_user_id, rf.FileId, rf.Pages

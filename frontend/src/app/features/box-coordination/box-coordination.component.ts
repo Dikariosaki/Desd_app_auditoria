@@ -36,6 +36,7 @@ export class BoxCoordinationComponent {
   readonly loading = signal(false);
   readonly busy = signal(false);
   readonly excelOpen = signal(false);
+  readonly loadedOpen = signal(false);
   readonly error = signal('');
   readonly outcomes = signal<BoxAssignmentOutcome[]>([]);
   readonly n = formatNumber;

@@ -25,29 +25,32 @@
 .admin-section form { margin: 0; }
 .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr)); align-items: end; gap: .75rem; margin-block: .75rem 1rem; }
 .form-grid > div { min-inline-size: 0; }
+.mapping-form { display: grid; grid-template-columns: 1fr 1fr auto; align-items: end; gap: .75rem; margin-block: .75rem 1rem; }
+.mapping-field { display: grid; gap: .3rem; min-inline-size: 0; font-size: .78rem; font-weight: 600; }
 .section-head { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; }
 .section-actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; gap: .5rem; }
 .section-head .eyebrow { margin: 0 0 .2rem; color: var(--primary); font-size: .72rem; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; }
 .section-description { margin: .22rem 0 0; color: var(--muted-ink); font-size: .84rem; }
-.refresh-button { flex: 0 0 auto; inline-size: auto; }
-.create-user-button { flex: 0 0 auto; inline-size: auto; }
+.refresh-button, .create-user-button { flex: 0 0 auto; inline-size: auto; }
 .danger { background: #fce8e6; color: #8c1d18; }
 .danger:hover { background: #f7d8d5; }
 .mapping-list, .team-list ul { display: grid; gap: .35rem; margin: .8rem 0 0; padding: 0; list-style: none; }
 .mapping-list li, .team-list li { display: flex; align-items: center; justify-content: space-between; gap: .8rem; min-block-size: 2.5rem; padding: .45rem .2rem; border-block-end: 1px solid var(--border); font-size: .87rem; }
-.mapping-list strong { color: var(--ink-soft); font-weight: 600; text-align: end; }
-.team-list { margin-block-start: 1rem; }
-.add-team-user { display: grid; gap: .5rem; margin-block-start: 1rem; }
+.mapping-list strong { flex: 1; color: var(--ink-soft); font-weight: 600; text-align: end; }
+.mapping-actions { display: flex; gap: .4rem; }
+.is-editing { background: var(--surface); }
+.team-list, .add-team-user { margin-block-start: 1rem; }
+.add-team-user { display: grid; gap: .5rem; }
 .loading-state, .empty-state { margin-block-start: .7rem; font-size: .87rem; }
 .empty-state { background: var(--surface); }
 .feedback { margin: 0; }
 
 @media (max-width: 55rem) {
+  .mapping-form { grid-template-columns: 1fr; }
   .admin-grid > details { grid-column: 1 / -1; }
   .account-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 38rem) {
-  .refresh-button { inline-size: auto; }
   .section-head { flex-wrap: wrap; }
   .section-actions { inline-size: 100%; }
   .section-actions button { flex: 1 1 auto; }

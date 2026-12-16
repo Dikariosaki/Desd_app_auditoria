@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SeguimientoProduccion.Api.Contracts;
+using SeguimientoProduccion.Api.Services;
 using SeguimientoProduccion.Application.Services;
 using SeguimientoProduccion.Domain;
 
@@ -67,6 +68,68 @@ public sealed class AdminController(AuthenticationService authentication, Produc
         return Created($"/api/admin/users/{user.Id}", ToSafeUser(user));
     }
 
+    [HttpGet("users/template")]
+    public IActionResult UsersTemplate(UserSpreadsheetReader reader) =>
+        File(reader.CreateTemplate(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "plantilla-usuarios.xlsx");
+
+    /// <summary>
+    /// Crea cuentas desde un Excel (USUARIO, ROL). La contraseña inicial es el rol seguido del usuario: digitador1007106371 o lider1234…
+    /// Cada fila es independiente: las que ya existen o tienen datos inválidos se rechazan con su motivo.
+    /// </summary>
+    [HttpPost("users/import-excel")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(ProductionSpreadsheetReader.MaximumFileBytes + 1024 * 1024)]
+    public async Task<IActionResult> ImportUsers(IFormFile? file, UserSpreadsheetReader reader, [FromQuery] int? empresaId,
+        CancellationToken cancellationToken)
+    {
+        if (file is null || file.Length == 0) return BadRequest(new { error = "Selecciona un archivo .xlsx." });
+        if (!Path.GetExtension(file.FileName).Equals(".xlsx", StringComparison.OrdinalIgnoreCase))
+            return BadRequest(new { error = "Solo se admiten archivos .xlsx." });
+        if (file.Length > ProductionSpreadsheetReader.MaximumFileBytes)
+            return BadRequest(new { error = "El archivo supera el límite de 10 MB." });
+        var globalAdmin = User.FindFirstValue("global_admin") == "true";
+        if (globalAdmin ? empresaId is null or <= 0 : empresaId is not null)
+            return globalAdmin ? BadRequest(new { error = "Selecciona la empresa de los usuarios." }) : Forbid();
+        SpreadsheetParseResult<UserSpreadsheetRow> parsed;
+        try
+        {
+            await using var stream = file.OpenReadStream();
+            using var workbook = new ClosedXML.Excel.XLWorkbook(stream);
+            parsed = reader.Read(workbook);
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or InvalidDataException)
+        {
+            return BadRequest(new { error = "No se pudo leer el libro. Usa un archivo .xlsx válido." });
+        }
+        if (parsed.Errors.Count > 0) return UnprocessableEntity(new Application.Contracts.AssignmentImportSummary(0, parsed.Errors.Count, parsed.Errors));
+        if (parsed.Rows.Count == 0) return BadRequest(new { error = "La hoja no contiene filas de datos." });
+
+        var errors = new List<Application.Contracts.ImportRowError>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var created = 0;
+        foreach (var row in parsed.Rows)
+        {
+            var username = row.Username.Trim();
+            var role = UserSpreadsheetReader.ParseRole(row.Role);
+            string? error = null;
+            if (row.HasFormula) error = "No se admiten fórmulas; pega los valores antes de cargar el archivo.";
+            else if (username.Length is 0 or > 250) error = "El usuario es obligatorio y no puede superar 250 caracteres.";
+            else if (role is null) error = "ROL debe ser Digitador o Líder.";
+            else if (role.Value.PasswordPrefix.Length + username.Length < 12)
+                error = $"La contraseña inicial ({role.Value.PasswordPrefix}{username}) tiene menos de 12 caracteres; créala a mano con una contraseña más larga.";
+            else if (!seen.Add(username)) error = "El usuario está repetido en el archivo.";
+            else if (await authentication.FindUserByUsernameAsync(username, cancellationToken) is not null) error = "Ese usuario ya existe.";
+            if (error is not null) { errors.Add(new(row.RowNumber, username, error)); continue; }
+
+            var draft = new AppUser { Username = username, Role = role!.Value.Role, IsAdmin = false, IsActive = true };
+            var password = role.Value.PasswordPrefix + username;
+            if (globalAdmin) await authentication.SaveUserForEmpresaAsync(draft, empresaId!.Value, password, cancellationToken);
+            else await authentication.SaveUserAsync(draft, password, cancellationToken);
+            created++;
+        }
+        return Ok(new Application.Contracts.AssignmentImportSummary(created, errors.Count, errors));
+    }
+
     [HttpPut("users/{id:int}")]
     public async Task<IActionResult> UpdateUser(int id, UserUpdateRequest request, CancellationToken cancellationToken)
     {
@@ -112,6 +175,10 @@ public sealed class AdminController(AuthenticationService authentication, Produc
     [HttpPut("leader-mappings")]
     public async Task<IActionResult> SaveLeaderMapping(LeaderMappingRequest request, CancellationToken cancellationToken) =>
         FromResult(await production.SaveLeaderMappingAsync(request.Leader, request.UserId, CurrentActor, cancellationToken));
+
+    [HttpDelete("leader-mappings")]
+    public async Task<IActionResult> DeleteLeaderMapping([FromQuery] string leader, CancellationToken cancellationToken) =>
+        FromResult(await production.DeleteLeaderMappingAsync(leader, CurrentActor, cancellationToken));
 
     [HttpPost("leader-mappings/preview")]
     public async Task<IActionResult> PreviewLeaderMapping(LeaderMappingRequest request, CancellationToken cancellationToken) =>

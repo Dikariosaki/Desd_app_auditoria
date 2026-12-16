@@ -32,7 +32,7 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
             CREATE UNIQUE CLUSTERED INDEX IX_CoordinatorEvidence ON #CoordinatorEvidence (RecordId);
             -- Solo archivos de cargas que son evidencia de algún expediente o vinculados a uno (no todo el histórico).
             SELECT f.empresa_id AS EmpresaId, f.id AS FileId, f.result_id AS ResultId,
-                   TRY_CONVERT(bigint, f.pages) AS Pages, fileKey.Value AS RecordKey
+                   TRY_CONVERT(bigint, f.pages) AS Pages, fileKey.Value AS RecordKey, f.carpeta
             INTO #CoordinatorFiles
             FROM dbo.result_file f
             {AuditFileKeys.Sql}
@@ -62,6 +62,7 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
             JOIN dbo.production_file_link link ON link.record_id = record.RecordPk
             JOIN #CoordinatorFiles coordinatorFile ON coordinatorFile.EmpresaId = record.empresa_id
                 AND coordinatorFile.FileId = link.result_file_id
+            WHERE {LinkedFileScope.Matches("coordinatorFile", "link", "record.BoxCode")}
             UNION ALL
             SELECT record.id, record.BoxCode, record.Done, record.ExternalStatus,
                    coordinatorFile.FileId, coordinatorFile.Pages

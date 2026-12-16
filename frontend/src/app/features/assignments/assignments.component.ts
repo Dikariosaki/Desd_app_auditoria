@@ -51,6 +51,11 @@ export class AssignmentsComponent {
   readonly target = signal('');
 
   readonly recipients = computed(() => this.users().filter(user => !user.isSuperAdmin && user.role === 'user'));
+  /** Solo los digitalizadores que ya tienen cajas asignadas entre las cajas del líder. */
+  readonly responsibleOptions = computed(() => {
+    const assigned = new Set((this.boxes() ?? []).flatMap(box => box.assignedUserIds));
+    return this.recipients().filter(user => assigned.has(user.id));
+  });
   readonly names = computed(() => new Map(this.users().map(user => [user.id, user.username])));
   readonly visible = computed(() => (this.boxes() ?? []).filter(box => {
     const text = this.query().trim().toLocaleLowerCase();

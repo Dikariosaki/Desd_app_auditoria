@@ -1,6 +1,6 @@
 <app-modal [open]="open()" [wide]="true" [busy]="uploading()" (closed)="close()"
-  [title]="kind() === 'coordinator' ? 'Asignar cajas a líderes operativos desde Excel' : 'Asignar cajas desde Excel'"
-  [subtitle]="kind() === 'coordinator' ? 'Asigna o reasigna cajas completas a un líder operativo.' : 'Asigna o reasigna cajas completas o expedientes puntuales a digitalizadores.'">
+  [title]="kind() === 'users' ? 'Crear usuarios desde Excel' : kind() === 'loaded' ? 'Asignar cajas cargadas desde Excel' : kind() === 'coordinator' ? 'Asignar cajas a líderes operativos desde Excel' : 'Asignar cajas desde Excel'"
+  [subtitle]="kind() === 'users' ? 'Crea varias cuentas de una vez con su contraseña inicial.' : kind() === 'loaded' ? 'Completa líder y digitalizador de cajas ya cargadas que quedaron sin asignar.' : kind() === 'coordinator' ? 'Asigna o reasigna cajas completas a un líder operativo.' : 'Asigna o reasigna cajas completas o expedientes puntuales a digitalizadores.'">
   <ol class="stepper" aria-label="Pasos">
     <li [class.is-active]="step() === 1" [class.is-done]="step() === 2">
       <button type="button" (click)="step.set(1)" [disabled]="uploading()" [attr.aria-current]="step() === 1 ? 'step' : null">
@@ -15,7 +15,22 @@
   @if (step() === 1) {
     <div class="step-panel">
       <p>La plantilla tiene estas columnas:</p>
-      @if (kind() === 'coordinator') {
+      @if (kind() === 'users') {
+        <ul class="column-list">
+          <li><code>USUARIO</code> <span class="muted">obligatoria; el nombre de usuario (la cédula)</span></li>
+          <li><code>ROL</code> <span class="muted">obligatoria; <code>Digitador</code> o <code>Líder</code></span></li>
+        </ul>
+        <p class="callout">La contraseña inicial es el rol seguido del usuario: <code>digitador1007106371</code> o <code>lider1007106371</code>. Debe tener al menos 12 caracteres. Los usuarios que ya existen se rechazan.</p>
+      } @else if (kind() === 'loaded') {
+        <ul class="column-list">
+          <li><code>CAJA PROC</code> <span class="muted">obligatoria; si no está en el inventario se crea desde los archivos cargados (debe estar en la planimetría)</span></li>
+          <li><code>CAJA PYS</code> <span class="muted">obligatoria; debe coincidir con la caja</span></li>
+          <li><code>DOCUMENTO</code> <span class="muted">obligatoria; cédula del digitalizador (su usuario)</span></li>
+          <li><code>NOMBRE</code>, <code>FECHA ENTREGA</code> <span class="muted">opcionales, solo informativas</span></li>
+          <li><code>LIDER</code> <span class="muted">opcional; se escribe en los expedientes sin líder y asigna el líder operativo si su referencia está guardada</span></li>
+        </ul>
+        <p class="callout">Toda la caja sin usuario queda asignada al digitalizador. Nunca se sobrescribe lo que ya tenga líder o usuario: esos casos aparecen como avisos.</p>
+      } @else if (kind() === 'coordinator') {
         <ul class="column-list">
           <li><code>CAJA PROC</code> (o <code>CAJA</code>) <span class="muted">obligatoria; se asigna toda la caja</span></li>
           <li><code>COORDINADOR</code> <span class="muted">username o ID numérico de la cuenta del líder operativo</span></li>
@@ -29,7 +44,9 @@
           <li><code>OBSERVACION</code> <span class="muted">opcional, queda en el historial</span></li>
         </ul>
       }
-      <p class="muted small">Tip: «Descargar mis cajas con ID» trae una fila por expediente de tus cajas; completa <code>USUARIO</code> (borra las filas que no quieras asignar) y súbelo.</p>
+      @if (kind() === 'quality') {
+        <p class="muted small">Tip: «Descargar mis cajas con ID» trae una fila por expediente de tus cajas; completa <code>USUARIO</code> (borra las filas que no quieras asignar) y súbelo.</p>
+      }
       <p class="callout">Las filas con error se rechazan una por una y las válidas se aplican. Si otra persona cambió la misma caja durante la carga, no se aplica ningún cambio y debes volver a subir el expediente.</p>
     </div>
   } @else {
@@ -51,6 +68,28 @@
           <div class="summary-stat summary-stat--success"><span>Filas aceptadas</span><strong class="num">{{ number(summary.acceptedRows) }}</strong></div>
           <div class="summary-stat" [class.summary-stat--danger]="summary.rejectedRows > 0"><span>Filas rechazadas</span><strong class="num">{{ number(summary.rejectedRows) }}</strong></div>
         </div>
+        @if (summary.details?.length) {
+          <div class="result-actions">
+            <button type="button" class="btn btn-secondary btn-sm" (click)="downloadDetails()">Descargar detalle (CSV)</button>
+          </div>
+        }
+        @if (summary.missingUsers?.length) {
+          <p class="callout">{{ summary.missingUsers!.length }} documentos no tienen cuenta de digitalizador en la base; créalas y vuelve a subir el archivo.</p>
+          <div class="table-wrapper table-wrapper--sm" role="region" aria-label="Usuarios por crear" tabindex="0">
+            <table class="data-table">
+              <thead><tr><th scope="col">Documento (usuario)</th><th scope="col">Nombre</th><th scope="col" class="num">Filas</th><th scope="col">Cajas</th></tr></thead>
+              <tbody>
+                @for (user of summary.missingUsers; track user.document) {
+                  <tr><td><code>{{ user.document }}</code></td><td>{{ user.name || '—' }}</td><td class="num">{{ user.rows }}</td><td>{{ user.boxes.join(', ') }}</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <div class="result-actions">
+            <button type="button" class="btn btn-secondary btn-sm" (click)="copyMissing()">Copiar cédulas</button>
+            <button type="button" class="btn btn-secondary btn-sm" (click)="downloadMissing()">Descargar usuarios por crear (CSV)</button>
+          </div>
+        }
         @if (summary.errors.length) {
           <div class="table-wrapper table-wrapper--sm" role="region" aria-label="Errores por fila" tabindex="0">
             <table class="data-table">
@@ -65,6 +104,19 @@
         } @else {
           <p class="callout callout--success">Todas las filas se aplicaron correctamente.</p>
         }
+        @if (summary.warnings?.length) {
+          <p class="muted small">Avisos: se aplicaron, pero conviene revisarlos.</p>
+          <div class="table-wrapper table-wrapper--sm" role="region" aria-label="Avisos por fila" tabindex="0">
+            <table class="data-table">
+              <thead><tr><th scope="col" class="num">Fila</th><th scope="col">Aviso</th></tr></thead>
+              <tbody>
+                @for (warning of summary.warnings; track $index) {
+                  <tr><td class="num">{{ warning.rowNumber }}</td><td>{{ warning.message }}</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
       }
     </div>
   }
@@ -72,7 +124,7 @@
   <ng-container modal-footer>
     @if (step() === 1) {
       <button type="button" class="btn btn-ghost" (click)="step.set(2)">Ya tengo la plantilla</button>
-      @if (kind() !== 'coordinator') {
+      @if (kind() === 'quality') {
         <button type="button" class="btn btn-secondary" [disabled]="downloading()" (click)="downloadTemplate(true)"
           title="Excel con las cajas y los ID que te asignaron; solo completa la columna USUARIO">
           Descargar mis cajas con ID

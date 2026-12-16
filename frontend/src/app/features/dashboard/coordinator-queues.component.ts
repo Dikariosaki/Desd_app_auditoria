@@ -67,7 +67,13 @@ export class CoordinatorQueuesComponent {
   readonly userRows = computed(() => {
     const byUser = this.boxesByUser();
     const only = this.filters().assignedUserId;
-    const rows = (this.analysts() ?? []).filter(row => byUser.has(row.userId) || row.assignedBoxes > 0);
+    // El avance del encabezado sale de las mismas cajas de la tabla: expedientes completados / expedientes de sus cajas.
+    const rows = (this.analysts() ?? []).filter(row => byUser.has(row.userId) || row.assignedBoxes > 0).map(row => {
+      const list = byUser.get(row.userId);
+      if (!list?.length) return row;
+      return { ...row, assignedFiles: list.reduce((sum, box) => sum + box.recordCount, 0),
+        processedFiles: list.reduce((sum, box) => sum + box.completedRecords, 0) };
+    });
     const known = new Set(rows.map(row => row.userId));
     for (const [userId, list] of byUser) {
       if (known.has(userId)) continue;

@@ -422,6 +422,16 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         return ServiceResult<LeaderUserMapping>.Ok(mapping);
     }
 
+    public async Task<ServiceResult<bool>> DeleteLeaderMappingAsync(string leader, Actor actor, CancellationToken cancellationToken)
+    {
+        if (!actor.HasCompanyWideAccess) return ServiceResult<bool>.Fail("Solo un administrador puede quitar líderes.", 403);
+        var key = NormalizeLeader(leader);
+        if (key.Length == 0 || key.Length > 250) return ServiceResult<bool>.Fail("El nombre del líder no es válido.", 400);
+        return await assignmentRepository.DeleteLeaderMappingAsync(key, cancellationToken)
+            ? ServiceResult<bool>.Ok(true)
+            : ServiceResult<bool>.Fail("Esa referencia de líder no existe.", 404);
+    }
+
     public async Task<ServiceResult<LeaderMappingImpact>> PreviewLeaderMappingAsync(
         string leader, int userId, Actor actor, CancellationToken cancellationToken)
     {

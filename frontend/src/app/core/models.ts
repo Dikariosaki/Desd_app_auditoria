@@ -303,7 +303,21 @@ export interface AssignmentImportSummary {
   acceptedRows: number;
   rejectedRows: number;
   errors: ImportRowError[];
+  /** Filas aceptadas con algo que revisar (se respetó lo ya asignado, líder sin cuenta, caja creada…). */
+  warnings?: ImportRowError[] | null;
+  /** Una fila por fila del Excel de cajas cargadas, con su resultado. */
+  details?: LoadedBoxOutcome[] | null;
+  /** Documentos del Excel sin cuenta de digitalizador en la base (hay que crearlas). */
+  missingUsers?: MissingUser[] | null;
 }
+
+export interface LoadedBoxOutcome {
+  rowNumber: number; box: string; pysBox: string; document: string; name: string; leader: string;
+  status: 'Asignada' | 'Sin cambios' | 'Rechazada'; detail: string;
+  assignedRecords: number; leaderWritten: number; coordinatorAssigned: number;
+}
+
+export interface MissingUser { document: string; name: string; rows: number; boxes: string[]; }
 
 export interface DailyProduction {
   date: string;

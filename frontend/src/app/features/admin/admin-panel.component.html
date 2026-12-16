@@ -26,7 +26,7 @@
     @if (canAssignCoordinators()) { <app-box-coordination [embedded]="true" /> }
 
     <section class="admin-section users-card bento-card" aria-labelledby="users-title">
-      <div class="section-head"><div><p class="eyebrow">Directorio</p><h3 id="users-title">Cuentas de usuario</h3><p class="section-description">Selecciona una tarjeta para consultar o modificar la cuenta.</p></div><div class="section-actions"><button type="button" class="secondary refresh-button" [disabled]="usersLoading() || mappingsLoading()" (click)="reload()">Actualizar</button><button type="button" class="primary create-user-button" aria-haspopup="dialog" aria-controls="create-user-form" (click)="openCreateUser(createUserDialog)">Crear usuario</button></div></div>
+      <div class="section-head"><div><p class="eyebrow">Directorio</p><h3 id="users-title">Cuentas de usuario</h3><p class="section-description">Selecciona una tarjeta para consultar o modificar la cuenta.</p></div><div class="section-actions"><button type="button" class="secondary refresh-button" [disabled]="usersLoading() || mappingsLoading()" (click)="reload()">Actualizar</button><button type="button" class="secondary refresh-button" (click)="usersExcelOpen.set(true)">Crear desde Excel</button><button type="button" class="primary create-user-button" aria-haspopup="dialog" aria-controls="create-user-form" (click)="openCreateUser(createUserDialog)">Crear usuario</button></div></div>
       <p class="loading-state" role="status" aria-live="polite" *ngIf="usersLoading()">Cargando cuentas…</p>
       <div *ngIf="!usersLoading() && users().length > 0" class="users-toolbar">
         <label class="search-field" for="user-filter"><span class="visually-hidden">Buscar usuario</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/></svg><input id="user-filter" type="search" [ngModel]="userQuery()" (ngModelChange)="userQuery.set($event); filterUsers()" placeholder="Buscar por nombre, rol o ID" autocomplete="off"></label>
@@ -58,14 +58,21 @@
 
     <details class="admin-section bento-card">
       <summary>Referencias de líderes del Excel</summary>
-      <form (ngSubmit)="saveMapping()"><fieldset><legend>Nombre de líder y cuenta</legend><div class="form-grid">
-        <div><label for="leader-name">Nombre tal como aparece en Excel</label><input id="leader-name" name="leader" [(ngModel)]="leader" required maxlength="250"></div>
-        <div><label for="leader-account">Cuenta asignada</label><select id="leader-account" name="leaderUser" [(ngModel)]="leaderUserId" required><option value="">Selecciona una cuenta</option><option *ngFor="let account of eligibleUsers()" [value]="account.id">{{ account.username }}</option></select></div>
-        <button class="primary" type="submit" [disabled]="mappingBusy()">{{ mappingBusy() ? 'Procesando…' : 'Guardar referencia' }}</button>
-      </div></fieldset></form>
+      <p class="section-description">Vincula el nombre del líder del Excel con la cuenta de su líder operativo; así se le asignan sus cajas.</p>
+      <form (ngSubmit)="saveMapping()" class="mapping-form">
+        <div class="mapping-field"><label for="leader-name">Nombre del líder (como en el Excel)</label><input id="leader-name" name="leader" [(ngModel)]="leader" required maxlength="250" placeholder="Ej. AMANDA SANCHEZ" autocomplete="off"></div>
+        <div class="mapping-field"><span class="field-label" id="leader-account-label">Cuenta</span>
+          <mat-form-field class="filter-select" appearance="outline" subscriptSizing="dynamic"><mat-select appSearchableSelect panelClass="dashboard-filter-panel" aria-labelledby="leader-account-label" name="leaderUser" [(ngModel)]="leaderUserId" placeholder="Busca por usuario o cédula">
+            @for (account of leaderAccounts(); track account.id) { <mat-option [value]="account.id.toString()">{{ account.username }}</mat-option> }
+          </mat-select></mat-form-field></div>
+        <div class="mapping-actions">
+          <button class="primary" type="submit" [disabled]="mappingBusy() || !leader.trim() || !leaderUserId">{{ mappingBusy() ? 'Guardando…' : editingKey() !== null ? 'Actualizar' : 'Guardar referencia' }}</button>
+          <button type="button" class="small-button" *ngIf="editingKey() !== null" [disabled]="mappingBusy()" (click)="cancelMappingEdit()">Cancelar</button>
+        </div>
+      </form>
       <p class="loading-state" role="status" aria-live="polite" *ngIf="mappingsLoading()">Cargando mapeos…</p>
       <p class="empty-state" *ngIf="!mappingsLoading() && mappings().length === 0">Todavía no hay líderes vinculados a cuentas.</p>
-      <ul class="mapping-list" *ngIf="!mappingsLoading() && mappings().length > 0"><li *ngFor="let mapping of mappings()"><span>{{ mapping.leaderName }}</span><strong>{{ usernameFor(mapping.userId) }}</strong></li></ul>
+      <ul class="mapping-list" *ngIf="!mappingsLoading() && mappings().length > 0"><li *ngFor="let mapping of mappings()" [class.is-editing]="editingKey() === mapping.leaderKey"><span>{{ mapping.leaderName }}</span><strong>{{ usernameFor(mapping.userId) }}</strong><span class="mapping-actions"><button type="button" class="small-button" [disabled]="mappingBusy()" (click)="editMapping(mapping)">Editar</button><button type="button" class="small-button danger" [disabled]="mappingBusy()" (click)="deleteMapping(mapping)">Eliminar</button></span></li></ul>
     </details>
 
     <details class="admin-section bento-card">
@@ -134,4 +141,5 @@
       <p role="status" class="success" *ngIf="editMessage()">{{ editMessage() }}</p>
     </section>
   </dialog>
+  <app-assignment-excel-dialog kind="users" [open]="usersExcelOpen()" (closed)="usersExcelOpen.set(false)" (imported)="reload()" />
 </section>

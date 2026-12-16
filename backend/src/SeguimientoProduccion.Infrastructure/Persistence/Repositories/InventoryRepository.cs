@@ -389,14 +389,21 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
                     prediction is null ? "Pendiente de revisión" : "Revisada", prediction);
             }).Where(row => !pendingOnly || row.Prediction is null).ToArray();
         }
+        // Sin lote: se devuelve cada página con su predicción (rotación, inclinación, corte, legibilidad, blanco y su confianza).
         var predictedPages = await db.AuditResultPages.AsNoTracking()
-            .Where(page => page.ResultFileId == fileId && page.File!.ResultId == resultId && !page.Failed)
-            .Select(page => page.Page).ToListAsync(cancellationToken);
-        var predicted = predictedPages.ToHashSet();
+            .Where(page => page.ResultFileId == fileId && page.File!.ResultId == resultId && !page.Failed
+                && page.Page >= 1 && page.Page <= pageCount)
+            .ToListAsync(cancellationToken);
+        var predicted = predictedPages.GroupBy(page => page.Page).ToDictionary(group => group.Key, group =>
+        {
+            var p = group.First();
+            return new AuditResultPageRow(p.Page, p.Rotation, p.RotationConfidence, p.Inclination, p.InclinationConfidence,
+                p.Crop, p.CropConfidence, p.Legibility, p.LegibilityConfidence, p.Blank, p.BlankConfidence, p.InferenceTime);
+        });
         return Enumerable.Range(1, pageCount)
-            .Where(page => !pendingOnly || !predicted.Contains(page))
+            .Where(page => !pendingOnly || !predicted.ContainsKey(page))
             .Select(page => new ProductionInventoryPageStatus(page,
-                predicted.Contains(page) ? "Revisada" : "Pendiente de revisión")).ToArray();
+                predicted.ContainsKey(page) ? "Revisada" : "Pendiente de revisión", predicted.GetValueOrDefault(page))).ToArray();
     }
 
     public async Task<IReadOnlyList<DashboardLoadProgress>> GetDashboardLoadProgressAsync(
