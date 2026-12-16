@@ -275,7 +275,7 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
             join user in db.Users.AsNoTracking() on membership.UserId equals user.Id
             where membership.EmpresaId == db.CurrentEmpresaId && membership.IsActive && user.IsActive && !user.IsSuperAdmin
             select new { user.Id, user.Username, membership.Role }).ToListAsync(cancellationToken);
-        return members.Where(member => member.Role.Trim().Equals("admin", StringComparison.OrdinalIgnoreCase))
+        return members.Where(member => RoleNames.IsAdministrator(member.Role))
             .OrderBy(member => member.Username, StringComparer.OrdinalIgnoreCase)
             .Select(member => new CoordinatorOption(member.Id, member.Username)).ToArray();
     }
@@ -453,7 +453,7 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
         // DOCUMENTO = username del digitalizador (la cédula); el líder operativo sale de la referencia de líder de su cuenta.
         var typists = members.Where(member => member.Role is "user" or "operator").ToArray();
         var coordinators = members
-            .Where(member => member.Role.Trim().Equals("admin", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(member.LeaderKey))
+            .Where(member => RoleNames.IsAdministrator(member.Role) && !string.IsNullOrWhiteSpace(member.LeaderKey))
             .GroupBy(member => member.LeaderKey!.Trim().ToUpperInvariant())
             .ToDictionary(group => group.Key, group => group.First().Id, StringComparer.Ordinal);
         var repeated = rows.GroupBy(row => row.Box.Trim(), StringComparer.OrdinalIgnoreCase)

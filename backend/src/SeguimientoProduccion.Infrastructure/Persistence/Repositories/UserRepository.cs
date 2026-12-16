@@ -105,23 +105,47 @@ public sealed class UserRepository(ProductionDbContext db) : IUserRepository
             user.IsActive = true;
             user.CreatedAt = DateTime.UtcNow;
             user.UpdatedAt = user.CreatedAt;
-            db.Users.Add(user);
-            await db.SaveChangesAsync(cancellationToken);
-            db.EmpresaUsuarios.Add(new EmpresaUsuario { EmpresaId = empresaId, UserId = user.Id, Role = user.Role, IsActive = user.IsActive });
+            await AddUserWithMembershipAsync(user, empresaId, cancellationToken);
+            return;
         }
-        else
-        {
-            var membership = await db.EmpresaUsuarios.SingleOrDefaultAsync(item => item.EmpresaId == empresaId && item.UserId == user.Id, cancellationToken)
-                ?? throw new InvalidOperationException("El usuario no pertenece a la empresa activa.");
-            var existing = await db.Users.SingleOrDefaultAsync(item => item.Id == user.Id, cancellationToken)
-                ?? throw new InvalidOperationException("La cuenta no existe.");
-            existing.Username = user.Username;
-            existing.PasswordHash = user.PasswordHash;
-            membership.Role = user.Role;
-            membership.IsActive = user.IsActive;
-            user.UpdatedAt = existing.UpdatedAt = DateTime.UtcNow;
-        }
+        var membership = await db.EmpresaUsuarios.SingleOrDefaultAsync(item => item.EmpresaId == empresaId && item.UserId == user.Id, cancellationToken)
+            ?? throw new InvalidOperationException("El usuario no pertenece a la empresa activa.");
+        var existing = await db.Users.SingleOrDefaultAsync(item => item.Id == user.Id, cancellationToken)
+            ?? throw new InvalidOperationException("La cuenta no existe.");
+        existing.Username = user.Username;
+        existing.PasswordHash = user.PasswordHash;
+        ApplyStoredRole(existing, membership, user.Role);
+        membership.IsActive = user.IsActive;
+        user.UpdatedAt = existing.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Crea la cuenta y su membresía guardando el rol que entiende la API Go (coordinador = "encargado").
+    /// Al terminar, el objeto vuelve a tener el rol de auditoría para la respuesta.
+    /// </summary>
+    private async Task AddUserWithMembershipAsync(AppUser user, int empresaId, CancellationToken cancellationToken)
+    {
+        var auditRole = user.Role;
+        var storedRole = RoleNames.ToStorage(auditRole);
+        user.Role = storedRole;
+        user.IsAdmin = false;
+        db.Users.Add(user);
+        await db.SaveChangesAsync(cancellationToken);
+        db.EmpresaUsuarios.Add(new EmpresaUsuario { EmpresaId = empresaId, UserId = user.Id, Role = storedRole, IsActive = user.IsActive });
+        await db.SaveChangesAsync(cancellationToken);
+        db.Entry(user).State = EntityState.Detached;
+        user.Role = RoleNames.Normalize(auditRole);
+        user.IsAdmin = RoleNames.IsAdministrator(auditRole);
+    }
+
+    /// <summary>Guarda el mismo rol en dbo.user (lo que lee la API Go) y en la membresía.</summary>
+    private static void ApplyStoredRole(AppUser existing, EmpresaUsuario membership, string auditRole)
+    {
+        var storedRole = RoleNames.ToStorage(auditRole, existing.Role);
+        existing.Role = storedRole;
+        existing.IsAdmin = storedRole == "admin";
+        membership.Role = storedRole;
     }
 
     public async Task SaveUserForEmpresaAsync(AppUser user, int empresaId, CancellationToken cancellationToken)
@@ -141,26 +165,19 @@ public sealed class UserRepository(ProductionDbContext db) : IUserRepository
             user.IsSuperAdmin = false;
             user.CreatedAt = DateTime.UtcNow;
             user.UpdatedAt = user.CreatedAt;
-            db.Users.Add(user);
-            await db.SaveChangesAsync(cancellationToken);
-            membership = new EmpresaUsuario { EmpresaId = empresaId, UserId = user.Id };
-            db.EmpresaUsuarios.Add(membership);
+            await AddUserWithMembershipAsync(user, empresaId, cancellationToken);
+            return;
         }
-        else
-        {
-            var existing = await db.Users.IgnoreQueryFilters().SingleOrDefaultAsync(item => item.Id == user.Id, cancellationToken)
-                ?? throw new InvalidOperationException("La cuenta no existe.");
-            if (existing.IsSuperAdmin) throw new InvalidOperationException("No se puede administrar al administrador global como usuario de un tenant.");
-            if (membership is null) throw new InvalidOperationException("El usuario no pertenece a la empresa seleccionada.");
-            existing.Username = user.Username;
-            existing.PasswordHash = user.PasswordHash;
-            existing.UpdatedAt = DateTime.UtcNow;
-            membership.Role = user.Role;
-            membership.IsActive = user.IsActive;
-            user.UpdatedAt = existing.UpdatedAt;
-        }
-        membership.Role = user.Role;
+        var existing = await db.Users.IgnoreQueryFilters().SingleOrDefaultAsync(item => item.Id == user.Id, cancellationToken)
+            ?? throw new InvalidOperationException("La cuenta no existe.");
+        if (existing.IsSuperAdmin) throw new InvalidOperationException("No se puede administrar al administrador global como usuario de un tenant.");
+        if (membership is null) throw new InvalidOperationException("El usuario no pertenece a la empresa seleccionada.");
+        existing.Username = user.Username;
+        existing.PasswordHash = user.PasswordHash;
+        existing.UpdatedAt = DateTime.UtcNow;
+        ApplyStoredRole(existing, membership, user.Role);
         membership.IsActive = user.IsActive;
+        user.UpdatedAt = existing.UpdatedAt;
         await db.SaveChangesAsync(cancellationToken);
     }
 
