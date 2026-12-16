@@ -5,50 +5,47 @@ namespace SeguimientoProduccion.Application.Services;
 
 public sealed class AuditResultsService(IUserRepository userRepository, IEntryRepository entryRepository, IInventoryRepository inventoryRepository, IAuditRepository auditRepository)
 {
-    public async Task<ServiceResult<bool>> ApproveDpiOverrideAsync(int fileId, string? recordId, string? reason,
+    public async Task<ServiceResult<bool>> ApproveDpiOverrideAsync(int fileId, long recordKey, string? reason,
         Actor actor, DateTimeOffset now, CancellationToken cancellationToken)
     {
         if (!actor.IsQualityCoordinator && !actor.IsSuperAdmin)
             return ServiceResult<bool>.Fail("Solo un líder operativo puede aprobar excepciones de DPI.", 403);
-        recordId = recordId?.Trim();
         reason = reason?.Trim();
-        if (fileId <= 0 || string.IsNullOrWhiteSpace(recordId) || recordId.Length > 250
-            || string.IsNullOrWhiteSpace(reason) || reason.Length is < 5 or > 500)
+        if (fileId <= 0 || recordKey <= 0 || string.IsNullOrWhiteSpace(reason) || reason.Length is < 5 or > 500)
             return ServiceResult<bool>.Fail("Indica un expediente, un archivo y un motivo de entre 5 y 500 caracteres.", 400);
-        return await auditRepository.ApproveDpiOverrideAsync(fileId, recordId, actor.UserId, reason, now, cancellationToken)
+        return await auditRepository.ApproveDpiOverrideAsync(fileId, recordKey, actor.UserId, reason, now, cancellationToken)
             ? ServiceResult<bool>.Ok(true)
             : ServiceResult<bool>.Fail("El archivo no está vinculado a este expediente dentro de la empresa activa.", 404);
     }
 
-    public async Task<ServiceResult<bool>> RevokeDpiOverrideAsync(int fileId, string? recordId, Actor actor,
+    public async Task<ServiceResult<bool>> RevokeDpiOverrideAsync(int fileId, long recordKey, Actor actor,
         DateTimeOffset now, CancellationToken cancellationToken)
     {
         if (!actor.IsQualityCoordinator && !actor.IsSuperAdmin)
             return ServiceResult<bool>.Fail("Solo un líder operativo puede revocar excepciones de DPI.", 403);
-        recordId = recordId?.Trim();
-        if (fileId <= 0 || string.IsNullOrWhiteSpace(recordId) || recordId.Length > 250)
+        if (fileId <= 0 || recordKey <= 0)
             return ServiceResult<bool>.Fail("Indica un expediente y un archivo válidos.", 400);
-        return await auditRepository.RevokeDpiOverrideAsync(fileId, recordId, actor.UserId, now, cancellationToken)
+        return await auditRepository.RevokeDpiOverrideAsync(fileId, recordKey, actor.UserId, now, cancellationToken)
             ? ServiceResult<bool>.Ok(true)
             : ServiceResult<bool>.Fail("No existe una excepción aprobada para el archivo y expediente indicados.", 404);
     }
 
-    public async Task<ServiceResult<bool>> LinkFileAsync(int fileId, string? recordId, Actor actor,
+    /// <summary>Vincula manualmente un archivo al expediente <paramref name="recordKey"/> (caja + ID).</summary>
+    public async Task<ServiceResult<bool>> LinkFileAsync(int fileId, long recordKey, Actor actor,
         CancellationToken cancellationToken)
     {
         if (!actor.IsAdministrator)
             return ServiceResult<bool>.Fail("Solo el líder operativo puede vincular archivos a Producción.", 403);
-        recordId = recordId?.Trim();
-        if (string.IsNullOrEmpty(recordId) || recordId.Length > 250)
-            return ServiceResult<bool>.Fail("Escribe un ID de producción válido.", 400);
+        if (recordKey <= 0)
+            return ServiceResult<bool>.Fail("Indica un expediente de producción válido.", 400);
 
-        var record = await entryRepository.FindEntryAsync(recordId, cancellationToken);
+        var record = await entryRepository.FindEntryAsync(recordKey, cancellationToken);
         if (record is null)
-            return ServiceResult<bool>.Fail("El ID no existe en el inventario de esta empresa.", 404);
+            return ServiceResult<bool>.Fail("El expediente no existe en el inventario de esta empresa.", 404);
         if (record.Evidence is { } evidence &&
-            await inventoryRepository.GetProductionFileMetadataAsync(record.Id, evidence.ResultId, cancellationToken) is not null)
-            return ServiceResult<bool>.Fail("El ID ya tiene un archivo asociado.", 409);
-        return await auditRepository.LinkAuditFileAsync(fileId, record.Id, actor.UserId, cancellationToken)
+            await inventoryRepository.GetProductionFileMetadataAsync(record.RecordId, record.Id, evidence.ResultId, cancellationToken) is not null)
+            return ServiceResult<bool>.Fail("El expediente ya tiene un archivo asociado.", 409);
+        return await auditRepository.LinkAuditFileAsync(fileId, record.RecordId, actor.UserId, cancellationToken)
             ? ServiceResult<bool>.Ok(true)
             : ServiceResult<bool>.Fail("El archivo ya está vinculado o no está disponible en esta empresa.", 409);
     }

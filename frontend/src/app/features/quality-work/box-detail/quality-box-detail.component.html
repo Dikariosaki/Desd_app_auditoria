@@ -24,7 +24,7 @@
       <div class="box-summary">
         <dl class="box-facts">
           <div><dt>Expedientes</dt><dd class="num">{{ n(rows().length || box.recordCount) }}</dd></div>
-          <div><dt>Expedientes</dt><dd class="num">{{ n(totals().files) }}</dd></div>
+          <div><dt>Archivos</dt><dd class="num">{{ n(totals().files) }}</dd></div>
           <div><dt>Páginas</dt><dd class="num">{{ n(totals().pages) }}</dd></div>
           <div><dt>Responsable</dt><dd>{{ assignees() || 'Sin asignar' }}</dd></div>
         </dl>
@@ -80,6 +80,8 @@
       </header>
       @if (rows().length) {
         <app-box-records-table [rows]="rows()" />
+      } @else if (box.recordCount === 0) {
+        <app-empty-state title="Sin anexos" text="Los PDF se asociarán a esta caja cuando se carguen. Actualiza para consultar los expedientes recibidos." actionLabel="Actualizar" (action)="load()" />
       } @else {
         <app-empty-state title="La caja no tiene expedientes visibles" text="Puede que se haya reasignado. Actualiza o vuelve a tu bandeja." actionLabel="Actualizar" (action)="load()" />
       }
@@ -91,6 +93,6 @@
 </section>
 
 @if (canApproveDpi()) {
-  <app-dpi-exception-dialog [file]="dpiFile()?.file ?? null" [recordId]="dpiFile()?.recordId ?? ''"
-    (closed)="dpiFile.set(null)" (saved)="refreshRecord(dpiFile()?.recordId ?? '')" />
+  <app-dpi-exception-dialog [file]="dpiFile()?.file ?? null" [recordKey]="dpiFile()?.recordKey ?? null" [recordId]="dpiFile()?.recordId ?? ''"
+    (closed)="dpiFile.set(null)" (saved)="refreshRecord(dpiFile()?.recordKey)" />
 }

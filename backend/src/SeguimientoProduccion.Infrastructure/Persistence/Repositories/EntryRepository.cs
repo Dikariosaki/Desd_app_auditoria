@@ -11,27 +11,18 @@ namespace SeguimientoProduccion.Infrastructure.Persistence;
 
 public sealed class EntryRepository(ProductionDbContext db) : IEntryRepository
 {
-    public async Task<IReadOnlySet<string>> FindExistingEntryIdsAsync(IEnumerable<string> ids, CancellationToken cancellationToken)
-    {
-        var candidates = ids.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var chunk in candidates.Chunk(1_500))
-            result.UnionWith(await db.Entries.AsNoTracking().Where(entry => chunk.Contains(entry.Id))
-                .Select(entry => entry.Id).ToListAsync(cancellationToken));
-        return result;
-    }
-
     public async Task<IReadOnlyList<ProductionEntry>> FindEntriesAsync(IEnumerable<string> ids, CancellationToken cancellationToken)
     {
         var candidates = ids.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var result = new List<ProductionEntry>();
         foreach (var chunk in candidates.Chunk(1_500))
-            result.AddRange(await db.Entries.AsNoTracking().Where(entry => chunk.Contains(entry.Id)).ToListAsync(cancellationToken));
+            result.AddRange(await db.Entries.AsNoTracking().Include(entry => entry.Evidence)
+                .Where(entry => chunk.Contains(entry.Id)).ToListAsync(cancellationToken));
         return result;
     }
 
-    public Task<ProductionEntry?> FindEntryAsync(string id, CancellationToken cancellationToken) =>
-        db.Entries.AsNoTracking().Include(entry => entry.Evidence).SingleOrDefaultAsync(entry => entry.Id == id, cancellationToken);
+    public Task<ProductionEntry?> FindEntryAsync(long key, CancellationToken cancellationToken) =>
+        db.Entries.AsNoTracking().Include(entry => entry.Evidence).SingleOrDefaultAsync(entry => entry.RecordId == key, cancellationToken);
 
     public async Task<IReadOnlyList<ProductionEntry>> SearchEntriesAsync(
         string? query, int? selectedUserId, IReadOnlyCollection<int> visibleUserIds, bool allUsers,
@@ -85,9 +76,9 @@ public sealed class EntryRepository(ProductionDbContext db) : IEntryRepository
         return await entries.ToListAsync(cancellationToken);
     }
 
-    public async Task<ProductionHistory?> GetProductionHistoryAsync(string id, CancellationToken cancellationToken)
+    public async Task<ProductionHistory?> GetProductionHistoryAsync(long key, CancellationToken cancellationToken)
     {
-        var entry = await db.Entries.AsNoTracking().Include(row => row.Import).SingleOrDefaultAsync(row => row.Id == id, cancellationToken);
+        var entry = await db.Entries.AsNoTracking().Include(row => row.Import).SingleOrDefaultAsync(row => row.RecordId == key, cancellationToken);
         if (entry is null) return null;
         var fileName = await db.Imports.Where(batch => batch.Id == entry.ImportBatchId)
             .Select(batch => batch.FileName).SingleOrDefaultAsync(cancellationToken);
@@ -127,28 +118,20 @@ public sealed class EntryRepository(ProductionDbContext db) : IEntryRepository
         return new ProductionHistory(events, usernames);
     }
 
-    public async Task<IReadOnlyList<ProductionNote>> GetNotesAsync(
-        string id, IReadOnlyCollection<int> visibleUserIds, bool allCreators, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<ProductionNote>> GetNotesAsync(string id, IReadOnlyCollection<long> recordKeys,
+        IReadOnlyCollection<int> visibleUserIds, bool allCreators, CancellationToken cancellationToken)
     {
-        var recordId = await db.Entries.AsNoTracking().Where(entry => entry.Id == id).Select(entry => (long?)entry.RecordId)
-            .SingleOrDefaultAsync(cancellationToken);
+        var missing = recordKeys.Count == 0;
         var notes = db.Events.AsNoTracking().Where(item => item.TargetUserId == null && item.Action == null
-            && (recordId != null ? item.RecordId == recordId : item.RecordId == null && item.Code == id));
-        if (!allCreators)
-        {
-            var recordIsVisible = await db.Entries.AsNoTracking().AnyAsync(entry => entry.Id == id
-                && entry.AssignedUserId != null && visibleUserIds.Contains(entry.AssignedUserId.Value), cancellationToken);
-            if (!recordIsVisible) notes = notes.Where(item => visibleUserIds.Contains(item.UserId));
-        }
+            && (item.RecordId != null ? recordKeys.Contains(item.RecordId.Value)
+                : missing && item.Code == id && (allCreators || visibleUserIds.Contains(item.UserId))));
         var events = await notes.OrderByDescending(item => item.At).ToListAsync(cancellationToken);
         return events.Select(item => ProductionEvents.ToNote(item, id)).ToArray();
     }
 
     public async Task SaveNoteAsync(ProductionNote note, CancellationToken cancellationToken)
     {
-        var recordId = await db.Entries.AsNoTracking().Where(entry => entry.Id == note.ReferenceId)
-            .Select(entry => (long?)entry.RecordId).SingleOrDefaultAsync(cancellationToken);
-        var item = ProductionEvents.Note(note, recordId);
+        var item = ProductionEvents.Note(note, note.RecordKey);
         db.Events.Add(item);
         await db.SaveChangesAsync(cancellationToken);
         note.Id = item.Id;

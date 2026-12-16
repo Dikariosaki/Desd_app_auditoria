@@ -13,7 +13,7 @@ public sealed class AuditRepository(ProductionDbContext db) : IAuditRepository
 {
     private readonly QualityFiles qualityFileReader = new(db);
 
-    public async Task<bool> LinkAuditFileAsync(int fileId, string recordId, int userId, CancellationToken cancellationToken)
+    public async Task<bool> LinkAuditFileAsync(int fileId, long recordKey, int userId, CancellationToken cancellationToken)
     {
         if (db.CurrentEmpresaId <= 0) return false;
         var sql = $$"""
@@ -21,7 +21,7 @@ public sealed class AuditRepository(ProductionDbContext db) : IAuditRepository
             SELECT f.id, p.id, 1, @userId
             FROM dbo.result_file f
             JOIN dbo.[result] r ON r.empresa_id = f.empresa_id AND r.id = f.result_id AND r.deleted_at IS NULL
-            JOIN dbo.production_record p ON p.empresa_id = f.empresa_id AND p.codigo = @recordId
+            JOIN dbo.production_record p ON p.empresa_id = f.empresa_id AND p.id = @recordKey
             {{AuditFileKeys.Sql}}
             WHERE f.empresa_id = @empresaId AND f.id = @fileId
               AND NOT EXISTS (SELECT 1 FROM dbo.production_file_link l WITH (UPDLOCK, HOLDLOCK)
@@ -36,40 +36,25 @@ public sealed class AuditRepository(ProductionDbContext db) : IAuditRepository
         [
             new SqlParameter("@empresaId", SqlDbType.Int) { Value = db.CurrentEmpresaId },
             new SqlParameter("@fileId", SqlDbType.Int) { Value = fileId },
-            new SqlParameter("@recordId", SqlDbType.NVarChar, 250) { Value = recordId },
+            new SqlParameter("@recordKey", SqlDbType.BigInt) { Value = recordKey },
             new SqlParameter("@userId", SqlDbType.Int) { Value = userId }
         ], cancellationToken);
         if (affected == 1) await WorkStateSync.RunAsync(db, cancellationToken);
         return affected == 1;
     }
 
-    public async Task<bool> ApproveDpiOverrideAsync(int fileId, string recordId, int userId, string reason,
+    public async Task<bool> ApproveDpiOverrideAsync(int fileId, long recordKey, int userId, string reason,
         DateTimeOffset approvedAt, CancellationToken cancellationToken)
     {
         if (db.CurrentEmpresaId <= 0) return false;
         if (!db.Database.IsRelational())
-            return await SetDpiOverrideInMemoryAsync(fileId, recordId, userId, approvedAt, reason, cancellationToken);
+            return await SetDpiOverrideInMemoryAsync(fileId, recordKey, userId, approvedAt, reason, cancellationToken);
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        var recordExists = await db.Entries.AnyAsync(record => record.Id == recordId, cancellationToken);
+        var record = await db.Entries.AsNoTracking().Where(entry => entry.RecordId == recordKey)
+            .Select(entry => new { entry.Id, entry.BoxId }).SingleOrDefaultAsync(cancellationToken);
         var file = await db.AuditResultFiles.AsNoTracking().SingleOrDefaultAsync(candidate => candidate.Id == fileId, cancellationToken);
-        if (!recordExists || file is null) return false;
-        var isLinked = await db.Database.SqlQueryRaw<int>($"""
-            SELECT COUNT(*) AS Value
-            FROM dbo.result_file f
-            {AuditFileKeys.Sql}
-            LEFT JOIN dbo.production_file_link link ON link.result_file_id = f.id
-            LEFT JOIN dbo.production_record linked ON linked.id = link.record_id
-            WHERE f.empresa_id = @empresaId AND f.id = @fileId AND
-                (linked.codigo = @recordId OR
-                 (link.result_file_id IS NULL AND f.result_id = @resultId
-                  AND TRIM(fileKey.Value) COLLATE Latin1_General_100_CI_AS = @recordId COLLATE Latin1_General_100_CI_AS))
-            """,
-            new SqlParameter("@empresaId", SqlDbType.Int) { Value = db.CurrentEmpresaId },
-            new SqlParameter("@fileId", SqlDbType.Int) { Value = fileId },
-            new SqlParameter("@resultId", SqlDbType.Int) { Value = file.ResultId },
-            new SqlParameter("@recordId", SqlDbType.NVarChar, 250) { Value = recordId })
-            .SingleAsync(cancellationToken);
-        if (isLinked == 0) return false;
+        if (record is null || file is null) return false;
+        if (!await IsFileOfRecordAsync(fileId, file.ResultId, recordKey, record.Id, cancellationToken)) return false;
 
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             UPDATE dbo.production_file_link SET dpi_ok_by = {userId}, dpi_ok_at = {approvedAt}, dpi_ok_motivo = {reason}
@@ -80,68 +65,74 @@ public sealed class AuditRepository(ProductionDbContext db) : IAuditRepository
             INSERT dbo.production_file_link (result_file_id, record_id, es_manual, linked_by_user_id, dpi_ok_by, dpi_ok_at, dpi_ok_motivo)
             SELECT {fileId}, p.id, 0, {userId}, {userId}, {approvedAt}, {reason}
             FROM dbo.production_record p
-            WHERE p.empresa_id = {db.CurrentEmpresaId} AND p.codigo = {recordId}
+            WHERE p.empresa_id = {db.CurrentEmpresaId} AND p.id = {recordKey}
               AND NOT EXISTS (SELECT 1 FROM dbo.production_file_link l WHERE l.result_file_id = {fileId})
             """, cancellationToken);
-        await AddDpiEventAsync(ProductionEventActions.DpiOverrideApproved, fileId, recordId, userId, approvedAt, reason, cancellationToken);
+        await AddDpiEventAsync(ProductionEventActions.DpiOverrideApproved, fileId, recordKey, record.BoxId, userId, approvedAt, reason, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         await WorkStateSync.RunAsync(db, cancellationToken);
         return true;
     }
 
-    private async Task AddDpiEventAsync(string action, int fileId, string recordId, int userId, DateTimeOffset at,
-        string? reason, CancellationToken cancellationToken)
-    {
-        var record = await db.Entries.AsNoTracking().Where(entry => entry.Id == recordId)
-            .Select(entry => new { entry.RecordId, entry.BoxId }).SingleAsync(cancellationToken);
-        db.Events.Add(ProductionEvents.ForAction(action, userId, at, recordId: record.RecordId, boxId: record.BoxId,
-            resultFileId: fileId, text: reason));
-        await db.SaveChangesAsync(cancellationToken);
-    }
-
-    public async Task<bool> RevokeDpiOverrideAsync(int fileId, string recordId, int userId,
-        DateTimeOffset revokedAt, CancellationToken cancellationToken)
-    {
-        if (db.CurrentEmpresaId <= 0) return false;
-        if (!db.Database.IsRelational())
-            return await SetDpiOverrideInMemoryAsync(fileId, recordId, null, null, null, cancellationToken);
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        var userExists = await db.Users.IgnoreQueryFilters().AnyAsync(user => user.Id == userId, cancellationToken);
-        var file = await db.AuditResultFiles.AsNoTracking().SingleOrDefaultAsync(candidate => candidate.Id == fileId, cancellationToken);
-        if (!userExists || file is null) return false;
-        var isLinked = await db.Database.SqlQueryRaw<int>($"""
+    /// <summary>
+    /// El archivo es del expediente: vinculado a él o, sin vínculo, de su carga y con su ID como nombre.
+    /// </summary>
+    private async Task<bool> IsFileOfRecordAsync(int fileId, int resultId, long recordKey, string recordId,
+        CancellationToken cancellationToken) =>
+        await db.Database.SqlQueryRaw<int>($"""
             SELECT COUNT(*) AS Value
             FROM dbo.result_file f
             {AuditFileKeys.Sql}
             LEFT JOIN dbo.production_file_link link ON link.result_file_id = f.id
-            LEFT JOIN dbo.production_record linked ON linked.id = link.record_id
             WHERE f.empresa_id = @empresaId AND f.id = @fileId AND
-                (linked.codigo = @recordId OR
+                (link.record_id = @recordKey OR
                  (link.result_file_id IS NULL AND f.result_id = @resultId
                   AND TRIM(fileKey.Value) COLLATE Latin1_General_100_CI_AS = @recordId COLLATE Latin1_General_100_CI_AS))
             """,
             new SqlParameter("@empresaId", SqlDbType.Int) { Value = db.CurrentEmpresaId },
             new SqlParameter("@fileId", SqlDbType.Int) { Value = fileId },
-            new SqlParameter("@resultId", SqlDbType.Int) { Value = file.ResultId },
+            new SqlParameter("@resultId", SqlDbType.Int) { Value = resultId },
+            new SqlParameter("@recordKey", SqlDbType.BigInt) { Value = recordKey },
             new SqlParameter("@recordId", SqlDbType.NVarChar, 250) { Value = recordId })
-            .SingleAsync(cancellationToken);
-        if (isLinked == 0) return false;
+            .SingleAsync(cancellationToken) > 0;
+
+    private async Task AddDpiEventAsync(string action, int fileId, long recordKey, int boxId, int userId, DateTimeOffset at,
+        string? reason, CancellationToken cancellationToken)
+    {
+        db.Events.Add(ProductionEvents.ForAction(action, userId, at, recordId: recordKey, boxId: boxId,
+            resultFileId: fileId, text: reason));
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task<bool> RevokeDpiOverrideAsync(int fileId, long recordKey, int userId,
+        DateTimeOffset revokedAt, CancellationToken cancellationToken)
+    {
+        if (db.CurrentEmpresaId <= 0) return false;
+        if (!db.Database.IsRelational())
+            return await SetDpiOverrideInMemoryAsync(fileId, recordKey, null, null, null, cancellationToken);
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var userExists = await db.Users.IgnoreQueryFilters().AnyAsync(user => user.Id == userId, cancellationToken);
+        var record = await db.Entries.AsNoTracking().Where(entry => entry.RecordId == recordKey)
+            .Select(entry => new { entry.Id, entry.BoxId }).SingleOrDefaultAsync(cancellationToken);
+        var file = await db.AuditResultFiles.AsNoTracking().SingleOrDefaultAsync(candidate => candidate.Id == fileId, cancellationToken);
+        if (!userExists || record is null || file is null) return false;
+        if (!await IsFileOfRecordAsync(fileId, file.ResultId, recordKey, record.Id, cancellationToken)) return false;
         var updated = await db.Database.ExecuteSqlInterpolatedAsync($"""
             UPDATE dbo.production_file_link SET dpi_ok_by = NULL, dpi_ok_at = NULL, dpi_ok_motivo = NULL
             WHERE result_file_id = {fileId} AND dpi_ok_by IS NOT NULL
             """, cancellationToken);
         if (updated == 0) return false;
-        await AddDpiEventAsync(ProductionEventActions.DpiOverrideRevoked, fileId, recordId, userId, revokedAt, null, cancellationToken);
+        await AddDpiEventAsync(ProductionEventActions.DpiOverrideRevoked, fileId, recordKey, record.BoxId, userId, revokedAt, null, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return true;
     }
 
     /// <summary>Non-relational twin of the DPI override approve/revoke (approval kept on the file entity).</summary>
-    private async Task<bool> SetDpiOverrideInMemoryAsync(int fileId, string recordId, int? userId,
+    private async Task<bool> SetDpiOverrideInMemoryAsync(int fileId, long recordKey, int? userId,
         DateTimeOffset? at, string? reason, CancellationToken cancellationToken)
     {
         var record = await db.Entries.AsNoTracking().Include(entry => entry.Evidence)
-            .SingleOrDefaultAsync(entry => entry.Id == recordId, cancellationToken);
+            .SingleOrDefaultAsync(entry => entry.RecordId == recordKey, cancellationToken);
         var file = await db.AuditResultFiles.SingleOrDefaultAsync(candidate => candidate.Id == fileId, cancellationToken);
         if (record is null || file is null) return false;
         var linked = await qualityFileReader.GetQualityFilesForEntryAsync(record, cancellationToken);

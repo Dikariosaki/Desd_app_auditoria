@@ -2,7 +2,7 @@
   <header class="card-head">
     <div>
       <h2 id="quality-boxes-title">Cajas asignadas</h2>
-      <p class="card-sub">Haz clic en una caja para abrir su detalle en una pestaña nueva.</p>
+      <p class="card-sub">Abre una caja para registrar su apertura y consultar los anexos recibidos.</p>
     </div>
     <span class="chip num">{{ n(visible().length) }}{{ boxes() && visible().length !== boxes()!.length ? ' de ' + n(boxes()!.length) : '' }}</span>
   </header>
@@ -17,6 +17,7 @@
       <select name="state" [(ngModel)]="state" (ngModelChange)="search(false)">
         <option value="all">Todos</option>
         <option value="pending">Pendiente</option>
+        <option value="empty">Sin anexos</option>
         <option value="open">Abierta</option>
         <option value="in-progress">En proceso</option>
         <option value="completed">Finalizada</option>
@@ -45,7 +46,7 @@
     <ul class="box-rows" [class.is-refreshing]="loading()" aria-label="Cajas asignadas">
       @for (box of visible(); track box.boxCode) {
         <li>
-          <a class="box-row" [href]="boxUrl(box.boxCode)" target="_blank" (click)="open(box, $event)"
+          <a class="box-row" [href]="boxUrl(box.boxCode)" target="_blank" rel="noopener"
             [attr.aria-label]="'Abrir caja ' + box.boxCode + ' en una pestaña nueva'">
             <div class="box-row-main">
               <span class="box-row-code code">{{ box.boxCode }}</span>
@@ -59,6 +60,7 @@
             </div>
             <div class="box-row-status">
               <app-status-badge [kind]="box.state" />
+              @if (!box.recordCount && box.state !== 'empty') { <app-status-badge kind="empty" /> }
               @if (box.hasInvalidFormat) { <app-status-badge kind="tiff" hint="Hay expedientes TIFF u otro formato no PDF: bloquean iniciar y finalizar." /> }
               @if (pendingDpi(box)) { <app-status-badge kind="low-dpi" [label]="'DPI bajo · ' + pendingDpi(box)" hint="Expedientes por debajo del DPI mínimo sin excepción aprobada." /> }
               @if (box.approvedDpiOverridesCount) { <app-status-badge kind="dpi-approved" [label]="'DPI aprobado · ' + box.approvedDpiOverridesCount" /> }

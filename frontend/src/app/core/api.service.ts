@@ -33,8 +33,9 @@ export class ApiService {
     return this.http.get<UnlinkedAuditFilePage>('/api/dashboard/results/unlinked-files', { params: { query, page } });
   }
 
-  linkAuditFile(fileId: number, productionRecordId: string): Observable<boolean> {
-    return this.http.put<boolean>(`/api/dashboard/results/files/${fileId}/production-link`, { productionRecordId });
+  /** Vincula el archivo al expediente (caja + ID) indicado por su `key`. */
+  linkAuditFile(fileId: number, productionRecordKey: number): Observable<boolean> {
+    return this.http.put<boolean>(`/api/dashboard/results/files/${fileId}/production-link`, { productionRecordKey });
   }
 
   auditResultsDashboard(filters: { userId?: number; from?: string; to?: string; collectionId?: string } = {}): Observable<AuditResultsDashboard> {
@@ -123,17 +124,17 @@ export class ApiService {
   saveCompanyQualitySettings(settings: CompanyQualitySettings): Observable<CompanyQualitySettings> {
     return this.http.put<CompanyQualitySettings>('/api/admin/company/settings', settings);
   }
-  qualityValidation(id: string): Observable<QualityRecordValidation> {
-    return this.http.get<QualityRecordValidation>(`/api/production/${encodeURIComponent(id)}/quality-validation`);
+  qualityValidation(key: number): Observable<QualityRecordValidation> {
+    return this.http.get<QualityRecordValidation>(`/api/production/records/${key}/quality-validation`);
   }
-  openProductionRecord(id: string): Observable<void> {
-    return this.http.post<void>(`/api/production/${encodeURIComponent(id)}/open`, null);
+  openProductionRecord(key: number): Observable<void> {
+    return this.http.post<void>(`/api/production/records/${key}/open`, null);
   }
-  approveDpiOverride(resultFileId: number, productionRecordId: string, reason: string): Observable<void> {
-    return this.http.post<void>('/api/production/dpi-overrides', { resultFileId, productionRecordId, reason });
+  approveDpiOverride(resultFileId: number, productionRecordKey: number, reason: string): Observable<void> {
+    return this.http.post<void>('/api/production/dpi-overrides', { resultFileId, productionRecordKey, reason });
   }
-  revokeDpiOverride(resultFileId: number, productionRecordId: string): Observable<void> {
-    return this.http.delete<void>('/api/production/dpi-overrides', { body: { resultFileId, productionRecordId } });
+  revokeDpiOverride(resultFileId: number, productionRecordKey: number): Observable<void> {
+    return this.http.delete<void>('/api/production/dpi-overrides', { body: { resultFileId, productionRecordKey } });
   }
 
   productionInventory(filters: ProductionDashboardQuery & { page?: number; pageSize?: number }): Observable<ProductionInventoryBoxPage> {
@@ -153,25 +154,32 @@ export class ApiService {
     for (const [key, value] of Object.entries(filters)) if (value !== undefined && value !== '') params = params.set(key, value);
     return this.http.get<ProductionInventoryFilePage>('/api/production/inventory/boxes/files', { params });
   }
-  productionFileMetadata(id: string): Observable<ProductionFileMetadata | null> {
-    return this.http.get<ProductionFileMetadata | null>(`/api/production/inventory/files/${encodeURIComponent(id)}/metadata`);
+  productionFileMetadata(key: number): Observable<ProductionFileMetadata | null> {
+    return this.http.get<ProductionFileMetadata | null>(`/api/production/inventory/records/${key}/metadata`);
   }
 
-  productionInventoryPages(id: string, pendingOnly = false, page?: number): Observable<ProductionInventoryFileDetail> {
-    return this.http.get<ProductionInventoryFileDetail>(`/api/production/inventory/files/${encodeURIComponent(id)}/pages`, { params: page === undefined ? { pendingOnly } : { pendingOnly, page } });
+  productionInventoryPages(key: number, pendingOnly = false, page?: number): Observable<ProductionInventoryFileDetail> {
+    return this.http.get<ProductionInventoryFileDetail>(`/api/production/inventory/records/${key}/pages`, { params: page === undefined ? { pendingOnly } : { pendingOnly, page } });
   }
 
-  record(id: string): Observable<RecordLookup> { return this.http.get<RecordLookup>(`/api/production/${encodeURIComponent(id)}`); }
-  addNote(id: string, kind: 'Missing' | 'Observation', text: string): Observable<ProductionNote> {
-    return this.http.post<ProductionNote>(`/api/production/${encodeURIComponent(id)}/notes`, { kind, text });
+  /** Consulta por ID: devuelve un expediente por cada caja que tiene ese ID. */
+  lookup(id: string): Observable<RecordLookup> { return this.http.get<RecordLookup>('/api/production/lookup', { params: { id } }); }
+  /** Expediente (caja + ID) por su `key`. */
+  record(key: number): Observable<ProductionRecord> { return this.http.get<ProductionRecord>(`/api/production/records/${key}`); }
+  addNote(key: number, kind: 'Missing' | 'Observation', text: string): Observable<ProductionNote> {
+    return this.http.post<ProductionNote>(`/api/production/records/${key}/notes`, { kind, text });
+  }
+  /** Faltante u observación de un ID que no está en el inventario. */
+  addMissingNote(id: string, kind: 'Missing' | 'Observation', text: string): Observable<ProductionNote> {
+    return this.http.post<ProductionNote>('/api/production/notes', { id, kind, text });
   }
 
-  productionHistory(id: string): Observable<ProductionHistory> {
-    return this.http.get<ProductionHistory>(`/api/production/${encodeURIComponent(id)}/history`);
+  productionHistory(key: number): Observable<ProductionHistory> {
+    return this.http.get<ProductionHistory>(`/api/production/records/${key}/history`);
   }
 
-  saveProductionReview(id: string, action: 'start' | 'complete'): Observable<void> {
-    return this.http.post<void>(`/api/production/${encodeURIComponent(id)}/review/${action}`, null);
+  saveProductionReview(key: number, action: 'start' | 'complete'): Observable<void> {
+    return this.http.post<void>(`/api/production/records/${key}/review/${action}`, null);
   }
 
   upload(kind: 'auto' | 'inventory' | 'observations', file: File): Observable<ImportSummary> {

@@ -94,9 +94,11 @@
                 <td class="nowrap num">{{ dt(box.assignedAt) }}</td><td class="nowrap num">{{ dt(box.firstOpenedAt) }}</td>
                 <td class="nowrap num">{{ dt(box.processingStartedAt) }}</td><td class="nowrap num">{{ dt(box.completedAt) }}</td>
                 <td class="row-actions">
-                  <button type="button" class="btn btn-ghost btn-sm" (click)="viewFiles.emit(box.boxCode)">Expedientes</button>
+                  <button type="button" class="btn btn-ghost btn-sm" (click)="viewFiles.emit(box.boxCode)">{{ box.recordCount ? 'Expedientes' : 'Ver asignación' }}</button>
+                  @if (box.recordCount) {
                   <a class="btn btn-secondary btn-sm" [href]="boxUrl(box.boxCode)" target="_blank" rel="noopener"
                     title="Abre el detalle en modo lectura para revisar alertas y aprobar excepciones de DPI">Detalle ↗</a>
+                  }
                 </td>
               </tr>
             }

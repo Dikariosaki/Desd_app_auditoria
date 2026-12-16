@@ -11,7 +11,8 @@ namespace SeguimientoProduccion.Infrastructure.Persistence;
 
 public sealed class ImportRepository(ProductionDbContext db) : IImportRepository
 {
-    public async Task SaveInventoryImportAsync(ProductionImport batch, IReadOnlyCollection<ProductionEntry> entries, CancellationToken cancellationToken)
+    public async Task SaveInventoryImportAsync(ProductionImport batch, IReadOnlyCollection<ProductionEntry> entries,
+        IReadOnlyCollection<ProductionEntry> completions, CancellationToken cancellationToken)
     {
         await using var transaction = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(cancellationToken) : null;
         var mappings = await db.LeaderMappings(asTracking: false).ToListAsync(cancellationToken);
@@ -23,9 +24,10 @@ public sealed class ImportRepository(ProductionDbContext db) : IImportRepository
         var leaders = mappings.Where(mapping => activeQualityUsers.Contains(mapping.UserId))
             .ToDictionary(mapping => mapping.LeaderKey.Trim().ToUpperInvariant(), mapping => mapping.UserId,
                 StringComparer.Ordinal);
-        foreach (var entry in entries)
+        void AssignByLeader(ProductionEntry entry)
         {
-            if (!leaders.TryGetValue(entry.LeaderName.Trim().ToUpperInvariant(), out var leaderUserId)) continue;
+            if (entry.AssignedUserId is not null
+                || !leaders.TryGetValue(entry.LeaderName.Trim().ToUpperInvariant(), out var leaderUserId)) return;
             entry.AssignedUserId = leaderUserId;
             entry.AssignedAt = batch.ImportedAt;
         }
@@ -45,10 +47,38 @@ public sealed class ImportRepository(ProductionDbContext db) : IImportRepository
             }
             entry.Box = box;
             entry.ImportBatchId = batch.Id;
+            // Lo que ya se asignó a la caja (aunque no tuviera anexos) manda sobre el líder del inventario.
+            if (entry.LeaderName.Trim().Length == 0) entry.LeaderName = box.LeaderName;
+            if (box.CoordinatorUserId is not null)
+            {
+                entry.CoordinatorUserId = box.CoordinatorUserId;
+                entry.CoordinatorAssignedAt = box.CoordinatorAssignedAt;
+            }
+            if (box.AssignedUserId is not null)
+            {
+                entry.AssignedUserId = box.AssignedUserId;
+                entry.AssignedAt = box.AssignedAt;
+            }
+            AssignByLeader(entry);
         }
         db.Entries.AddRange(entries);
+        var assigned = entries.Where(entry => entry.AssignedUserId is not null).ToList();
+        if (completions.Count > 0)
+        {
+            var incoming = completions.ToDictionary(entry => entry.RecordId);
+            var keys = incoming.Keys.ToArray();
+            foreach (var current in await db.Entries.Where(entry => keys.Contains(entry.RecordId)).ToListAsync(cancellationToken))
+            {
+                var hadLeader = current.LeaderName.Trim().Length > 0;
+                var hadUser = current.AssignedUserId is not null;
+                InventoryFill.Apply(current, incoming[current.RecordId]);
+                if (hadLeader || hadUser) continue;
+                AssignByLeader(current);
+                if (current.AssignedUserId is not null) assigned.Add(current);
+            }
+        }
         await db.SaveChangesAsync(cancellationToken);
-        db.Events.AddRange(entries.Where(entry => entry.AssignedUserId is not null).Select(entry =>
+        db.Events.AddRange(assigned.Select(entry =>
             ProductionEvents.Assignment(entry, batch.ImportedByUserId, entry.AssignedUserId!.Value, batch.ImportedAt)));
         await db.SaveChangesAsync(cancellationToken);
         if (transaction is not null) await transaction.CommitAsync(cancellationToken);
@@ -61,11 +91,8 @@ public sealed class ImportRepository(ProductionDbContext db) : IImportRepository
         await using var transaction = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(cancellationToken) : null;
         db.Imports.Add(batch);
         await db.SaveChangesAsync(cancellationToken);
-        var codes = notes.Select(note => note.ReferenceId).Distinct().ToArray();
-        var recordIds = await db.Entries.AsNoTracking().Where(entry => codes.Contains(entry.Id))
-            .ToDictionaryAsync(entry => entry.Id, entry => entry.RecordId, StringComparer.OrdinalIgnoreCase, cancellationToken);
-        db.Events.AddRange(notes.Select(note => ProductionEvents.Note(note,
-            recordIds.TryGetValue(note.ReferenceId, out var recordId) ? recordId : null)));
+        // Cada nota ya trae su expediente (caja + ID) resuelto; sin expediente es un faltante por ID.
+        db.Events.AddRange(notes.Select(note => ProductionEvents.Note(note, note.RecordKey)));
         await db.SaveChangesAsync(cancellationToken);
         if (transaction is not null) await transaction.CommitAsync(cancellationToken);
     }

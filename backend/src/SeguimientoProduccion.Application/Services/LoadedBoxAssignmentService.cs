@@ -5,7 +5,8 @@ namespace SeguimientoProduccion.Application.Services;
 
 /// <summary>
 /// Asignación por Excel de lo ya cargado y sin asignar (Caja PROC, CAJA PYS, DOCUMENTO del digitalizador, LIDER).
-/// Las cajas que solo existen como archivos cargados se dan de alta primero (planimetría + IDs de los archivos);
+/// Las cajas que solo existen como archivos cargados se dan de alta primero (planimetría + IDs de los archivos), y las
+/// de la planimetría sin archivos se crean vacías;
 /// después se rellenan líder, líder operativo y digitalizador sin sobrescribir lo ya asignado. Solo el administrador.
 /// </summary>
 public sealed class LoadedBoxAssignmentService(IPlanimetriaRepository planimetria, IAssignmentRepository assignments,
@@ -64,7 +65,8 @@ public sealed class LoadedBoxAssignmentService(IPlanimetriaRepository planimetri
 
     /// <summary>
     /// Cajas del Excel que no están en el inventario: si están en la planimetría (con la misma CAJA PYS), el digitalizador existe
-    /// y tienen archivos cargados, se crean con un expediente por cada ID de archivo. Las demás filas se rechazan aquí con su motivo.
+    /// y tienen archivos cargados, se crean con un expediente por cada ID de archivo; sin archivos se crean vacías para asignarlas.
+    /// Las demás filas se rechazan aquí con su motivo.
     /// </summary>
     private async Task CreateMissingBoxesAsync(string fileName, IReadOnlyList<LoadedBoxRow> rows, Actor actor,
         Rejections rejections, CancellationToken cancellationToken)
@@ -98,8 +100,14 @@ public sealed class LoadedBoxAssignmentService(IPlanimetriaRepository planimetri
                 rejections.Reject(row, $"CAJA PYS no coincide: según la planimetría la caja {box} es la PYS {pair.PysBox}.");
                 continue;
             }
-            var ids = (await planimetria.GetBoxFileNamesAsync(box, cancellationToken))
-                .Select(PlanimetriaService.FileRecordId).Where(id => id is not null).Select(id => id!)
+            var files = await planimetria.GetBoxFileNamesAsync(box, cancellationToken);
+            if (files.Count == 0)
+            {
+                // Sin anexos: la caja se crea vacía y el repositorio le guarda líder y digitalizador.
+                if (document.Length > 0 && row.Leader.Trim().Length <= 200) await planimetria.CreateBoxAsync(pair, cancellationToken);
+                continue;
+            }
+            var ids = files.Select(PlanimetriaService.FileRecordId).Where(id => id is not null).Select(id => id!)
                 .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal).ToArray();
             if (ids.Length == 0) { rejections.Reject(row, $"La caja {box} no ha procesado ningún expediente: no hay archivos cargados con ID de expediente."); continue; }
 

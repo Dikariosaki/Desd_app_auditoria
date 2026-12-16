@@ -25,6 +25,7 @@ public static class ProductionEventActions
 {
     public const string BoxOpened = "BOX_OPENED";
     public const string BoxStarted = "BOX_STARTED";
+    public const string BoxReopened = "BOX_REOPENED";
     public const string BoxCompleted = "BOX_COMPLETED";
     public const string CoordinatorAssigned = "COORDINATOR_ASSIGNED";
     public const string CoordinatorUnassigned = "COORDINATOR_UNASSIGNED";

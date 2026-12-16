@@ -15,7 +15,7 @@ internal sealed class CoordinatorData(ProductionDbContext db)
     /// Records of the active empresa used for KPIs, optionally scoped to the boxes assigned to a coordinator
     /// (production_record.coordinator_user_id), an assignee and an assignment date range.
     /// </summary>
-    internal async Task<IReadOnlyList<(KpiRecordRow Record, int? ResultId)>> GetKpiRecordsAsync(int? coordinatorUserId,
+    internal async Task<IReadOnlyList<(KpiRecordRow Record, string Code, int? ResultId)>> GetKpiRecordsAsync(int? coordinatorUserId,
         int? assignedUserId, DateTimeOffset? fromUtc, DateTimeOffset? toUtc, bool assignedOnly,
         CancellationToken cancellationToken)
     {
@@ -27,13 +27,13 @@ internal sealed class CoordinatorData(ProductionDbContext db)
         if (toUtc is not null) entries = entries.Where(entry => entry.AssignedAt < toUtc);
         var rows = await entries.Select(entry => new
         {
-            entry.Id, ProcessingBox = entry.Box!.Code, entry.AssignedUserId, entry.AssignedAt, entry.WorkStartedAt,
+            entry.RecordId, entry.Id, ProcessingBox = entry.Box!.Code, entry.AssignedUserId, entry.AssignedAt, entry.WorkStartedAt,
             entry.WorkCompletedAt, entry.WorkCompletedByUserId,
             ResultId = entry.Evidence == null ? (int?)null : entry.Evidence.ResultId,
             ExternalStatus = entry.Evidence == null ? null : entry.Evidence.Status
         }).ToListAsync(cancellationToken);
-        return rows.Select(row => (new KpiRecordRow(row.Id, row.ProcessingBox.Trim(), row.AssignedUserId, row.AssignedAt,
-            row.WorkStartedAt, row.WorkCompletedAt, row.WorkCompletedByUserId, row.ExternalStatus), row.ResultId)).ToArray();
+        return rows.Select(row => (new KpiRecordRow(row.RecordId, row.ProcessingBox.Trim(), row.AssignedUserId, row.AssignedAt,
+            row.WorkStartedAt, row.WorkCompletedAt, row.WorkCompletedByUserId, row.ExternalStatus), row.Id, row.ResultId)).ToArray();
     }
 
     /// <summary>
@@ -41,7 +41,7 @@ internal sealed class CoordinatorData(ProductionDbContext db)
     /// record's load (result) whose normalized name equals the record ID. Mirrors <see cref="AuditFileKeys.Sql"/>.
     /// </summary>
     internal async Task<IReadOnlyList<RecordFileLink>> GetRecordFileLinksAsync(
-        IReadOnlyCollection<(string RecordId, int? ResultId)> records, CancellationToken cancellationToken)
+        IReadOnlyCollection<(long RecordId, string Code, int? ResultId)> records, CancellationToken cancellationToken)
     {
         if (records.Count == 0) return [];
         if (!db.Database.IsRelational())
@@ -53,29 +53,28 @@ internal sealed class CoordinatorData(ProductionDbContext db)
             var filesByResult = files.ToLookup(file => file.ResultId);
             return records.Where(record => record.ResultId is not null)
                 .SelectMany(record => filesByResult[record.ResultId!.Value]
-                    .Where(file => AuditFileKeys.Compute(file.FileName).Equals(record.RecordId, StringComparison.OrdinalIgnoreCase))
+                    .Where(file => AuditFileKeys.Compute(file.FileName).Equals(record.Code, StringComparison.OrdinalIgnoreCase))
                     .Select(file => new RecordFileLink(record.RecordId, file.Id, file.Pages)))
                 .ToArray();
         }
         var links = new List<RecordFileLink>();
         foreach (var chunk in records.Chunk(2_000))
         {
-            var payload = JsonSerializer.Serialize(chunk.Select(record => new { r = record.RecordId, s = record.ResultId }));
+            var payload = JsonSerializer.Serialize(chunk.Select(record => new { r = record.RecordId, c = record.Code, s = record.ResultId }));
             var sql = $"""
-                SELECT requested.RecordId AS RecordId, f.id AS FileId, TRY_CONVERT(bigint, f.pages) AS Pages
-                FROM OPENJSON(@records) WITH (RecordId nvarchar(250) '$.r') requested
-                JOIN dbo.production_record pr ON pr.empresa_id = @empresaId
-                    AND pr.codigo = requested.RecordId COLLATE DATABASE_DEFAULT
+                SELECT pr.id AS RecordId, f.id AS FileId, TRY_CONVERT(bigint, f.pages) AS Pages
+                FROM OPENJSON(@records) WITH (RecordId bigint '$.r') requested
+                JOIN dbo.production_record pr ON pr.empresa_id = @empresaId AND pr.id = requested.RecordId
                 JOIN dbo.production_file_link link ON link.record_id = pr.id
                 JOIN dbo.result_file f ON f.id = link.result_file_id
                 JOIN dbo.production_box pb ON pb.id = pr.box_id
                 WHERE {LinkedFileScope.Matches("f", "link", "pb.codigo")}
                 UNION ALL
                 SELECT requested.RecordId, f.id, TRY_CONVERT(bigint, f.pages)
-                FROM OPENJSON(@records) WITH (RecordId nvarchar(250) '$.r', ResultId int '$.s') requested
+                FROM OPENJSON(@records) WITH (RecordId bigint '$.r', Code nvarchar(250) '$.c', ResultId int '$.s') requested
                 JOIN dbo.result_file f ON f.empresa_id = @empresaId AND f.result_id = requested.ResultId
                 {AuditFileKeys.Sql}
-                WHERE TRIM(fileKey.Value) COLLATE Latin1_General_100_CI_AS = requested.RecordId COLLATE Latin1_General_100_CI_AS
+                WHERE TRIM(fileKey.Value) COLLATE Latin1_General_100_CI_AS = requested.Code COLLATE Latin1_General_100_CI_AS
                   AND NOT EXISTS (SELECT 1 FROM dbo.production_file_link link WHERE link.result_file_id = f.id)
                 """;
             links.AddRange(await db.Database.SqlQueryRaw<RecordFileLink>(sql,

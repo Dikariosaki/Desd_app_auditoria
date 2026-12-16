@@ -14,13 +14,13 @@ public sealed class ProductionController(ProductionService production) : ApiCont
     [HttpPost("dpi-overrides")]
     public async Task<IActionResult> ApproveDpiOverride(DpiOverrideRequest request, AuditResultsService auditResults,
         CancellationToken cancellationToken) =>
-        FromResult(await auditResults.ApproveDpiOverrideAsync(request.ResultFileId, request.ProductionRecordId,
+        FromResult(await auditResults.ApproveDpiOverrideAsync(request.ResultFileId, request.ProductionRecordKey,
             request.Reason, CurrentActor, DateTimeOffset.UtcNow, cancellationToken), _ => NoContent());
 
     [HttpDelete("dpi-overrides")]
     public async Task<IActionResult> RevokeDpiOverride(DpiOverrideRevokeRequest request, AuditResultsService auditResults,
         CancellationToken cancellationToken) =>
-        FromResult(await auditResults.RevokeDpiOverrideAsync(request.ResultFileId, request.ProductionRecordId,
+        FromResult(await auditResults.RevokeDpiOverrideAsync(request.ResultFileId, request.ProductionRecordKey,
             CurrentActor, DateTimeOffset.UtcNow, cancellationToken), _ => NoContent());
 
     [HttpGet]
@@ -248,43 +248,56 @@ public sealed class ProductionController(ProductionService production) : ApiCont
         return FromResult(result, value => Ok(value));
     }
 
-    [HttpGet("inventory/files/{id}/metadata")]
-    public async Task<IActionResult> InventoryFileMetadata(string id, CancellationToken cancellationToken) =>
-        FromResult(await production.GetProductionFileMetadataAsync(id, CurrentActor, cancellationToken));
+    [HttpGet("inventory/records/{key:long}/metadata")]
+    public async Task<IActionResult> InventoryFileMetadata(long key, CancellationToken cancellationToken) =>
+        FromResult(await production.GetProductionFileMetadataAsync(key, CurrentActor, cancellationToken));
 
-    [HttpGet("inventory/files/{id}/pages")]
-    public async Task<IActionResult> InventoryFilePages(string id, [FromQuery] bool pendingOnly,
+    [HttpGet("inventory/records/{key:long}/pages")]
+    public async Task<IActionResult> InventoryFilePages(long key, [FromQuery] bool pendingOnly,
         CancellationToken cancellationToken, [FromQuery] int? page = null)
     {
-        var result = await production.GetInventoryFilePagesAsync(id, CurrentActor, cancellationToken, pendingOnly, page);
+        var result = await production.GetInventoryFilePagesAsync(key, CurrentActor, cancellationToken, pendingOnly, page);
         return FromResult(result, value => Ok(value));
     }
 
-    [HttpGet("{id}")]
-    public async Task<IActionResult> GetById(string id, CancellationToken cancellationToken)
+    /// <summary>Consulta por ID: el expediente de cada caja que tiene ese ID, con sus observaciones o faltantes.</summary>
+    [HttpGet("lookup")]
+    public async Task<IActionResult> Lookup([FromQuery] string id, CancellationToken cancellationToken)
     {
-        var result = await production.FindByIdAsync(id, CurrentActor, cancellationToken);
+        var result = await production.FindByIdAsync(id ?? "", CurrentActor, cancellationToken);
         return FromResult(result, lookup => Ok(new RecordLookupResponse(lookup.Exists,
-            lookup.Record is null ? null : ProductionRecordResponse.From(lookup.Record), lookup.Notes.Select(NoteResponse.From).ToArray())));
+            lookup.Records.Select(ProductionRecordResponse.From).ToArray(), lookup.Notes.Select(NoteResponse.From).ToArray())));
     }
 
-    [HttpGet("{id}/quality-validation")]
-    public async Task<IActionResult> QualityValidation(string id, CancellationToken cancellationToken) =>
-        FromResult(await production.GetQualityValidationAsync(id, CurrentActor, cancellationToken));
+    [HttpGet("records/{key:long}")]
+    public async Task<IActionResult> GetByKey(long key, CancellationToken cancellationToken) =>
+        FromResult(await production.FindByKeyAsync(key, CurrentActor, cancellationToken), record => Ok(ProductionRecordResponse.From(record)));
 
-    [HttpPost("{id}/open")]
-    public async Task<IActionResult> OpenQualityRecord(string id, CancellationToken cancellationToken) =>
-        FromResult(await production.RecordQualityOpenAsync(id, CurrentActor, cancellationToken), _ => NoContent());
+    [HttpGet("records/{key:long}/quality-validation")]
+    public async Task<IActionResult> QualityValidation(long key, CancellationToken cancellationToken) =>
+        FromResult(await production.GetQualityValidationAsync(key, CurrentActor, cancellationToken));
 
-    [HttpPost("{id}/notes")]
-    public async Task<IActionResult> AddNote(string id, AddNoteRequest request, CancellationToken cancellationToken)
+    [HttpPost("records/{key:long}/open")]
+    public async Task<IActionResult> OpenQualityRecord(long key, CancellationToken cancellationToken) =>
+        FromResult(await production.RecordQualityOpenAsync(key, CurrentActor, cancellationToken), _ => NoContent());
+
+    [HttpPost("records/{key:long}/notes")]
+    public async Task<IActionResult> AddNote(long key, AddNoteRequest request, CancellationToken cancellationToken)
     {
-        var result = await production.AddNoteAsync(id, request.Kind, request.Text ?? "", CurrentActor, cancellationToken);
-        return FromResult(result, note => CreatedAtAction(nameof(GetById), new { id }, NoteResponse.From(note)));
+        var result = await production.AddNoteAsync(key, "", request.Kind, request.Text ?? "", CurrentActor, cancellationToken);
+        return FromResult(result, note => CreatedAtAction(nameof(GetByKey), new { key }, NoteResponse.From(note)));
     }
 
-    [HttpGet("{id}/history")]
-    public async Task<IActionResult> History(string id, CancellationToken cancellationToken) =>
-        FromResult(await production.GetProductionHistoryAsync(id, CurrentActor, cancellationToken));
+    /// <summary>Faltante u observación de un ID que no está en el inventario.</summary>
+    [HttpPost("notes")]
+    public async Task<IActionResult> AddMissingNote(AddMissingNoteRequest request, CancellationToken cancellationToken)
+    {
+        var result = await production.AddNoteAsync(null, request.Id, request.Kind, request.Text ?? "", CurrentActor, cancellationToken);
+        return FromResult(result, note => CreatedAtAction(nameof(Lookup), new { id = note.ReferenceId }, NoteResponse.From(note)));
+    }
+
+    [HttpGet("records/{key:long}/history")]
+    public async Task<IActionResult> History(long key, CancellationToken cancellationToken) =>
+        FromResult(await production.GetProductionHistoryAsync(key, CurrentActor, cancellationToken));
 
 }

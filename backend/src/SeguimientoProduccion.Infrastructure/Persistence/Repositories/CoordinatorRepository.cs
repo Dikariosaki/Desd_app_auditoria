@@ -19,9 +19,13 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
         if (!db.Database.IsRelational())
         {
             var records = await coordinatorData.GetKpiRecordsAsync(coordinatorUserId, assignedUserId, fromUtc, toUtc, false, cancellationToken);
-            var files = await coordinatorData.GetRecordFileLinksAsync(records.Select(item => (item.Record.RecordId, item.ResultId)).ToArray(),
+            var files = await coordinatorData.GetRecordFileLinksAsync(records.Select(item => (item.Record.RecordId, item.Code, item.ResultId)).ToArray(),
                 cancellationToken);
-            return ProductionKpis.BuildCoordinatorMetrics(records.Select(item => item.Record).ToArray(), files);
+            var catalog = await db.Set<PlanimetriaBox>().AsNoTracking()
+                .Where(box => box.EmpresaId == db.CurrentEmpresaId)
+                .Select(box => box.CentralArchive)
+                .ToListAsync(cancellationToken);
+            return ProductionKpis.BuildCoordinatorMetrics(records.Select(item => item.Record).ToArray(), files, catalog);
         }
         var sql = $"""
             SET NOCOUNT ON;
@@ -48,7 +52,7 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
             INTO #CoordinatorRecords
             FROM dbo.production_record p
             JOIN dbo.production_box b ON b.id = p.box_id
-            LEFT JOIN #CoordinatorEvidence e ON e.RecordId = p.codigo
+            LEFT JOIN #CoordinatorEvidence e ON e.RecordId = p.id
             WHERE p.empresa_id = @empresaId
               AND (@assignedUserId IS NULL OR p.assigned_user_id = @assignedUserId)
               AND (@fromUtc IS NULL OR p.assigned_at >= @fromUtc)
@@ -79,9 +83,14 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
             SELECT BoxCode, MAX(CASE WHEN Done = 0 THEN 1 ELSE 0 END) AS HasPending
             INTO #CoordinatorBoxStates FROM #CoordinatorRecords
             WHERE BoxCode <> N'' GROUP BY BoxCode;
-            SELECT (SELECT COUNT(*) FROM #CoordinatorBoxStates) AS TotalBoxes,
+            WITH CompletedCatalogCodes AS (
+                SELECT DISTINCT BoxCode COLLATE Latin1_General_100_CI_AS AS BoxCode
+                FROM #CoordinatorBoxStates
+                WHERE HasPending = 0
+            )
+            SELECT COUNT(*) AS TotalBoxes,
                    (SELECT COUNT(*) FROM #CoordinatorBoxStates WHERE HasPending = 0) AS CompletedBoxes,
-                   (SELECT COUNT(*) FROM #CoordinatorBoxStates WHERE HasPending = 1) AS PendingBoxes,
+                   COUNT(*) - COUNT(completed.BoxCode) AS PendingBoxes,
                    (SELECT COUNT(*) FROM #CoordinatorUniqueFiles) AS TotalFiles,
                    (SELECT COUNT(*) FROM #CoordinatorUniqueFiles WHERE Processed = 1) AS ProcessedFiles,
                    (SELECT COUNT(*) FROM #CoordinatorUniqueFiles WHERE Processed = 0) AS PendingFiles,
@@ -91,7 +100,11 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
                    (SELECT COUNT(*) FROM #CoordinatorRecords WHERE BoxCode <> N'') AS TotalRecords,
                    (SELECT COUNT(*) FROM #CoordinatorRecords WHERE BoxCode <> N'' AND ExternalStatus = N'COMPLETED') AS ProcessedRecords,
                    (SELECT COUNT(*) FROM #CoordinatorRecords WHERE BoxCode <> N'' AND COALESCE(ExternalStatus, N'') <> N'COMPLETED') AS PendingRecords,
-                   COALESCE((SELECT SUM(Pages) FROM #CoordinatorUniqueFiles WHERE ExternallyCompleted = 1), 0) AS ExternalProcessedPages;
+                   COALESCE((SELECT SUM(Pages) FROM #CoordinatorUniqueFiles WHERE ExternallyCompleted = 1), 0) AS ExternalProcessedPages
+            FROM dbo.planimetria AS catalogo
+            LEFT JOIN CompletedCatalogCodes completed
+                ON completed.BoxCode = TRIM(catalogo.archivo_central) COLLATE Latin1_General_100_CI_AS
+            WHERE catalogo.empresa_id = @empresaId;
             DROP TABLE #CoordinatorEvidence, #CoordinatorFiles, #CoordinatorRecords, #CoordinatorFileRows, #CoordinatorUniqueFiles, #CoordinatorBoxStates;
             """;
         var rows = await db.Database.SqlQueryRaw<CoordinatorDashboardMetrics>(sql,
@@ -109,7 +122,7 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
     {
         var records = await coordinatorData.GetKpiRecordsAsync(coordinatorUserId, null, fromUtc, toUtc, true, cancellationToken);
         if (records.Count == 0) return [];
-        var files = await coordinatorData.GetRecordFileLinksAsync(records.Select(item => (item.Record.RecordId, item.ResultId)).ToArray(),
+        var files = await coordinatorData.GetRecordFileLinksAsync(records.Select(item => (item.Record.RecordId, item.Code, item.ResultId)).ToArray(),
             cancellationToken);
         var userIds = records.Select(item => item.Record.AssignedUserId!.Value).Distinct().ToArray();
         var usernames = await db.Users.IgnoreQueryFilters().AsNoTracking().Where(user => userIds.Contains(user.Id))
@@ -137,6 +150,19 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
                 WorkCompletedAt = entry.WorkCompletedAt ?? (entry.Evidence != null && entry.Evidence.Status == "COMPLETED"
                     ? entry.Evidence.RecordedAt : (DateTimeOffset?)null) })
             .ToListAsync(cancellationToken);
+        // Cajas sin anexos del líder operativo: no aparecen en «Mi trabajo» (pendingOnly) ni suman expedientes.
+        var emptyRows = new List<ProductionBox>();
+        if (coordinatorUserId is int owner && !pendingOnly)
+        {
+            var empty = db.EmptyBoxes().AsNoTracking().Where(box => box.CoordinatorUserId == owner);
+            if (assignedUserId is int selected) empty = empty.Where(box => box.AssignedUserId == selected);
+            if (assignmentState == "assigned") empty = empty.Where(box => box.AssignedUserId != null);
+            else if (assignmentState == "unassigned") empty = empty.Where(box => box.AssignedUserId == null);
+            if (!string.IsNullOrWhiteSpace(query)) empty = empty.Where(box => box.Code.Contains(query));
+            if (fromUtc is not null) empty = empty.Where(box => box.AssignedAt >= fromUtc);
+            if (toUtc is not null) empty = empty.Where(box => box.AssignedAt < toUtc);
+            emptyRows = await empty.ToListAsync(cancellationToken);
+        }
         return rows.GroupBy(entry => entry.ProcessingBox.Trim(), StringComparer.OrdinalIgnoreCase)
             .Select(group =>
             {
@@ -151,7 +177,10 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
                     boxRows.Where(row => row.WorkStartedAt is not null).Min(row => row.WorkStartedAt),
                     boxRows.Where(row => row.WorkCompletedAt is not null).Max(row => row.WorkCompletedAt),
                     completed == boxRows.Length ? "completed" : completed > 0 ? "in-progress" : "pending");
-            }).OrderBy(box => box.State == "completed" ? 2 : box.State == "in-progress" ? 1 : 0)
+            }).Concat(emptyRows.Select(box => new CoordinatorBoxSummary(box.Code.Trim(), 0, 0, 0, 0,
+                box.AssignedUserId is int assignee ? [assignee] : [],
+                box.LeaderName.Trim().Length > 0 ? [box.LeaderName.Trim()] : [],
+                box.AssignedAt, null, null, null, "empty"))).OrderBy(box => box.State == "completed" ? 2 : box.State == "in-progress" ? 1 : 0)
             .ThenBy(box => box.BoxCode, StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
@@ -161,6 +190,9 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
         var rows = await db.Entries.AsNoTracking().Where(entry => entry.CoordinatorUserId == coordinatorUserId)
             .Select(entry => new { Box = entry.Box!.Code, Id = entry.Id, entry.AssignedUserId })
             .ToListAsync(cancellationToken);
+        // Las cajas sin anexos salen con el ID vacío: en el Excel se asignan completas.
+        rows.AddRange((await db.EmptyBoxes().AsNoTracking().Where(box => box.CoordinatorUserId == coordinatorUserId)
+            .ToListAsync(cancellationToken)).Select(box => new { Box = box.Code, Id = "", box.AssignedUserId }));
         var userIds = rows.Where(row => row.AssignedUserId != null).Select(row => row.AssignedUserId!.Value).Distinct().ToArray();
         var names = userIds.Length == 0 ? [] : await db.Users.IgnoreQueryFilters().AsNoTracking()
             .Where(user => userIds.Contains(user.Id)).ToDictionaryAsync(user => user.Id, user => user.Username, cancellationToken);

@@ -34,7 +34,7 @@ internal static class InventorySql
                    CASE WHEN e.ResultId IS NOT NULL AND r.id IS NOT NULL THEN 1 ELSE 0 END AS HasResult
             FROM dbo.production_record p
             JOIN dbo.production_box b ON b.id = p.box_id
-            LEFT JOIN #inventory_evidence e ON e.RecordId = p.codigo
+            LEFT JOIN #inventory_evidence e ON e.RecordId = p.id
             LEFT JOIN dbo.[result] r ON r.empresa_id = p.empresa_id AND r.id = e.ResultId AND r.deleted_at IS NULL
             WHERE p.empresa_id = @empresaId
               AND ((@allUsers = 1 AND (@selectedUserId IS NULL OR p.assigned_user_id = @selectedUserId))

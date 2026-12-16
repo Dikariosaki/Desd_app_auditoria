@@ -67,7 +67,7 @@ export class QualityBoxListComponent {
 
   open(box: QualityBoxSummary, event?: Event): void {
     event?.preventDefault();
-    window.open(this.boxUrl(box.boxCode), '_blank');
+    window.open(this.boxUrl(box.boxCode), '_blank', 'noopener');
   }
 
   onRowKey(event: KeyboardEvent, box: QualityBoxSummary): void {

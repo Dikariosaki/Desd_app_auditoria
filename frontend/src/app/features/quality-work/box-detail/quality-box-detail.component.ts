@@ -14,7 +14,7 @@ import { ToastService } from '../../../shared/toast.service';
 import { BoxRecordRow, BoxRecordsTableComponent } from './box-records-table.component';
 import { BoxTimelineComponent, TimelineStep } from './box-timeline.component';
 
-type BoxState = 'pending' | 'open' | 'in-progress' | 'completed';
+type BoxState = 'pending' | 'open' | 'in-progress' | 'completed' | 'empty';
 
 interface BoxHeader {
   boxCode: string;
@@ -30,7 +30,10 @@ interface BoxHeader {
   assignedUserIds: number[];
 }
 
-interface FileAlert { recordId: string; file: QualityFileValidation; }
+interface FileAlert { recordKey: number; recordId: string; file: QualityFileValidation; }
+
+/** Expediente de la caja: `key` (caja + ID) para las consultas e `id` visible (vacío hasta cargarlo). */
+interface BoxRecordRef { key: number; id: string; }
 
 /**
  * Box detail opened in a new tab. Quality users open, start and finish the box; coordinators and company
@@ -68,9 +71,9 @@ export class QualityBoxDetailComponent implements OnInit {
 
   readonly recordsLoaded = computed(() => this.rows().length > 0 && this.rows().every(row => !row.loading));
   readonly blockingFiles = computed<FileAlert[]>(() => this.rows().flatMap(row =>
-    (row.validation?.files ?? []).filter(file => file.hasInvalidFormat).map(file => ({ recordId: row.id, file }))));
+    (row.validation?.files ?? []).filter(file => file.hasInvalidFormat).map(file => ({ recordKey: row.key, recordId: row.id, file }))));
   readonly lowDpiFiles = computed<FileAlert[]>(() => this.rows().flatMap(row =>
-    (row.validation?.files ?? []).filter(file => file.hasLowDpi).map(file => ({ recordId: row.id, file }))));
+    (row.validation?.files ?? []).filter(file => file.hasLowDpi).map(file => ({ recordKey: row.key, recordId: row.id, file }))));
   readonly pendingDpi = computed(() => this.lowDpiFiles().filter(alert => !alert.file.hasApprovedDpiOverride).length);
   readonly totals = computed(() => {
     const files = this.rows().flatMap(row => row.validation?.files ?? []);
@@ -91,7 +94,7 @@ export class QualityBoxDetailComponent implements OnInit {
     const lastCompleted = tracks.filter(track => track.completedAt).sort((a, b) => b.completedAt!.localeCompare(a.completedAt!))[0];
     return [
       { label: 'Asignada', at: header?.assignedAt ?? null, user: this.assignees() || null },
-      { label: 'Abierta', at: header?.firstOpenedAt ?? null, user: earliest('openedAt', 'openedByUsername') },
+      { label: 'Abierta', at: header?.firstOpenedAt ?? null, user: earliest('openedAt', 'openedByUsername') ?? (header?.firstOpenedAt && !this.readMode() ? this.assignees() : null) },
       { label: 'Inicio procesamiento', at: header?.processingStartedAt ?? null, user: earliest('startedAt', 'startedByUsername') },
       { label: 'Finalizada', at: header?.completedAt ?? null, user: lastCompleted?.completedByUsername ?? null },
     ];
@@ -121,17 +124,17 @@ export class QualityBoxDetailComponent implements OnInit {
     this.error.set('');
     const source = this.readMode() ? this.coordinatorBox() : this.qualityBox(registerOpen);
     this.detailRequest = source.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: ({ header, ids }) => {
+      next: ({ header, records }) => {
         this.header.set(header);
         this.loading.set(false);
-        this.loadRecords(ids);
+        this.loadRecords(records);
       },
       error: error => { this.loading.set(false); this.error.set(errorText(error, 'No fue posible cargar la caja.')); },
     });
   }
 
   /** Quality user: register the opening (idempotent) and read the assigned box. */
-  private qualityBox(registerOpen: boolean): Observable<{ header: BoxHeader; ids: string[] }> {
+  private qualityBox(registerOpen: boolean): Observable<{ header: BoxHeader; records: BoxRecordRef[] }> {
     const open = registerOpen ? this.api.qualityBoxOpen(this.boxCode).pipe(catchError(error => {
       this.toast.warning('No se registró la apertura de la caja', errorText(error, ''));
       return of(null);
@@ -139,7 +142,7 @@ export class QualityBoxDetailComponent implements OnInit {
     return open.pipe(
       switchMap(() => this.api.qualityBox(this.boxCode)),
       map(box => ({
-        ids: box.recordIds,
+        records: box.recordKeys.map(key => ({ key, id: '' })),
         header: {
           boxCode: box.boxCode, state: box.state, recordCount: box.recordCount, fileCount: box.fileCount, totalPages: box.totalPages,
           assignedAt: box.assignedAt, firstOpenedAt: box.firstOpenedAt, processingStartedAt: box.processingStartedAt,
@@ -149,25 +152,25 @@ export class QualityBoxDetailComponent implements OnInit {
     );
   }
 
-  /** Coordinator / admin read mode: box summary from the coordinator queue and record IDs from the inventory. */
-  private coordinatorBox(): Observable<{ header: BoxHeader; ids: string[] }> {
+  /** Coordinator / admin read mode: box summary from the coordinator queue and records from the inventory. */
+  private coordinatorBox(): Observable<{ header: BoxHeader; records: BoxRecordRef[] }> {
     const pageSize = 50;
     const ids$ = this.api.productionInventoryFiles(this.boxCode, { page: 1, pageSize }).pipe(
       expand(page => page.page * page.pageSize < page.total
         ? this.api.productionInventoryFiles(this.boxCode, { page: page.page + 1, pageSize }) : EMPTY),
-      reduce((all, page) => [...all, ...page.items.map(item => item.id)], [] as string[]),
+      reduce((all, page) => [...all, ...page.items.map(item => ({ key: item.key, id: item.id }))], [] as BoxRecordRef[]),
     );
     const summary$ = this.api.coordinatorBoxes({ queue: 'by-user', query: this.boxCode }).pipe(
       map(boxes => boxes.find(box => box.boxCode.localeCompare(this.boxCode, undefined, { sensitivity: 'base' }) === 0) ?? null),
       catchError(() => of(null)),
     );
-    return forkJoin({ ids: ids$, summary: summary$ }).pipe(map(({ ids, summary }) => {
-      if (!ids.length && !summary) throw { error: { error: 'La caja no existe o no está disponible en el producto activo.' } };
+    return forkJoin({ records: ids$, summary: summary$ }).pipe(map(({ records, summary }) => {
+      if (!records.length && !summary) throw { error: { error: 'La caja no existe o no está disponible en el producto activo.' } };
       const state: BoxState = summary ? (summary.state === 'pending' && summary.firstOpenedAt ? 'open' : summary.state) : 'pending';
       return {
-        ids,
+        records,
         header: {
-          boxCode: summary?.boxCode ?? this.boxCode, state, recordCount: summary?.recordCount ?? ids.length,
+          boxCode: summary?.boxCode ?? this.boxCode, state, recordCount: summary?.recordCount ?? records.length,
           fileCount: null, totalPages: null, assignedAt: summary?.assignedAt ?? null, firstOpenedAt: summary?.firstOpenedAt ?? null,
           processingStartedAt: summary?.processingStartedAt ?? null, completedAt: summary?.completedAt ?? null,
           canClose: null, assignedUserIds: summary?.assignedUserIds ?? [],
@@ -176,26 +179,29 @@ export class QualityBoxDetailComponent implements OnInit {
     }));
   }
 
-  private loadRecords(ids: string[]): void {
-    const existing = new Map(this.rows().map(row => [row.id, row]));
-    this.rows.set(ids.map(id => existing.get(id) ?? { id, record: null, validation: null, pages: null, loading: true, predictionsLoading: true, error: '' }));
-    const patch = (id: string, change: Partial<BoxRecordRow>) =>
-      this.rows.update(rows => rows.map(row => row.id === id ? { ...row, ...change } : row));
-    from(ids).pipe(
-      mergeMap(id => forkJoin({
-        lookup: this.api.record(id).pipe(catchError(() => of(null))),
-        validation: this.api.qualityValidation(id).pipe(catchError(error => of({ failed: errorText(error, 'No se pudo validar el expediente.') }))),
-      }).pipe(map(result => ({ id, ...result }))), 4),
+  private loadRecords(records: BoxRecordRef[]): void {
+    const existing = new Map(this.rows().map(row => [row.key, row]));
+    this.rows.set(records.map(({ key, id }) => existing.get(key)
+      ?? { key, id, record: null, validation: null, pages: null, loading: true, predictionsLoading: true, error: '' }));
+    const patch = (key: number, change: Partial<BoxRecordRow>) =>
+      this.rows.update(rows => rows.map(row => row.key === key ? { ...row, ...change } : row));
+    const keys = records.map(record => record.key);
+    from(keys).pipe(
+      mergeMap(key => forkJoin({
+        record: this.api.record(key).pipe(catchError(() => of(null))),
+        validation: this.api.qualityValidation(key).pipe(catchError(error => of({ failed: errorText(error, 'No se pudo validar el expediente.') }))),
+      }).pipe(map(result => ({ key, ...result }))), 4),
       takeUntilDestroyed(this.destroyRef),
-    ).subscribe(({ id, lookup, validation }) => {
+    ).subscribe(({ key, record, validation }) => {
       const failed = 'failed' in validation ? validation.failed : '';
-      patch(id, { record: lookup?.record ?? null, validation: failed ? null : validation as BoxRecordRow['validation'], loading: false, error: failed });
+      const id = record?.id ?? ('failed' in validation ? '' : validation.recordId);
+      patch(key, { ...(id ? { id } : {}), record, validation: failed ? null : validation as BoxRecordRow['validation'], loading: false, error: failed });
     });
-    from(ids).pipe(
-      mergeMap(id => this.api.productionInventoryPages(id, false).pipe(
-        map(pages => ({ id, pages })), catchError(() => of({ id, pages: null }))), 3),
+    from(keys).pipe(
+      mergeMap(key => this.api.productionInventoryPages(key, false).pipe(
+        map(pages => ({ key, pages })), catchError(() => of({ key, pages: null }))), 3),
       takeUntilDestroyed(this.destroyRef),
-    ).subscribe(({ id, pages }) => patch(id, { pages, predictionsLoading: false }));
+    ).subscribe(({ key, pages }) => patch(key, { pages, predictionsLoading: false }));
   }
 
   async revoke(alert: FileAlert): Promise<void> {
@@ -207,15 +213,16 @@ export class QualityBoxDetailComponent implements OnInit {
     });
     if (!accepted) return;
     this.revoking.set(alert.file.fileId);
-    this.api.revokeDpiOverride(alert.file.fileId, alert.recordId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: () => { this.revoking.set(null); this.toast.success('Excepción de DPI revocada', alert.file.fileName); this.refreshRecord(alert.recordId); },
+    this.api.revokeDpiOverride(alert.file.fileId, alert.recordKey).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => { this.revoking.set(null); this.toast.success('Excepción de DPI revocada', alert.file.fileName); this.refreshRecord(alert.recordKey); },
       error: error => { this.revoking.set(null); this.toast.error('No se pudo revocar la excepción', errorText(error, 'Intenta de nuevo.')); },
     });
   }
 
-  refreshRecord(recordId: string): void {
-    this.api.qualityValidation(recordId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: validation => this.rows.update(rows => rows.map(row => row.id === recordId ? { ...row, validation } : row)),
+  refreshRecord(recordKey: number | null | undefined): void {
+    if (!recordKey) return;
+    this.api.qualityValidation(recordKey).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: validation => this.rows.update(rows => rows.map(row => row.key === recordKey ? { ...row, validation } : row)),
     });
   }
 

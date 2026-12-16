@@ -183,7 +183,7 @@ public sealed class ProductionServiceTests
     {
         await using var db = CreateDb();
         db.Users.Add(User(10, "operator"));
-        db.Entries.Add(Entry("already-there", 10));
+        db.Entries.Add(InBox(Filled(Entry("already-there", 10)), "C2836"));
         await db.SaveChangesAsync();
         var service = CreateService(db);
 
@@ -206,7 +206,7 @@ public sealed class ProductionServiceTests
     {
         await using var db = CreateDb();
         db.Users.Add(User(10, "operator"));
-        db.Entries.Add(Entry("already-there", 10));
+        db.Entries.Add(InBox(Filled(Entry("already-there", 10)), "C2836"));
         await db.SaveChangesAsync();
         var service = CreateService(db);
 
@@ -217,7 +217,25 @@ public sealed class ProductionServiceTests
         Assert.Equal(0, result.AcceptedRows);
         Assert.Equal(1, await db.Entries.CountAsync());
         Assert.Equal(0, await db.Imports.CountAsync());
-        Assert.Equal("Ya existe en el inventario.", result.Rows!.Single().Reason);
+        Assert.Equal("Ya existe en esa caja del inventario.", result.Rows!.Single().Reason);
+    }
+
+    [Fact]
+    public async Task ImportInventory_AcceptsTheSameIdInAnotherBoxAsANewExpediente()
+    {
+        await using var db = CreateDb();
+        db.Users.Add(User(10, "operator"));
+        db.Entries.Add(InBox(Entry("shared-id", 10), "C1000"));
+        await db.SaveChangesAsync();
+        var service = CreateService(db);
+
+        var result = await service.ImportInventoryAsync("entrada.xlsx", [Row("shared-id", row: 2)],
+            new Actor(10, "user", false), CancellationToken.None);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(1, result.AcceptedRows);
+        Assert.Equal(["C1000", "C2836"], (await db.Entries.Where(entry => entry.Id == "shared-id").ToListAsync())
+            .Select(entry => entry.ProcessingBox).Order().ToArray());
     }
 
     [Fact]
@@ -240,22 +258,23 @@ public sealed class ProductionServiceTests
         var qualityUser = new Actor(30, "user", false, 1);
         var admin = new Actor(99, "admin", true, 1, true);
 
-        Assert.Equal(403, (await service.AssignEntryAsync(record.Id, 20, admin, default)).StatusCode);
-        Assert.True((await service.AssignEntryAsync(record.Id, 20, coordinator, default)).IsSuccess);
-        Assert.True((await service.AssignEntryAsync(record.Id, 30, coordinator, default)).IsSuccess);
-        Assert.Equal(409, (await service.SaveReviewAsync(record.Id, true, qualityUser, default)).StatusCode);
-        Assert.Equal(404, (await service.SaveReviewAsync(record.Id, false, new Actor(20, "user", false, 1), default)).StatusCode);
-        Assert.True((await service.SaveReviewAsync(record.Id, false, qualityUser, default)).IsSuccess);
-        Assert.Equal(409, (await service.AssignEntryAsync(record.Id, 20, coordinator, default)).StatusCode);
-        Assert.True((await service.SaveReviewAsync(record.Id, true, qualityUser, default)).IsSuccess);
-        Assert.True((await service.SaveReviewAsync(record.Id, true, qualityUser, default)).IsSuccess);
+        Assert.Equal(403, (await service.AssignEntryAsync(record.RecordId, 20, admin, default)).StatusCode);
+        Assert.True((await service.AssignEntryAsync(record.RecordId, 20, coordinator, default)).IsSuccess);
+        Assert.True((await service.AssignEntryAsync(record.RecordId, 30, coordinator, default)).IsSuccess);
+        Assert.Equal(409, (await service.SaveReviewAsync(record.RecordId, true, qualityUser, default)).StatusCode);
+        Assert.Equal(404, (await service.SaveReviewAsync(record.RecordId, false, new Actor(20, "user", false, 1), default)).StatusCode);
+        Assert.True((await service.SaveReviewAsync(record.RecordId, false, qualityUser, default)).IsSuccess);
+        Assert.Equal(409, (await service.AssignEntryAsync(record.RecordId, 20, coordinator, default)).StatusCode);
+        Assert.True((await service.SaveReviewAsync(record.RecordId, true, qualityUser, default)).IsSuccess);
+        Assert.True((await service.SaveReviewAsync(record.RecordId, true, qualityUser, default)).IsSuccess);
 
-        var history = (await service.GetProductionHistoryAsync(record.Id, coordinator, default)).Value!;
+
+        var history = (await service.GetProductionHistoryAsync(record.RecordId, coordinator, default)).Value!;
         Assert.Equal(new[] { "imported", "assigned", "reassigned", "review-started", "review-completed" },
             history.Events.Select(item => item.Kind).ToArray());
         Assert.Equal((10, 20, 30), (history.Events[2].ActorId, history.Events[2].PreviousUserId, history.Events[2].AssignedUserId));
         Assert.Equal(30, history.Events[4].ActorId);
-        Assert.Equal(403, (await service.GetProductionHistoryAsync(record.Id, qualityUser, default)).StatusCode);
+        Assert.Equal(403, (await service.GetProductionHistoryAsync(record.RecordId, qualityUser, default)).StatusCode);
     }
 
     [Fact]
@@ -322,6 +341,31 @@ public sealed class ProductionServiceTests
     }
 
     [Fact]
+    public async Task BulkObservationsUseTheProcessingBoxWhenTheIdIsInSeveralBoxes()
+    {
+        await using var db = CreateDb();
+        db.Users.Add(User(10, "operator"));
+        var first = InBox(Entry("shared-id", 10), "C1000");
+        var second = InBox(Entry("shared-id", 10), "C2000");
+        db.Entries.AddRange(first, second);
+        await db.SaveChangesAsync();
+        var service = CreateService(db);
+        ObservationSpreadsheetRow[] rows =
+        [
+            new(2, "shared-id", "Sin caja"),
+            new(3, "shared-id", "Caja inexistente", Box: "C9999"),
+            new(4, "shared-id", "Observación de la segunda caja", Box: " c2000 ")
+        ];
+
+        var result = await service.ImportObservationsAsync("observaciones.xlsx", rows, new Actor(10, "admin", true), CancellationToken.None);
+
+        Assert.Equal((1, 2), (result.AcceptedRows, result.RejectedRows));
+        Assert.Contains(result.Errors, error => error.RowNumber == 2 && error.Message.Contains("varias cajas"));
+        Assert.Contains(result.Errors, error => error.RowNumber == 3 && error.Message.Contains("C9999"));
+        var savedNote = await db.Events.SingleAsync(item => item.TargetUserId == null);
+        Assert.Equal(second.RecordId, savedNote.RecordId);
+    }
+    [Fact]
     public async Task SearchRejectsPersonOutsideManagersTeam()
     {
         await using var db = CreateDb();
@@ -365,7 +409,7 @@ public sealed class ProductionServiceTests
             var record = Entry(id, 10);
             record.ProcessingBox = "C2836";
             record.AssignedAt = date.AddDays(1);
-            record.Evidence = new LoadEvidence { RecordId = id, ResultId = 100, UserId = 11, Username = "Luis",
+            record.Evidence = new LoadEvidence { ResultId = 100, UserId = 11, Username = "Luis",
                 MatchType = "Caja PROC", Status = "COMPLETED", RecordedAt = date };
             Assert.Equal("Ya estaba cargada", record.Status);
             db.Entries.Add(record);
@@ -433,8 +477,41 @@ public sealed class ProductionServiceTests
         WorkStartedAt = completedAt?.AddMinutes(-30), WorkCompletedAt = completedAt, ConcurrencyToken = [1]
     };
 
+    private static ProductionEntry InBox(ProductionEntry entry, string box)
+    {
+        entry.ProcessingBox = box;
+        return entry;
+    }
+
     private static ProductionSpreadsheetRow Row(string id, int row = 2, string reception = "", string box = "") =>
         new(row, reception, box, "C2836", id, "Serie", "Unidad", "ANEXO", "4", "", "", "ELKIN A. LOPEZ");
+
+    [Fact]
+    public async Task ImportInventory_CompletesTheEmptyFieldsOfARecordAlreadyInTheBox()
+    {
+        await using var db = CreateDb();
+        db.Users.Add(User(10, "operator"));
+        var existing = InBox(Entry("from-pdf", 10), "C2836");
+        existing.Type = "CARTA";
+        db.Entries.Add(existing);
+        await db.SaveChangesAsync();
+        var service = CreateService(db);
+
+        var result = await service.ImportInventoryAsync("entrada.xlsx", [Row("from-pdf")],
+            new Actor(10, "user", false), CancellationToken.None);
+
+        var record = await db.Entries.SingleAsync();
+        Assert.Equal("Completado", result.Rows!.Single().Status);
+        Assert.Equal((1, 0), (result.AcceptedRows, result.RejectedRows));
+        Assert.Equal(("Serie", "CARTA", "ELKIN A. LOPEZ"), (record.SeriesOrSubseries, record.Type, record.LeaderName));
+    }
+
+    private static ProductionEntry Filled(ProductionEntry entry)
+    {
+        (entry.SeriesOrSubseries, entry.StorageUnit, entry.Type, entry.Number, entry.LeaderName) =
+            ("Serie", "Unidad", "ANEXO", "4", "ELKIN A. LOPEZ");
+        return entry;
+    }
 
     private static void WriteInventoryHeaders(IXLWorksheet sheet)
     {

@@ -5,6 +5,8 @@ import { SkeletonComponent } from '../../../shared/skeleton.component';
 import { StatusBadgeComponent } from '../../../shared/status-badge.component';
 
 export interface BoxRecordRow {
+  /** Expediente (caja + ID); `id` es el ID visible. */
+  key: number;
   id: string;
   record: ProductionRecord | null;
   validation: QualityRecordValidation | null;
@@ -25,7 +27,7 @@ type Finding = 'rotation' | 'inclination' | 'crop' | 'legibility' | 'blank';
 })
 export class BoxRecordsTableComponent {
   readonly rows = input.required<BoxRecordRow[]>();
-  readonly expanded = signal<string | null>(null);
+  readonly expanded = signal<number | null>(null);
   readonly n = formatNumber;
   readonly isTiff = isTiff;
   readonly blockedLabel = blockedFormatLabel;
@@ -34,7 +36,7 @@ export class BoxRecordsTableComponent {
     { key: 'legibility', label: 'Legibilidad' }, { key: 'blank', label: 'Blanco' },
   ];
 
-  toggle(id: string): void { this.expanded.set(this.expanded() === id ? null : id); }
+  toggle(key: number): void { this.expanded.set(this.expanded() === key ? null : key); }
 
   files(row: BoxRecordRow): QualityFileValidation[] { return row.validation?.files ?? []; }
 

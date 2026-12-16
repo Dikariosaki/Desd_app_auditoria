@@ -12,22 +12,24 @@ public static class ProductionKpis
     public static long TotalPages(IEnumerable<RecordFileLink> files) =>
         files.GroupBy(file => file.FileId).Sum(group => group.Max(file => file.Pages ?? 0));
 
-    public static long ProcessedPages(IEnumerable<RecordFileLink> files, ISet<string> completedRecordIds) =>
+    public static long ProcessedPages(IEnumerable<RecordFileLink> files, ISet<long> completedRecordIds) =>
         files.Where(file => completedRecordIds.Contains(file.RecordId)).GroupBy(file => file.FileId)
             .Sum(group => group.Max(file => file.Pages ?? 0));
 
     public static string BoxKey(string? box) => (box ?? "").Trim();
 
     public static CoordinatorDashboardMetrics BuildCoordinatorMetrics(IReadOnlyCollection<KpiRecordRow> records,
-        IReadOnlyCollection<RecordFileLink> files)
+        IReadOnlyCollection<RecordFileLink> files, IReadOnlyCollection<string> catalog)
     {
-        var byId = records.ToDictionary(record => record.RecordId, StringComparer.OrdinalIgnoreCase);
+        var byId = records.ToDictionary(record => record.RecordId);
         var completed = records.Where(record => record.WorkCompletedAt is not null)
-            .Select(record => record.RecordId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            .Select(record => record.RecordId).ToHashSet();
         var scopedFiles = files.Where(file => byId.ContainsKey(file.RecordId)).ToArray();
-        var boxes = records.Where(record => BoxKey(record.BoxCode).Length > 0)
+        var completedBoxes = records.Where(record => BoxKey(record.BoxCode).Length > 0)
             .GroupBy(record => BoxKey(record.BoxCode), StringComparer.OrdinalIgnoreCase)
-            .Select(group => group.All(record => record.WorkCompletedAt is not null)).ToArray();
+            .Where(group => group.All(record => record.WorkCompletedAt is not null))
+            .Select(group => group.Key)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var uniqueFiles = scopedFiles.GroupBy(file => file.FileId).Select(group => new
         {
             Processed = group.Any(file => completed.Contains(file.RecordId)),
@@ -35,8 +37,9 @@ public static class ProductionKpis
         }).ToArray();
         var inBoxes = records.Where(record => BoxKey(record.BoxCode).Length > 0).ToArray();
         var externallyDone = inBoxes.Where(record => record.ExternalStatus == "COMPLETED")
-            .Select(record => record.RecordId).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return new CoordinatorDashboardMetrics(boxes.Length, boxes.Count(done => done), boxes.Count(done => !done),
+            .Select(record => record.RecordId).ToHashSet();
+        return new CoordinatorDashboardMetrics(catalog.Count, completedBoxes.Count,
+            catalog.Count(code => !completedBoxes.Contains(BoxKey(code))),
             uniqueFiles.Length, uniqueFiles.Count(file => file.Processed), uniqueFiles.Count(file => !file.Processed),
             ProcessedPages(scopedFiles, completed), TotalPages(scopedFiles), uniqueFiles.Count(file => file.External),
             inBoxes.Length, externallyDone.Count, inBoxes.Length - externallyDone.Count,
@@ -46,7 +49,7 @@ public static class ProductionKpis
     public static IReadOnlyList<CoordinatorAnalystLoad> BuildAnalystLoads(IReadOnlyCollection<KpiRecordRow> records,
         IReadOnlyCollection<RecordFileLink> files, IReadOnlyDictionary<int, string> usernames)
     {
-        var filesByRecord = files.ToLookup(file => file.RecordId, StringComparer.OrdinalIgnoreCase);
+        var filesByRecord = files.ToLookup(file => file.RecordId);
         return records.Where(record => record.AssignedUserId is not null)
             .GroupBy(record => record.AssignedUserId!.Value)
             .Select(group =>
@@ -59,7 +62,7 @@ public static class ProductionKpis
                             ? "in-progress" : "pending")
                     .ToArray();
                 var completed = rows.Where(record => record.WorkCompletedAt is not null)
-                    .Select(record => record.RecordId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    .Select(record => record.RecordId).ToHashSet();
                 var userFiles = rows.SelectMany(record => filesByRecord[record.RecordId]).ToArray();
                 return new CoordinatorAnalystLoad(group.Key, usernames.GetValueOrDefault(group.Key) ?? $"Cuenta {group.Key}",
                     boxStates.Length, boxStates.Count(state => state == "completed"),
@@ -78,7 +81,7 @@ public static class ProductionKpis
     {
         bool InRange(DateTimeOffset? value) => value is not null
             && (fromUtc is null || value >= fromUtc) && (toUtc is null || value < toUtc);
-        var filesByRecord = files.ToLookup(file => file.RecordId, StringComparer.OrdinalIgnoreCase);
+        var filesByRecord = files.ToLookup(file => file.RecordId);
         var assigned = companyRecords.Where(record => record.AssignedUserId == userId && InRange(record.AssignedAt)).ToArray();
         var processed = companyRecords.Where(record => record.WorkCompletedByUserId == userId
             && InRange(record.WorkCompletedAt)).ToArray();
@@ -87,13 +90,13 @@ public static class ProductionKpis
             .GroupBy(record => BoxKey(record.BoxCode), StringComparer.OrdinalIgnoreCase)
             .Where(box => box.All(record => record.WorkCompletedAt is not null))
             .Select(box => box.OrderByDescending(record => record.WorkCompletedAt)
-                .ThenByDescending(record => record.RecordId, StringComparer.Ordinal).First())
+                .ThenByDescending(record => record.RecordId).First())
             .Count(last => last.WorkCompletedByUserId == userId && InRange(last.WorkCompletedAt));
         return new QualityWorkMetrics(
             assigned.Select(record => BoxKey(record.BoxCode)).Where(box => box.Length > 0)
                 .Distinct(StringComparer.OrdinalIgnoreCase).Count(),
             // Expedientes asignados = los expedientes que traen las cajas asignadas (registros), no los archivos de auditoría.
-            assigned.Select(record => record.RecordId).Distinct(StringComparer.OrdinalIgnoreCase).Count(),
+            assigned.Select(record => record.RecordId).Distinct().Count(),
             processedBoxes,
             processedFiles.Select(file => file.FileId).Distinct().Count(),
             TotalPages(processedFiles));

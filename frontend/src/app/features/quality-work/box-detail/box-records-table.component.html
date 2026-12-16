@@ -11,10 +11,10 @@
       </tr>
     </thead>
     <tbody>
-      @for (row of rows(); track row.id) {
-        <tr [class.is-selected]="expanded() === row.id" [class.row-blocked]="row.validation?.hasInvalidFormat">
-          <td><button type="button" class="icon-btn expand-btn" [attr.aria-expanded]="expanded() === row.id" [attr.aria-label]="'Ver páginas del expediente ' + row.id"
-            (click)="toggle(row.id)">{{ expanded() === row.id ? '▾' : '▸' }}</button></td>
+      @for (row of rows(); track row.key) {
+        <tr [class.is-selected]="expanded() === row.key" [class.row-blocked]="row.validation?.hasInvalidFormat">
+          <td><button type="button" class="icon-btn expand-btn" [attr.aria-expanded]="expanded() === row.key" [attr.aria-label]="'Ver páginas del expediente ' + row.id"
+            (click)="toggle(row.key)">{{ expanded() === row.key ? '▾' : '▸' }}</button></td>
           <th scope="row"><span class="code">{{ row.id }}</span></th>
           @if (row.loading) {
             @for (cell of [1,2,3,4]; track cell) { <td><span class="skeleton"></span></td> }
@@ -60,7 +60,7 @@
         @if (row.error) {
           <tr class="row-note"><td></td><td colspan="16"><span class="text-danger small">{{ row.error }}</span></td></tr>
         }
-        @if (expanded() === row.id) {
+        @if (expanded() === row.key) {
           <tr class="row-detail">
             <td></td>
             <td colspan="16">

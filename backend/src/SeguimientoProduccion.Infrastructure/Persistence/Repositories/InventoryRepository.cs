@@ -18,84 +18,92 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
         const int batchSize = 25;
         var sql = InventorySql.FilesCte + """
 
-            SELECT assigned_user_id, result_id, collection_id, created_at, result_user_id, EvidenceStatus,
-                   FileId, Pages, PredictedPages, PendingReview, PendingPages, HasResult
+            SELECT assigned_user_id, result_id, EvidenceStatus, FileId, PendingReview, PendingPages
             INTO #production_scope
             FROM DashboardScope;
 
-            SELECT DISTINCT result_id, FileId, Pages, PredictedPages
-            INTO #production_files
-            FROM #production_scope WHERE FileId IS NOT NULL AND HasResult = 1;
+            CREATE INDEX IX_scope_file ON #production_scope(FileId);
 
-            CREATE UNIQUE CLUSTERED INDEX IX_production_files ON #production_files(FileId);
-
-            WITH ProcessedFiles AS
-            (
-                -- Páginas procesadas = filas de result_page (una por página); duplicados = pares de result_duplicate.
-                SELECT scopedFile.FileId,
-                       (SELECT COUNT(*) FROM dbo.result_page page
-                        WHERE page.result_file_id = scopedFile.FileId AND page.pagina BETWEEN 1 AND scopedFile.Pages) AS Processed,
-                       (SELECT COUNT(*) FROM dbo.result_duplicate duplicate
-                        WHERE duplicate.result_file_id = scopedFile.FileId) AS Duplicates
-                FROM #production_files scopedFile
-            ), FileProgress AS
-            (
-                SELECT scopedFile.*, COALESCE(p.Processed, 0) AS Processed, COALESCE(p.Duplicates, 0) AS Duplicates
-                FROM #production_files scopedFile
-                LEFT JOIN ProcessedFiles p ON p.FileId = scopedFile.FileId
-            ), CollectionFiles AS
-            (
-                SELECT result_id, COUNT(*) AS Files,
-                       SUM(CASE WHEN Pages > 0 AND Processed >= Pages THEN 1 ELSE 0 END) AS FilesProcessed,
-                       SUM(Pages) AS Pages, SUM(Processed) AS ItemsProcessed,
-                       SUM(PredictedPages) AS PredictedPages, SUM(Duplicates) AS Duplicates
-                FROM FileProgress GROUP BY result_id
-            ), Collections AS
-            (
-                -- Una fila por carga (result); si un resultado trae varios estados, manda el peor.
-                SELECT ResultId, MAX(CollectionId) AS CollectionId, MAX(CreatedAt) AS CreatedAt, MAX(UserId) AS UserId,
-                       CASE WHEN SUM(CASE WHEN Status = 'FAILED' THEN 1 ELSE 0 END) > 0 THEN 'FAILED'
-                            WHEN SUM(CASE WHEN Status <> 'COMPLETED' THEN 1 ELSE 0 END) = 0 THEN 'COMPLETED'
-                            ELSE COALESCE(MAX(CASE WHEN Status NOT IN ('COMPLETED', 'FAILED') THEN Status END), 'SIN ESTADO') END AS Status
-                FROM (SELECT DISTINCT result_id AS ResultId, collection_id AS CollectionId, created_at AS CreatedAt,
-                             result_user_id AS UserId, COALESCE(EvidenceStatus, 'SIN ESTADO') AS Status
-                      FROM #production_scope WHERE HasResult = 1) scoped
-                GROUP BY ResultId
-            ), CollectionParts AS
-            (
-                -- Una colección puede llegar en partes (I2208_20261215_115905_b01, ..._b02): se agrupan por carga
-                -- quitando el sufijo _bNN y solo se muestra el código de la caja (primer segmento).
-                SELECT c.*, CASE WHEN part.Name LIKE '[bB][0-9]%' AND part.Name NOT LIKE '[bB]%[^0-9]%'
-                                 THEN LEFT(c.CollectionId, part.LastUnderscore - 1) ELSE c.CollectionId END AS RunKey
-                FROM Collections c
-                CROSS APPLY (SELECT LEN(c.CollectionId) - CHARINDEX(N'_', REVERSE(c.CollectionId)) + 1 AS LastUnderscore) position
-                CROSS APPLY (SELECT CASE WHEN CHARINDEX(N'_', c.CollectionId) > 0
-                                         THEN SUBSTRING(c.CollectionId, position.LastUnderscore + 1, 50) ELSE N'' END AS Name,
-                                    position.LastUnderscore AS LastUnderscore) part
-            ), PartRows AS
-            (
-                SELECT c.*, COALESCE(f.Files, 0) AS Files, COALESCE(f.FilesProcessed, 0) AS FilesProcessed,
-                       COALESCE(f.Pages, 0) AS Pages, COALESCE(f.ItemsProcessed, 0) AS ItemsProcessed,
-                       COALESCE(f.PredictedPages, 0) AS PredictedPages, COALESCE(f.Duplicates, 0) AS Duplicates
-                FROM CollectionParts c
-                LEFT JOIN CollectionFiles f ON f.result_id = c.ResultId
+            -- El nombre de la carga identifica el envío, no la caja. Una parte puede traer varias carpetas.
+            WITH Loads AS (
+                SELECT r.id, r.user_id, r.created_at, r.collection_id, COALESCE(s.[status], 'SIN ESTADO') AS LoadStatus,
+                       CASE WHEN CHARINDEX(N'_', r.collection_id) > 0 AND suffix.part LIKE N'[bB][0-9]%' AND SUBSTRING(suffix.part, 2, 250) NOT LIKE N'%[^0-9]%'
+                            THEN LEFT(r.collection_id, LEN(r.collection_id) - LEN(suffix.part) - 1)
+                            ELSE r.collection_id END AS RunKey
+                FROM dbo.[result] r
+                CROSS APPLY (SELECT RIGHT(r.collection_id, CHARINDEX(N'_', REVERSE(r.collection_id) + N'_') - 1) AS part) suffix
+                OUTER APPLY (
+                    SELECT TOP (1) st.[status] FROM dbo.result_status st
+                    WHERE st.result_id = r.id AND st.empresa_id = r.empresa_id
+                    ORDER BY st.last_updated DESC, st.id DESC
+                ) s
+                WHERE r.empresa_id = @empresaId AND r.deleted_at IS NULL
             )
-            SELECT MIN(p.ResultId) AS ResultId,
-                   LEFT(p.RunKey, CHARINDEX(N'_', p.RunKey + N'_') - 1) AS CollectionId,
-                   MIN(p.CreatedAt) AS CreatedAt, MIN(p.UserId) AS UserId,
-                   -- Completada solo cuando todas sus partes están completadas.
-                   CASE WHEN SUM(CASE WHEN p.Status = 'FAILED' THEN 1 ELSE 0 END) > 0 THEN 'FAILED'
-                        WHEN SUM(CASE WHEN p.Status <> 'COMPLETED' THEN 1 ELSE 0 END) = 0 THEN 'COMPLETED'
-                        ELSE COALESCE(MAX(CASE WHEN p.Status NOT IN ('COMPLETED', 'FAILED') THEN p.Status END), 'SIN ESTADO') END AS Status,
-                   COALESCE(MAX(u.username), N'Usuario no disponible') AS Username,
-                   CONVERT(int, SUM(p.Files)) AS Files, CONVERT(int, SUM(p.FilesProcessed)) AS FilesProcessed,
-                   CONVERT(int, SUM(p.Pages)) AS Pages, CONVERT(int, SUM(p.Pages)) AS Items,
-                   CONVERT(int, SUM(p.ItemsProcessed)) AS ItemsProcessed, CONVERT(int, SUM(p.PredictedPages)) AS PredictedPages,
-                   CONVERT(int, SUM(p.Duplicates)) AS Duplicates
+            SELECT r.id AS ResultId, r.RunKey, folder.BoxCode, r.user_id, r.created_at, r.LoadStatus,
+                   f.id AS FileId, COALESCE(f.pages, 0) AS Pages
+            INTO #production_files
+            FROM Loads r
+            LEFT JOIN dbo.result_file f ON f.result_id = r.id AND f.empresa_id = @empresaId
+            CROSS APPLY (SELECT UPPER(TRIM(f.carpeta)) AS name) rawFolder
+            CROSS APPLY (SELECT COALESCE(NULLIF(CASE WHEN LEFT(rawFolder.name, 5) = N'CAJA '
+                                THEN TRIM(SUBSTRING(rawFolder.name, 6, 50)) ELSE rawFolder.name END, N''),
+                                LEFT(r.RunKey, CHARINDEX(N'_', r.RunKey + N'_') - 1)) COLLATE Latin1_General_100_CI_AS AS BoxCode) folder
+            WHERE (@collectionId IS NULL OR CHARINDEX(@collectionId, r.collection_id) > 0)
+              AND (
+                  EXISTS (SELECT 1 FROM #production_scope sc WHERE sc.FileId = f.id)
+                  OR (f.id IS NULL AND EXISTS (SELECT 1 FROM #production_scope sc WHERE sc.result_id = r.id))
+                  OR (
+                      -- Sin expediente no hay fecha de recepción. Nunca extender el permiso a toda la carga.
+                      (f.id IS NOT NULL OR r.LoadStatus = 'UPLOADING') AND @fromDate IS NULL AND @toDate IS NULL AND @boxState IS NULL
+                      AND (@query IS NULL OR CHARINDEX(@query, f.filename) > 0 OR CHARINDEX(@query, folder.BoxCode) > 0)
+                      AND (@boxSearch IS NULL OR CHARINDEX(@boxSearch, folder.BoxCode) > 0 OR EXISTS (
+                          SELECT 1 FROM dbo.production_box b WHERE b.empresa_id = @empresaId
+                          AND b.codigo = folder.BoxCode AND CHARINDEX(@boxSearch, b.pys_box) > 0))
+                      AND (
+                          (@allUsers = 1 AND @selectedUserId IS NULL AND @coordinatorUserId IS NULL AND @assignmentState = N'all')
+                          OR (NOT EXISTS (SELECT 1 FROM dbo.production_file_link l WHERE l.result_file_id = f.id AND l.record_id IS NOT NULL)
+                              AND EXISTS (
+                                  SELECT 1 FROM dbo.production_box b
+                                  WHERE b.empresa_id = @empresaId AND b.codigo = folder.BoxCode
+                                    AND (@coordinatorUserId IS NULL OR b.coordinator_user_id = @coordinatorUserId)
+                                    AND (@selectedUserId IS NULL OR b.assigned_user_id = @selectedUserId)
+                                    AND (@allUsers = 1 OR b.assigned_user_id IN (SELECT TRY_CONVERT(int, [value]) FROM OPENJSON(@visibleUserIds)))
+                                    AND (@assignmentState = N'all' OR (@assignmentState = N'assigned' AND b.assigned_user_id IS NOT NULL)
+                                         OR (@assignmentState = N'unassigned' AND b.assigned_user_id IS NULL))
+                              ))
+                      )
+                  )
+              ) OPTION (RECOMPILE);
+
+            WITH FileProgress AS (
+                SELECT f.*, p.Processed, p.Predicted,
+                       (SELECT COUNT(*) FROM dbo.result_duplicate d WHERE d.result_file_id = f.FileId) AS Duplicates,
+                       CASE WHEN f.Pages > 0 AND p.Processed = f.Pages THEN 1 ELSE 0 END AS Done
+                FROM #production_files f
+                CROSS APPLY (
+                    SELECT COUNT(*) AS Processed, COUNT(CASE WHEN pg.fallo = 0 THEN 1 END) AS Predicted
+                    FROM dbo.result_page pg WHERE pg.result_file_id = f.FileId AND pg.pagina BETWEEN 1 AND f.Pages
+                ) p
+            ), Boxes AS (
+                SELECT MIN(ResultId) AS ResultId, BoxCode AS CollectionId, MIN(created_at) AS CreatedAt,
+                       MIN(user_id) AS UserId, COUNT(FileId) AS Files, SUM(Done) AS FilesProcessed,
+                       SUM(Pages) AS Pages, SUM(Processed) AS ItemsProcessed, SUM(Predicted) AS PredictedPages,
+                       SUM(Duplicates) AS Duplicates,
+                       CASE WHEN MAX(CASE WHEN LoadStatus = 'UPLOADING' THEN 1 ELSE 0 END) = 1 THEN 'UPLOADING'
+                            WHEN MIN(Done) = 1 AND SUM(Predicted) = SUM(Pages) THEN 'COMPLETED'
+                            WHEN MAX(CASE WHEN LoadStatus = 'FAILED' AND (Done = 0 OR Predicted < Pages) THEN 1 ELSE 0 END) = 1
+                                 OR SUM(Predicted) < SUM(Processed) THEN 'FAILED'
+                            WHEN SUM(Processed) > 0 OR MAX(CASE WHEN LoadStatus = 'RUNNING' THEN 1 ELSE 0 END) = 1 THEN 'RUNNING'
+                            ELSE 'PENDING' END AS Status
+                FROM FileProgress
+                WHERE @reviewState = N'all' OR (@reviewState = N'reviewed' AND Pages > 0 AND Predicted = Pages)
+                   OR (@reviewState = N'pending' AND (Pages = 0 OR Predicted < Pages))
+                GROUP BY RunKey, BoxCode
+            )
+            SELECT b.*, b.Pages AS Items, COALESCE(u.username, N'Usuario no disponible') AS Username
             INTO #production_activity
-            FROM PartRows p
-            LEFT JOIN dbo.[user] u ON u.id = p.UserId
-            GROUP BY p.RunKey;
+            FROM Boxes b LEFT JOIN dbo.[user] u ON u.id = b.UserId
+            WHERE @loadStatus IS NULL OR b.Status = @loadStatus OR (@loadStatus = N'NOT_COMPLETED' AND b.Status <> 'COMPLETED');
 
             WITH People AS
             (
@@ -131,7 +139,7 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
                                WHERE (@activityStatus IS NULL OR @activityStatus IN (N'', N'all') OR (@activityStatus = N'COMPLETED' AND Status = 'COMPLETED')
                        OR (@activityStatus = N'FAILED' AND Status = 'FAILED')
                        OR (@activityStatus = N'IN_PROGRESS' AND Status NOT IN ('COMPLETED', 'FAILED')))
-                               ORDER BY CreatedAt DESC, ResultId DESC
+                               ORDER BY CreatedAt DESC, ResultId DESC, CollectionId
                                OFFSET @pageOffset ROWS FETCH NEXT @pageSize ROWS ONLY FOR JSON PATH), N'[]')) AS Recent
             FROM #production_activity
             FOR JSON PATH, WITHOUT_ARRAY_WRAPPER) AS [Value];
@@ -183,11 +191,36 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
                        SUM(CASE WHEN PendingPages IS NULL THEN 0 ELSE PendingPages END) AS PendingPages,
                        SUM(CASE WHEN FileId IS NULL THEN 1 ELSE 0 END) AS UnknownPageFiles,
                        CONVERT(bit, CASE WHEN MAX(BoxPending) = 0 THEN 1 ELSE 0 END) AS Completed,
-                       SUM(CASE WHEN EvidenceStatus = 'COMPLETED' THEN 1 ELSE 0 END) AS BoxProcessedFiles
+                       SUM(CASE WHEN EvidenceStatus = 'COMPLETED' THEN 1 ELSE 0 END) AS BoxProcessedFiles,
+                       NULL AS PysBox, NULL AS LeaderName, NULL AS CoordinatorName, NULL AS AssignedUsername
                 FROM #scoped_rows
                 GROUP BY ProcessingBoxKey
+
+                UNION ALL
+                -- La asignación puede preceder al primer expediente. Contar la caja una sola vez.
+                SELECT TRIM(b.codigo), 0, 0, 0, 0, 0, CAST(0 AS bit), 0,
+                       b.pys_box, b.leader_name, coordinator.username, assignee.username
+                FROM dbo.production_box b
+                LEFT JOIN dbo.[user] coordinator ON coordinator.id = b.coordinator_user_id
+                LEFT JOIN dbo.[user] assignee ON assignee.id = b.assigned_user_id
+                WHERE b.empresa_id = @empresaId AND @allUsers = 1
+                  AND (@coordinatorUserId IS NULL OR b.coordinator_user_id = @coordinatorUserId)
+                  AND (b.coordinator_user_id IS NOT NULL OR b.assigned_user_id IS NOT NULL OR TRIM(b.leader_name) <> N'')
+                  AND NOT EXISTS (SELECT 1 FROM dbo.production_record pr WHERE pr.box_id = b.id)
+                  AND (@boxState IS NULL OR @boxState IN (N'pending', N'empty'))
+                  AND (@loadStatus IS NULL OR @loadStatus = N'NOT_COMPLETED')
+                  AND @collectionId IS NULL AND @reviewState = N'all' AND @fromDate IS NULL AND @toDate IS NULL
+                  AND (@selectedUserId IS NULL OR b.assigned_user_id = @selectedUserId)
+                  AND (@assignmentState = N'all' OR (@assignmentState = N'assigned' AND b.assigned_user_id IS NOT NULL)
+                       OR (@assignmentState = N'unassigned' AND b.assigned_user_id IS NULL))
+                  AND (@boxSearch IS NULL OR CHARINDEX(@boxSearch, b.codigo COLLATE Latin1_General_100_CI_AS) > 0
+                       OR CHARINDEX(@boxSearch, b.pys_box COLLATE Latin1_General_100_CI_AS) > 0)
+                  AND (@query IS NULL OR CHARINDEX(@query, b.codigo) > 0 OR CHARINDEX(@query, b.pys_box) > 0
+                       OR CHARINDEX(@query, b.leader_name) > 0 OR CHARINDEX(@query, coordinator.username) > 0
+                       OR CHARINDEX(@query, assignee.username) > 0)
             )
             SELECT ProcessingBoxKey AS ProcessingBox, FileCount, UnassignedFiles, PendingFiles, PendingPages, UnknownPageFiles,
+                   PysBox, LeaderName, CoordinatorName, AssignedUsername,
                    CONVERT(int, COUNT(*) OVER()) AS TotalCount,
                    CONVERT(int, SUM(FileCount) OVER()) AS TotalFiles,
                    CONVERT(int, SUM(UnassignedFiles) OVER()) AS TotalUnassignedFiles,
@@ -219,7 +252,7 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
     {
         if (db.CurrentEmpresaId <= 0) return ([], 0);
         var sql = InventorySql.FilesCte + """
-            SELECT id AS Id, FileName, Pages AS TotalPages, AuditStatus, assigned_user_id AS AssignedUserId,
+            SELECT record_pk AS [Key], id AS Id, FileName, Pages AS TotalPages, AuditStatus, assigned_user_id AS AssignedUserId,
                    CASE
                        WHEN EvidenceStatus = 'COMPLETED' AND assigned_user_id IS NOT NULL AND assigned_at IS NULL THEN N'Cargada · antigüedad sin determinar'
                        WHEN EvidenceStatus = 'COMPLETED' AND recorded_at < assigned_at THEN N'Ya estaba cargada'
@@ -237,7 +270,7 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
                    OR (@assignmentState = N'assigned' AND assigned_user_id IS NOT NULL))
               AND (@reviewState = N'all' OR (@reviewState = N'pending' AND PendingReview = 1)
                    OR (@reviewState = N'reviewed' AND PendingReview = 0))
-            ORDER BY id
+            ORDER BY id, record_pk
             OFFSET @pageOffset ROWS FETCH NEXT @pageSize ROWS ONLY;
 
             DROP TABLE #inventory_evidence;
@@ -317,7 +350,8 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
         }
     }
 
-    public async Task<ProductionFileMetadata?> GetProductionFileMetadataAsync(string recordId, int resultId, CancellationToken cancellationToken)
+    public async Task<ProductionFileMetadata?> GetProductionFileMetadataAsync(long recordKey, string recordId, int resultId,
+        CancellationToken cancellationToken)
     {
         var sql = $"""
 
@@ -335,13 +369,14 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
             LEFT JOIN dbo.production_file_link link ON link.result_file_id = f.id
             LEFT JOIN dbo.production_record linked ON linked.id = link.record_id
             WHERE f.empresa_id = @empresaId AND f.result_id = @resultId
-              AND (linked.codigo = @recordId OR (link.result_file_id IS NULL
+              AND (linked.id = @recordKey OR (link.result_file_id IS NULL
                    AND TRIM(fileKey.Value) COLLATE Latin1_General_100_CI_AS = @recordId COLLATE Latin1_General_100_CI_AS))
             ORDER BY CASE WHEN link.result_file_id IS NULL THEN 1 ELSE 0 END, f.id DESC
             """;
         var rows = await db.Database.SqlQueryRaw<ProductionFileMetadata>(sql,
             new SqlParameter("@empresaId", SqlDbType.Int) { Value = db.CurrentEmpresaId },
             new SqlParameter("@resultId", SqlDbType.Int) { Value = resultId },
+            new SqlParameter("@recordKey", SqlDbType.BigInt) { Value = recordKey },
             new SqlParameter("@recordId", SqlDbType.NVarChar, 250) { Value = recordId })
             .ToListAsync(cancellationToken);
         return rows.SingleOrDefault();

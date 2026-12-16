@@ -47,6 +47,8 @@ export class DpiExceptionDialogComponent {
   private readonly toast = inject(ToastService);
   private readonly destroyRef = inject(DestroyRef);
   readonly file = input<QualityFileValidation | null>(null);
+  /** Expediente (caja + ID) al que se aprueba la excepción; `recordId` es el ID que se muestra. */
+  readonly recordKey = input<number | null>(null);
   readonly recordId = input<string>('');
   readonly closed = output<void>();
   readonly saved = output<void>();
@@ -74,9 +76,10 @@ export class DpiExceptionDialogComponent {
   save(): void {
     const file = this.file();
     this.touched.set(true);
-    if (!file || !this.recordId() || !this.valid() || this.busy()) return;
+    const recordKey = this.recordKey();
+    if (!file || !recordKey || !this.valid() || this.busy()) return;
     this.busy.set(true);
-    this.api.approveDpiOverride(file.fileId, this.recordId(), this.reasonValue().trim())
+    this.api.approveDpiOverride(file.fileId, recordKey, this.reasonValue().trim())
       .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.busy.set(false)))
       .subscribe({
         next: () => {

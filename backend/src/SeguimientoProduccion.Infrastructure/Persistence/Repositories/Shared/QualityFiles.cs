@@ -45,7 +45,7 @@ internal sealed class QualityFiles(ProductionDbContext db)
                     FROM OPENJSON(@records) WITH (Pk bigint '$') req
                     JOIN dbo.production_record p ON p.id = req.Pk AND p.empresa_id = @empresaId
                     JOIN dbo.production_box b ON b.id = p.box_id
-                    LEFT JOIN dbo.production_load_evidence e ON e.EmpresaId = p.empresa_id AND e.RecordId = p.codigo
+                    LEFT JOIN dbo.production_load_evidence e ON e.EmpresaId = p.empresa_id AND e.RecordId = p.id
                 ), Files AS
                 (
                     SELECT r.RecordPk, link.result_file_id AS FileId, 1 AS Linked
@@ -94,7 +94,7 @@ internal sealed class QualityFiles(ProductionDbContext db)
         foreach (var entry in entries)
         {
             var loadResultId = entry.Evidence?.ResultId ?? await db.Set<LoadEvidence>().AsNoTracking()
-                .Where(load => load.RecordId == entry.Id).Select(load => (int?)load.ResultId)
+                .Where(load => load.RecordId == entry.RecordId).Select(load => (int?)load.ResultId)
                 .FirstOrDefaultAsync(cancellationToken);
             if (loadResultId is null) { result[entry.RecordId] = []; continue; }
             var candidates = await db.AuditResultFiles.AsNoTracking().Where(file => file.ResultId == loadResultId)

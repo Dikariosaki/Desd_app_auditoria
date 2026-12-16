@@ -21,7 +21,8 @@ public interface IInventoryRepository
     IAsyncEnumerable<InventoryExportRow> ReadInventoryExportAsync(IReadOnlySet<int> scope, bool allUsers);
     Task<IReadOnlyList<BoxReportRow>> GetBoxReportAsync(string state, DateOnly? from, DateOnly? to, string? processingBox,
         int? coordinatorUserId, CancellationToken cancellationToken);
-    Task<ProductionFileMetadata?> GetProductionFileMetadataAsync(string recordId, int resultId, CancellationToken cancellationToken);
+    /// <summary>Archivo de la carga <paramref name="resultId"/> del expediente <paramref name="recordKey"/> (o, sin vínculo, cuyo nombre es su ID).</summary>
+    Task<ProductionFileMetadata?> GetProductionFileMetadataAsync(long recordKey, string recordId, int resultId, CancellationToken cancellationToken);
     Task<IReadOnlyList<ProductionInventoryAuditFile>> GetInventoryAuditFilesAsync(int[] resultIds, CancellationToken cancellationToken);
     Task<IReadOnlyList<ProductionInventoryPageStatus>> GetInventoryPageStatusesAsync(
         int resultId, int fileId, int pageCount, bool pendingOnly, CancellationToken cancellationToken, int? page = null, int pageSize = 50);

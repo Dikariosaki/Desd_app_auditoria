@@ -23,7 +23,7 @@ public sealed class PlanimetriaTests
         Assert.Equal(expected, PlanimetriaService.FileRecordId(fileName));
 
     [Fact]
-    public void PlanimetriaSpreadsheet_KeepsLeadingZerosAndRejectsUnknownColumns()
+    public void PlanimetriaSpreadsheet_KeepsLeadingZerosReadsTheLeaderAndIgnoresOtherColumns()
     {
         var reader = new ProductionSpreadsheetReader();
         using var template = new XLWorkbook(new MemoryStream(reader.CreatePlanimetriaTemplate()));
@@ -40,8 +40,27 @@ public sealed class PlanimetriaTests
             first => Assert.Equal(("000001", "C2836"), (first.PysBox, first.CentralArchive)),
             second => Assert.Equal(("000002", "C2841"), (second.PysBox, second.CentralArchive)));
 
-        sheet.Cell(1, 3).Value = "OTRA";
-        Assert.NotEmpty(reader.ReadPlanimetria(template).Errors);
+        sheet.Cell(2, 3).Value = "ANA PEREZ";
+        sheet.Cell(1, 4).Value = "OTRA";
+        sheet.Cell(3, 4).Value = "se ignora";
+
+        var withLeader = reader.ReadPlanimetria(template);
+
+        Assert.Empty(withLeader.Errors);
+        Assert.Equal(["ANA PEREZ", ""], withLeader.Rows.Select(row => row.Leader));
+    }
+
+    [Fact]
+    public async Task Import_SavesTheLeaderOfNewAndExistingBoxes()
+    {
+        var repository = new FakePlanimetria([new("000001", "C2836")]);
+        var service = new PlanimetriaService(repository, null!);
+
+        var result = await service.ImportAsync(
+            [new(2, "000001", "C2836", "ANA PEREZ"), new(3, "000002", "C2841")], Admin, CancellationToken.None);
+
+        Assert.Equal(new BoxLeader("000001", "C2836", "ANA PEREZ"), Assert.Single(repository.Leaders));
+        Assert.Equal(["Cargado", "Cargado"], result.Value!.Rows!.Select(row => row.Status));
     }
 
     [Fact]
@@ -128,6 +147,15 @@ public sealed class PlanimetriaTests
     private sealed class FakePlanimetria(IReadOnlyList<PlanimetriaPair> existing) : IPlanimetriaRepository
     {
         public List<PlanimetriaPair> Added { get; } = [];
+        public List<BoxLeader> Leaders { get; } = [];
+        public Task CreateBoxAsync(PlanimetriaPair pair, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task<IReadOnlyDictionary<string, BoxLeaderOutcome>> AssignLeadersAsync(IReadOnlyList<BoxLeader> leaders, int userId,
+            CancellationToken cancellationToken)
+        {
+            Leaders.AddRange(leaders);
+            return Task.FromResult<IReadOnlyDictionary<string, BoxLeaderOutcome>>(
+                leaders.ToDictionary(item => item.CentralArchive, _ => new BoxLeaderOutcome(true)));
+        }
         public HashSet<string> InventoryBoxes { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Task<PlanimetriaPage> ListAsync(string? query, int page, int pageSize, CancellationToken cancellationToken) =>
             Task.FromResult(new PlanimetriaPage([], page, pageSize, 0, 0));

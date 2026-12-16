@@ -19,6 +19,7 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
             return FailedImport("Inventario", rows.Count, [new ImportRowError(0, null, $"El archivo supera el límite de {MaximumImportRows} filas.")]);
 
         // Carga parcial: cada fila se valida por separado; las válidas se cargan y las demás se reportan con su motivo.
+        // El expediente es (CAJA PROC, ID): el mismo ID puede estar en otra caja.
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var rejected = new Dictionary<int, string>();
         foreach (var row in rows)
@@ -28,32 +29,19 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
             else if (id.Length > 250) rejected[row.RowNumber] = "El campo ID no puede superar 250 caracteres.";
             else if (Fields(row).Any(value => value.Length > MaximumTextLength))
                 rejected[row.RowNumber] = $"Ningún campo puede superar {MaximumTextLength} caracteres.";
-            else if (!seen.Add(id)) rejected[row.RowNumber] = "El ID está repetido en el archivo (se cargó solo su primera aparición).";
+            else if (!seen.Add(RecordKey(row.ProcessingBox, id)))
+                rejected[row.RowNumber] = "El ID está repetido en la misma caja del archivo (se cargó solo su primera aparición).";
         }
+        var existing = new Dictionary<string, ProductionEntry>(StringComparer.OrdinalIgnoreCase);
         if (seen.Count > 0)
         {
-            var existing = await entryRepository.FindExistingEntryIdsAsync(seen, cancellationToken);
-            foreach (var row in rows)
-                if (!rejected.ContainsKey(row.RowNumber) && existing.Contains(row.Id.Trim()))
-                    rejected[row.RowNumber] = "Ya existe en el inventario.";
+            var ids = rows.Where(row => !rejected.ContainsKey(row.RowNumber)).Select(row => row.Id.Trim());
+            foreach (var entry in await entryRepository.FindEntriesAsync(ids, cancellationToken))
+                existing.TryAdd(RecordKey(entry.ProcessingBox, entry.Id), entry);
         }
 
-        var valid = rows.Where(row => !rejected.ContainsKey(row.RowNumber)).ToArray();
-        var results = rows.Select(row => rejected.TryGetValue(row.RowNumber, out var reason)
-            ? new ImportRowResult(row.RowNumber, row.Id.Trim(), "Rechazado", reason, row.ProcessingBox.Trim())
-            : new ImportRowResult(row.RowNumber, row.Id.Trim(), "Cargado", "", row.ProcessingBox.Trim())).ToArray();
-        var rowErrors = results.Where(item => item.Status == "Rechazado")
-            .Select(item => new ImportRowError(item.RowNumber, item.Id, item.Reason)).ToArray();
-        if (valid.Length == 0)
-            return new(false, "Inventario", rows.Count, 0, rows.Count, rowErrors, null, results);
-
         var now = clock.GetUtcNow();
-        var batch = new ProductionImport
-        {
-            Kind = "Inventory", FileName = SafeFileName(fileName), ImportedAt = now,
-            ImportedByUserId = actor.UserId, AcceptedRows = valid.Length
-        };
-        var entries = valid.Select(row => new ProductionEntry
+        ProductionEntry ToEntry(ProductionSpreadsheetRow row) => new()
         {
             Id = row.Id.Trim(), ReceptionDate = ParseFullDate(row.ReceptionDate),
             // La base solo guarda el texto cuando la fecha no se pudo interpretar.
@@ -62,10 +50,53 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
             PysBox = row.PysBox, ProcessingBox = row.ProcessingBox, SeriesOrSubseries = row.SeriesOrSubseries,
             StorageUnit = row.StorageUnit, Type = row.Type, Number = row.Number, Observations = row.Observations,
             Additional = row.Additional, LeaderName = row.Leader,
-            ImportedAt = now, ImportedByUserId = actor.UserId, ImportBatchId = batch.Id
-        }).ToArray();
-        await importRepository.SaveInventoryImportAsync(batch, entries, cancellationToken);
-        return new(true, "Inventario", rows.Count, valid.Length, rowErrors.Length, rowErrors, null, results);
+            ImportedAt = now, ImportedByUserId = actor.UserId
+        };
+
+        // El expediente que ya está en la caja (llegó por sus PDF) se completa en lo que tenga vacío.
+        var entries = new List<ProductionEntry>();
+        var completions = new List<ProductionEntry>();
+        var completed = new Dictionary<int, string>();
+        foreach (var row in rows.Where(row => !rejected.ContainsKey(row.RowNumber)))
+        {
+            var entry = ToEntry(row);
+            if (!existing.TryGetValue(RecordKey(row.ProcessingBox, row.Id), out var current))
+            {
+                entries.Add(entry);
+                continue;
+            }
+            var otherLeader = !string.IsNullOrWhiteSpace(current.LeaderName) && !string.IsNullOrWhiteSpace(entry.LeaderName)
+                && !current.LeaderName.Trim().Equals(entry.LeaderName.Trim(), StringComparison.OrdinalIgnoreCase);
+            entry.RecordId = current.RecordId;
+            if (!InventoryFill.Apply(current, entry))
+            {
+                rejected[row.RowNumber] = "Ya existe en esa caja del inventario.";
+                continue;
+            }
+            completions.Add(entry);
+            completed[row.RowNumber] = otherLeader
+                ? "Ya existía: se completaron sus campos vacíos y se conservó el líder que tenía."
+                : "Ya existía: se completaron sus campos vacíos.";
+        }
+
+        var results = rows.Select(row => rejected.TryGetValue(row.RowNumber, out var reason)
+            ? new ImportRowResult(row.RowNumber, row.Id.Trim(), "Rechazado", reason, row.ProcessingBox.Trim())
+            : completed.TryGetValue(row.RowNumber, out var note)
+                ? new ImportRowResult(row.RowNumber, row.Id.Trim(), "Completado", note, row.ProcessingBox.Trim())
+                : new ImportRowResult(row.RowNumber, row.Id.Trim(), "Cargado", "", row.ProcessingBox.Trim())).ToArray();
+        var rowErrors = results.Where(item => item.Status == "Rechazado")
+            .Select(item => new ImportRowError(item.RowNumber, item.Id, item.Reason)).ToArray();
+        var accepted = entries.Count + completions.Count;
+        if (accepted == 0)
+            return new(false, "Inventario", rows.Count, 0, rows.Count, rowErrors, null, results);
+
+        var batch = new ProductionImport
+        {
+            Kind = "Inventory", FileName = SafeFileName(fileName), ImportedAt = now,
+            ImportedByUserId = actor.UserId, AcceptedRows = accepted
+        };
+        await importRepository.SaveInventoryImportAsync(batch, entries, completions, cancellationToken);
+        return new(true, "Inventario", rows.Count, accepted, rowErrors.Length, rowErrors, null, results);
     }
 
     public async Task<ImportSummary> ImportObservationsAsync(
@@ -81,22 +112,30 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
             if (row.HasFormula) errors.Add(new(row.RowNumber, row.Id, "No se admiten fórmulas; pega los valores antes de cargar el archivo."));
             if (string.IsNullOrWhiteSpace(row.Id)) errors.Add(new(row.RowNumber, row.Id, "El campo ID es obligatorio."));
             if (row.Id.Trim().Length > 250) errors.Add(new(row.RowNumber, row.Id, "El campo ID no puede superar 250 caracteres."));
-            else if (!string.IsNullOrWhiteSpace(row.Id) && !seenIds.Add(row.Id.Trim()))
+            else if (!string.IsNullOrWhiteSpace(row.Id) && !seenIds.Add(RecordKey(row.Box, row.Id)))
                 errors.Add(new(row.RowNumber, row.Id.Trim(), "El ID está repetido en el archivo."));
             if (row.Observation.Length > MaximumTextLength) errors.Add(new(row.RowNumber, row.Id, $"La observación no puede superar {MaximumTextLength} caracteres."));
         }
         var validIds = rows.Where(row => !string.IsNullOrWhiteSpace(row.Id) && row.Id.Trim().Length <= 250)
             .Select(row => row.Id.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        var existing = validIds.Length == 0 ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-            : await entryRepository.FindExistingEntryIdsAsync(validIds, cancellationToken);
-        var existingEntries = validIds.Length == 0 ? [] : await entryRepository.FindEntriesAsync(validIds, cancellationToken);
-        var entriesById = existingEntries.ToDictionary(entry => entry.Id, StringComparer.OrdinalIgnoreCase);
+        var entriesById = (validIds.Length == 0 ? [] : await entryRepository.FindEntriesAsync(validIds, cancellationToken))
+            .ToLookup(entry => entry.Id, StringComparer.OrdinalIgnoreCase);
         var scope = await GetScopeAsync(actor, cancellationToken);
-        foreach (var row in rows.Where(row => !string.IsNullOrWhiteSpace(row.Id) && existing.Contains(row.Id.Trim())))
+        // Expediente de cada fila: el ID en la CAJA PROC indicada o, sin caja, el único expediente con ese ID.
+        var targets = new Dictionary<int, ProductionEntry>();
+        foreach (var row in rows.Where(row => !string.IsNullOrWhiteSpace(row.Id) && entriesById.Contains(row.Id.Trim())))
         {
             var id = row.Id.Trim();
-            if (entriesById.TryGetValue(id, out var entry) && !CanSee(entry, actor, scope))
+            var box = row.Box.Trim();
+            var candidates = entriesById[id].Where(entry => box.Length == 0
+                || entry.ProcessingBox.Trim().Equals(box, StringComparison.OrdinalIgnoreCase)).ToArray();
+            if (candidates.Length == 0)
+                errors.Add(new(row.RowNumber, id, $"El ID no está en la CAJA PROC {box}."));
+            else if (candidates.Length > 1)
+                errors.Add(new(row.RowNumber, id, "El ID está en varias cajas; indica la CAJA PROC."));
+            else if (!CanSee(candidates[0], actor, scope))
                 errors.Add(new(row.RowNumber, id, "No tienes permiso para registrar observaciones en este ID."));
+            else targets[row.RowNumber] = candidates[0];
             if (string.IsNullOrWhiteSpace(row.Observation))
                 errors.Add(new(row.RowNumber, id, "Agrega una observacion para un ID existente."));
         }
@@ -114,7 +153,8 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
             };
             var notes = accepted.Select(row => new ProductionNote
             {
-                ReferenceId = row.Id.Trim(), Kind = existing.Contains(row.Id.Trim()) ? "Observation" : "Missing",
+                ReferenceId = row.Id.Trim(), RecordKey = targets.GetValueOrDefault(row.RowNumber)?.RecordId,
+                Kind = targets.ContainsKey(row.RowNumber) ? "Observation" : "Missing",
                 Text = row.Observation.Trim(), CreatedByUserId = actor.UserId, CreatedAt = now
             }).ToArray();
             await importRepository.SaveNotesImportAsync(batch, notes, cancellationToken);
@@ -122,25 +162,41 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         var rowResults = rows.Select(row => badRows.Contains(row.RowNumber)
             ? new ImportRowResult(row.RowNumber, row.Id.Trim(), "Rechazado",
                 string.Join(" ", errors.Where(error => error.RowNumber == row.RowNumber).Select(error => error.Message)),
-                BoxOf(row.Id))
+                BoxOf(row))
             : new ImportRowResult(row.RowNumber, row.Id.Trim(), "Cargado",
-                existing.Contains(row.Id.Trim()) ? "Observación registrada." : "El ID no está en el inventario; se registró como faltante.",
-                BoxOf(row.Id))).ToArray();
-        string? BoxOf(string id) => entriesById.TryGetValue(id.Trim(), out var found) ? found.ProcessingBox?.Trim() : null;
+                targets.ContainsKey(row.RowNumber) ? "Observación registrada." : "El ID no está en el inventario; se registró como faltante.",
+                BoxOf(row))).ToArray();
+        string? BoxOf(ObservationSpreadsheetRow row) => targets.TryGetValue(row.RowNumber, out var found)
+            ? found.ProcessingBox.Trim() : row.Box.Trim() is { Length: > 0 } box ? box : null;
         return new(errors.Count == 0, "Observaciones", rows.Count, accepted.Length, rejectedCount, errors,
-            accepted.Select(row => row.Id.Trim()).Where(id => !existing.Contains(id)).ToArray(), rowResults);
+            accepted.Where(row => !targets.ContainsKey(row.RowNumber)).Select(row => row.Id.Trim()).ToArray(), rowResults);
     }
 
+    /// <summary>Consulta por ID: devuelve el expediente de cada caja que tiene ese ID (los que la persona puede ver).</summary>
     public async Task<ServiceResult<RecordLookup>> FindByIdAsync(string id, Actor actor, CancellationToken cancellationToken)
     {
         id = id.Trim();
-        var record = await entryRepository.FindEntryAsync(id, cancellationToken);
+        if (id.Length is 0 or > 250) return ServiceResult<RecordLookup>.Fail("El ID es obligatorio y debe tener máximo 250 caracteres.", 400);
+        var records = await entryRepository.FindEntriesAsync([id], cancellationToken);
         var scope = await GetScopeAsync(actor, cancellationToken);
-        if (record is not null && !CanSee(record, actor, scope)) return ServiceResult<RecordLookup>.Fail("No tienes acceso a este registro.", 403);
-        var notes = await entryRepository.GetNotesAsync(id, scope, actor.HasCompanyWideAccess, cancellationToken);
-        if (record is null && notes.Count == 0 && !actor.HasCompanyWideAccess)
-            return ServiceResult<RecordLookup>.Ok(new(false, null, []));
-        return ServiceResult<RecordLookup>.Ok(new(record is not null, record, notes));
+        var visible = records.Where(record => CanSee(record, actor, scope))
+            .OrderBy(record => record.ProcessingBox, StringComparer.OrdinalIgnoreCase).ThenBy(record => record.RecordId).ToArray();
+        if (records.Count > 0 && visible.Length == 0) return ServiceResult<RecordLookup>.Fail("No tienes acceso a este registro.", 403);
+        var notes = await entryRepository.GetNotesAsync(id, visible.Select(record => record.RecordId).ToArray(), scope,
+            actor.HasCompanyWideAccess, cancellationToken);
+        if (visible.Length == 0 && notes.Count == 0 && !actor.HasCompanyWideAccess)
+            return ServiceResult<RecordLookup>.Ok(new(false, [], []));
+        return ServiceResult<RecordLookup>.Ok(new(visible.Length > 0, visible, notes));
+    }
+
+    /// <summary>Un expediente por su llave (caja + ID = <c>production_record.id</c>).</summary>
+    public async Task<ServiceResult<ProductionEntry>> FindByKeyAsync(long key, Actor actor, CancellationToken cancellationToken)
+    {
+        var record = await entryRepository.FindEntryAsync(key, cancellationToken);
+        if (record is null) return ServiceResult<ProductionEntry>.Fail("El expediente no existe en el inventario.", 404);
+        return CanSee(record, actor, await GetScopeAsync(actor, cancellationToken))
+            ? ServiceResult<ProductionEntry>.Ok(record)
+            : ServiceResult<ProductionEntry>.Fail("No tienes acceso a este registro.", 403);
     }
 
     public async Task<ServiceResult<IReadOnlyList<ProductionEntry>>> SearchAsync(ProductionSearch search, Actor actor, CancellationToken cancellationToken)
@@ -182,7 +238,7 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         assignmentState = assignmentState.Trim().ToLowerInvariant();
         reviewState = reviewState.Trim().ToLowerInvariant();
         if (assignmentState is not ("all" or "assigned" or "unassigned") || reviewState is not ("all" or "pending" or "reviewed")
-            || boxState is not (null or "completed" or "pending"))
+            || boxState is not (null or "completed" or "pending" or "empty"))
             return ServiceResult<ProductionInventoryBoxPage>.Fail("El filtro de inventario no es válido.", 400);
         var scope = await GetScopeAsync(actor, cancellationToken);
         if (search.UserId is not null && !actor.HasCompanyWideAccess && !scope.Contains(search.UserId.Value))
@@ -199,7 +255,8 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         var summary = items.FirstOrDefault();
         return ServiceResult<ProductionInventoryBoxPage>.Ok(new(items.Select(box => new ProductionInventoryBox(
             box.ProcessingBox, box.FileCount, box.UnassignedFiles, box.PendingFiles, box.PendingPages,
-            box.UnknownPageFiles, box.Completed)).ToArray(), page, pageSize, total, summary?.TotalFiles ?? 0,
+            box.UnknownPageFiles, box.Completed, box.PysBox, box.LeaderName, box.CoordinatorName, box.AssignedUsername))
+            .ToArray(), page, pageSize, total, summary?.TotalFiles ?? 0,
             summary?.TotalUnassignedFiles ?? 0, summary?.TotalPendingFiles ?? 0, summary?.TotalPendingPages ?? 0,
             summary?.TotalUnknownPageFiles ?? 0, summary?.ProcessedFiles ?? 0, summary?.CompletedBoxes ?? 0,
             summary?.TotalPages ?? 0, summary?.ProcessedPages ?? 0));
@@ -229,7 +286,7 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
             search.UserId, scope, actor.HasCompanyWideAccess, actor.HasCompanyWideAccess, fromUtc, toUtc,
             assignmentState, reviewState, collectionId, loadStatus, page, pageSize, cancellationToken, boxState, boxSearch,
             actor.IsQualityCoordinator ? actor.UserId : null);
-        var files = rows.Select(row => new ProductionInventoryFile(row.Id, row.FileName, row.TotalPages,
+        var files = rows.Select(row => new ProductionInventoryFile(row.Key, row.Id, row.FileName, row.TotalPages,
             row.AuditStatus, row.AssignedUserId, row.Status, row.PendingPages, row.PendingReview, row.Processed)).ToArray();
         return ServiceResult<ProductionInventoryFilePage>.Ok(new(files, page, pageSize, total));
     }
@@ -259,54 +316,69 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
     }
 
     public async Task<ServiceResult<ProductionFileMetadata?>> GetProductionFileMetadataAsync(
-        string id, Actor actor, CancellationToken cancellationToken)
+        long key, Actor actor, CancellationToken cancellationToken)
     {
-        var record = await entryRepository.FindEntryAsync(id, cancellationToken);
-        if (record is null) return ServiceResult<ProductionFileMetadata?>.Fail("El ID no existe en el inventario.", 404);
+        var record = await entryRepository.FindEntryAsync(key, cancellationToken);
+        if (record is null) return ServiceResult<ProductionFileMetadata?>.Fail("El expediente no existe en el inventario.", 404);
         if (!CanSee(record, actor, await GetScopeAsync(actor, cancellationToken)))
             return ServiceResult<ProductionFileMetadata?>.Fail("No tienes acceso a este archivo.", 403);
         return ServiceResult<ProductionFileMetadata?>.Ok(record.Evidence is { } evidence
-            ? await inventoryRepository.GetProductionFileMetadataAsync(record.Id, evidence.ResultId, cancellationToken) : null);
+            ? await inventoryRepository.GetProductionFileMetadataAsync(record.RecordId, record.Id, evidence.ResultId, cancellationToken) : null);
     }
 
     public async Task<ServiceResult<ProductionInventoryFileDetail>> GetInventoryFilePagesAsync(
-        string id, Actor actor, CancellationToken cancellationToken, bool pendingOnly = false, int? page = null)
+        long key, Actor actor, CancellationToken cancellationToken, bool pendingOnly = false, int? page = null)
     {
         if (page is < 1 or > 1000000)
             return ServiceResult<ProductionInventoryFileDetail>.Fail("La página solicitada no es válida.", 400);
-        var record = await entryRepository.FindEntryAsync(id, cancellationToken);
+        var record = await entryRepository.FindEntryAsync(key, cancellationToken);
         if (record is null) return ServiceResult<ProductionInventoryFileDetail>.Fail("El archivo no existe en el inventario.", 404);
         var scope = await GetScopeAsync(actor, cancellationToken);
         if (!CanSee(record, actor, scope)) return ServiceResult<ProductionInventoryFileDetail>.Fail("No tienes acceso a este archivo.", 403);
         var metadata = record.Evidence is { } evidence
-            ? await inventoryRepository.GetProductionFileMetadataAsync(record.Id, evidence.ResultId, cancellationToken)
+            ? await inventoryRepository.GetProductionFileMetadataAsync(record.RecordId, record.Id, evidence.ResultId, cancellationToken)
             : null;
         if (metadata?.Pages is not int totalPages)
-            return ServiceResult<ProductionInventoryFileDetail>.Ok(new(record.Id, metadata?.FileName, null, record.Evidence?.Status, []));
+            return ServiceResult<ProductionInventoryFileDetail>.Ok(new(record.RecordId, record.Id, metadata?.FileName, null, record.Evidence?.Status, []));
         var pages = await inventoryRepository.GetInventoryPageStatusesAsync(metadata.ResultId, metadata.Id,
             totalPages, pendingOnly, cancellationToken, page);
-        return ServiceResult<ProductionInventoryFileDetail>.Ok(new(record.Id, metadata.FileName, totalPages,
+        return ServiceResult<ProductionInventoryFileDetail>.Ok(new(record.RecordId, record.Id, metadata.FileName, totalPages,
             record.Evidence?.Status, pages, page, page.HasValue ? 50 : null));
     }
 
+    /// <summary>
+    /// Observación de un expediente (<paramref name="key"/>) o, sin expediente, faltante u observación de un ID que no
+    /// está en el inventario.
+    /// </summary>
     public async Task<ServiceResult<ProductionNote>> AddNoteAsync(
-        string id, string kind, string text, Actor actor, CancellationToken cancellationToken)
+        long? key, string id, string kind, string text, Actor actor, CancellationToken cancellationToken)
     {
         id = id.Trim(); text = text.Trim();
-        if (id.Length == 0 || id.Length > 250) return ServiceResult<ProductionNote>.Fail("El ID es obligatorio y debe tener máximo 250 caracteres.", 400);
         if (!kind.Equals("Missing", StringComparison.OrdinalIgnoreCase) && !kind.Equals("Observation", StringComparison.OrdinalIgnoreCase))
             return ServiceResult<ProductionNote>.Fail("El tipo debe ser Missing u Observation.", 400);
+        var missing = kind.Equals("Missing", StringComparison.OrdinalIgnoreCase);
         if (text.Length > MaximumTextLength) return ServiceResult<ProductionNote>.Fail("La observación supera el máximo permitido.", 400);
-        var record = await entryRepository.FindEntryAsync(id, cancellationToken);
-        var scope = await GetScopeAsync(actor, cancellationToken);
-        if (record is not null && !CanSee(record, actor, scope)) return ServiceResult<ProductionNote>.Fail("No tienes acceso a este registro.", 403);
-        if (kind.Equals("Missing", StringComparison.OrdinalIgnoreCase) && record is not null)
-            return ServiceResult<ProductionNote>.Fail("El ID ya está en el inventario; registra una observación.", 409);
-        if (text.Length == 0 && !kind.Equals("Missing", StringComparison.OrdinalIgnoreCase))
+        ProductionEntry? record = null;
+        if (key is long recordKey)
+        {
+            record = await entryRepository.FindEntryAsync(recordKey, cancellationToken);
+            if (record is null) return ServiceResult<ProductionNote>.Fail("El expediente no existe en el inventario.", 404);
+            if (!CanSee(record, actor, await GetScopeAsync(actor, cancellationToken)))
+                return ServiceResult<ProductionNote>.Fail("No tienes acceso a este registro.", 403);
+            if (missing) return ServiceResult<ProductionNote>.Fail("El ID ya está en el inventario; registra una observación.", 409);
+            id = record.Id;
+        }
+        else
+        {
+            if (id.Length == 0 || id.Length > 250) return ServiceResult<ProductionNote>.Fail("El ID es obligatorio y debe tener máximo 250 caracteres.", 400);
+            if ((await entryRepository.FindEntriesAsync([id], cancellationToken)).Count > 0)
+                return ServiceResult<ProductionNote>.Fail("El ID ya está en el inventario; registra la observación en el expediente de su caja.", 409);
+        }
+        if (text.Length == 0 && !missing)
             return ServiceResult<ProductionNote>.Fail("La observación no puede estar vacía.", 400);
         var note = new ProductionNote
         {
-            ReferenceId = id, Kind = kind.Equals("Missing", StringComparison.OrdinalIgnoreCase) ? "Missing" : "Observation",
+            ReferenceId = id, RecordKey = record?.RecordId, Kind = missing ? "Missing" : "Observation",
             Text = text, CreatedByUserId = actor.UserId, CreatedAt = clock.GetUtcNow()
         };
         await entryRepository.SaveNoteAsync(note, cancellationToken);
@@ -334,7 +406,7 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         var assigned = records.Where(record => Visible(record.AssignedUserId)).ToArray();
         var loadedRecords = records.Where(record => record.Evidence is { Status: "COMPLETED" } evidence && Visible(evidence.UserId))
             .DistinctBy(record => (record.EmpresaId, record.Evidence!.MatchType,
-                Reference: record.Evidence.MatchType == "Caja PROC" ? record.ProcessingBox.Trim() : record.Id))
+                Reference: record.Evidence.MatchType == "Caja PROC" ? record.BoxId : record.RecordId))
             .ToArray();
         var loads = loadedRecords.Select(record => record.Evidence!).ToArray();
         var bogota = TimeZoneInfo.FindSystemTimeZoneById(OperatingSystem.IsWindows() ? "SA Pacific Standard Time" : "America/Bogota");
@@ -371,7 +443,7 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         {
             const int pageSize = 25;
             page = Math.Min(page, Math.Max(1, (details.Length - 1) / pageSize + 1));
-            var pageRecords = details.OrderBy(record => record.Id, StringComparer.Ordinal)
+            var pageRecords = details.OrderBy(record => record.Id, StringComparer.Ordinal).ThenBy(record => record.RecordId)
                 .Skip((page - 1) * pageSize).Take(pageSize).ToArray();
             var resultIds = pageRecords.Where(record => record.Evidence is not null)
                 .Select(record => record.Evidence!.ResultId).Distinct().ToArray();
@@ -384,7 +456,7 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
                         ? record.ProcessingBox.Trim() : record.Id;
                     var owner = status != "loads" && record.AssignedUserId is int id
                         ? userNames.GetValueOrDefault(id, $"Cuenta {id}") : null;
-                    return new DashboardRecord(reference, record.ProcessingBox, owner,
+                    return new DashboardRecord(record.RecordId, reference, record.ProcessingBox, owner,
                         status == "loads" ? "Cargada" : record.Status,
                         evidence is null ? null : evidence.Username ?? $"Cuenta {evidence.UserId}", evidence?.RecordedAt, evidence is null ? null : progress.GetValueOrDefault(evidence.ResultId));
                 }).ToArray();
@@ -464,21 +536,20 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
     }
 
     public async Task<ServiceResult<AssignmentBatchResult>> AssignEntriesAsync(
-        IReadOnlyList<string> ids, int userId, Actor actor, CancellationToken cancellationToken)
+        IReadOnlyList<long> recordKeys, int userId, Actor actor, CancellationToken cancellationToken)
     {
         if (!actor.IsQualityCoordinator)
             return ServiceResult<AssignmentBatchResult>.Fail("Solo el líder operativo puede gestionar asignaciones.", 403);
-        if (ids.Count is < 1 or > 100 || ids.Any(string.IsNullOrWhiteSpace))
-            return ServiceResult<AssignmentBatchResult>.Fail("Selecciona entre 1 y 100 IDs válidos.", 400);
-        var normalized = ids.Select(id => id.Trim()).ToArray();
-        if (normalized.Any(id => id.Length > 250) || normalized.Distinct(StringComparer.OrdinalIgnoreCase).Count() != normalized.Length)
-            return ServiceResult<AssignmentBatchResult>.Fail("Los IDs no deben repetirse y no pueden superar 250 caracteres.", 400);
+        if (recordKeys.Count is < 1 or > 100 || recordKeys.Any(key => key <= 0))
+            return ServiceResult<AssignmentBatchResult>.Fail("Selecciona entre 1 y 100 expedientes válidos.", 400);
+        if (recordKeys.Distinct().Count() != recordKeys.Count)
+            return ServiceResult<AssignmentBatchResult>.Fail("Los expedientes no deben repetirse.", 400);
         var destination = await empresaRepository.GetEmpresaAccessAsync(userId, actor.EmpresaId, false, cancellationToken);
         var user = destination?.Role == "user" ? await userRepository.FindGlobalUserByIdAsync(userId, cancellationToken) : null;
         if (user is not { IsActive: true, IsSuperAdmin: false })
             return ServiceResult<AssignmentBatchResult>.Fail("Selecciona un digitalizador activo de este proyecto.", 404);
         return ServiceResult<AssignmentBatchResult>.Ok(await assignmentRepository.AssignEntriesAsync(
-            normalized, userId, actor.UserId, clock.GetUtcNow(), cancellationToken, actor.UserId));
+            recordKeys, userId, actor.UserId, clock.GetUtcNow(), cancellationToken, actor.UserId));
     }
 
     /// <summary>The coordinator assigns whole boxes (only those assigned to them) to a quality user.</summary>
@@ -520,9 +591,9 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         return ServiceResult<AssignmentImportSummary>.Ok(result);
     }
 
-    public async Task<ServiceResult<bool>> AssignEntryAsync(string id, int userId, Actor actor, CancellationToken cancellationToken)
+    public async Task<ServiceResult<bool>> AssignEntryAsync(long key, int userId, Actor actor, CancellationToken cancellationToken)
     {
-        var result = await AssignEntriesAsync([id], userId, actor, cancellationToken);
+        var result = await AssignEntriesAsync([key], userId, actor, cancellationToken);
         if (!result.IsSuccess) return ServiceResult<bool>.Fail(result.Error!, result.StatusCode);
         return result.Value!.Results.Single().Status switch
         {
@@ -534,12 +605,12 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         };
     }
 
-    public async Task<ServiceResult<ProductionHistory>> GetProductionHistoryAsync(string id, Actor actor,
+    public async Task<ServiceResult<ProductionHistory>> GetProductionHistoryAsync(long key, Actor actor,
         CancellationToken cancellationToken)
     {
         if (!actor.CanImportInventory && !actor.IsQualityCoordinator)
             return ServiceResult<ProductionHistory>.Fail("El historial está disponible para el Administrador y el Líder operativo del proyecto.", 403);
-        var history = await entryRepository.GetProductionHistoryAsync(id.Trim(), cancellationToken);
+        var history = await entryRepository.GetProductionHistoryAsync(key, cancellationToken);
         return history is null
             ? ServiceResult<ProductionHistory>.Fail("No se encontró el registro.", 404)
             : ServiceResult<ProductionHistory>.Ok(history);
@@ -564,7 +635,7 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         if (!actor.IsQualityUser)
             return ServiceResult<IReadOnlyList<QualityBoxSummary>>.Fail("La bandeja está disponible para el Digitalizador.", 403);
         state = state.Trim().ToLowerInvariant();
-        if (state is not ("all" or "pending" or "open" or "in-progress" or "completed") || (query?.Length ?? 0) > 250
+        if (state is not ("all" or "pending" or "empty" or "open" or "in-progress" or "completed") || (query?.Length ?? 0) > 250
             || from > to || to == DateOnly.MaxValue)
             return ServiceResult<IReadOnlyList<QualityBoxSummary>>.Fail("Revisa los filtros de la bandeja.", 400);
         var (fromUtc, toUtc) = DateRange(from, to);
@@ -642,30 +713,28 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
             coordinatorUserId, assignedUserId, assignmentState, query?.Trim(), fromUtc, toUtc, cancellationToken, queue == "mine"));
     }
 
-    public async Task<ServiceResult<QualityRecordValidation>> GetQualityValidationAsync(string recordId, Actor actor,
+    public async Task<ServiceResult<QualityRecordValidation>> GetQualityValidationAsync(long key, Actor actor,
         CancellationToken cancellationToken)
     {
         if (!actor.IsQualityUser && !actor.IsQualityCoordinator && !actor.IsSuperAdmin)
             return ServiceResult<QualityRecordValidation>.Fail("No tienes acceso a las validaciones de calidad.", 403);
-        recordId = recordId.Trim();
-        if (recordId.Length is 0 or > 250)
-            return ServiceResult<QualityRecordValidation>.Fail("El ID del expediente no es válido.", 400);
-        var validation = await qualityRepository.GetQualityValidationAsync(recordId,
+        if (key <= 0)
+            return ServiceResult<QualityRecordValidation>.Fail("El expediente no es válido.", 400);
+        var validation = await qualityRepository.GetQualityValidationAsync(key,
             actor.IsQualityUser ? actor.UserId : null, cancellationToken);
         return validation is null
             ? ServiceResult<QualityRecordValidation>.Fail("El expediente no está disponible en la empresa activa.", 404)
             : ServiceResult<QualityRecordValidation>.Ok(validation);
     }
 
-    public async Task<ServiceResult<bool>> RecordQualityOpenAsync(string recordId, Actor actor,
+    public async Task<ServiceResult<bool>> RecordQualityOpenAsync(long key, Actor actor,
         CancellationToken cancellationToken)
     {
         if (!actor.IsQualityUser)
             return ServiceResult<bool>.Fail("Solo el digitalizador asignado puede abrir el expediente.", 403);
-        recordId = recordId.Trim();
-        if (recordId.Length is 0 or > 250)
-            return ServiceResult<bool>.Fail("El ID del expediente no es válido.", 400);
-        return (await qualityRepository.RecordQualityOpenAsync(recordId, actor.UserId, clock.GetUtcNow(), cancellationToken)) switch
+        if (key <= 0)
+            return ServiceResult<bool>.Fail("El expediente no es válido.", 400);
+        return (await qualityRepository.RecordQualityOpenAsync(key, actor.UserId, clock.GetUtcNow(), cancellationToken)) switch
         {
             "opened" or "unchanged" => ServiceResult<bool>.Ok(true),
             "unavailable" => ServiceResult<bool>.Fail("No se encontró un expediente asignado a tu cuenta.", 404),
@@ -708,12 +777,12 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         };
     }
 
-    public async Task<ServiceResult<bool>> SaveReviewAsync(string id, bool complete, Actor actor,
+    public async Task<ServiceResult<bool>> SaveReviewAsync(long key, bool complete, Actor actor,
         CancellationToken cancellationToken)
     {
         if (!actor.IsQualityUser)
             return ServiceResult<bool>.Fail("Solo el digitalizador asignado puede registrar la revisión.", 403);
-        return (await qualityRepository.SaveReviewAsync(id.Trim(), actor.UserId, complete, clock.GetUtcNow(), cancellationToken)) switch
+        return (await qualityRepository.SaveReviewAsync(key, actor.UserId, complete, clock.GetUtcNow(), cancellationToken)) switch
         {
             "saved" or "unchanged" => ServiceResult<bool>.Ok(true),
             "unavailable" => ServiceResult<bool>.Fail("No se encontró un registro asignado a tu cuenta.", 404),
@@ -801,6 +870,9 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
     private static bool CanSee(ProductionEntry record, Actor actor, IReadOnlySet<int> scope) =>
         actor.HasCompanyWideAccess || record.AssignedUserId is int userId && scope.Contains(userId);
 
+    /// <summary>Llave de comparación de un expediente en una carga: (CAJA PROC, ID), sin espacios a los lados.</summary>
+    private static string RecordKey(string box, string id) => $"{box.Trim()}\n{id.Trim()}";
+
     private static ImportSummary FailedImport(string kind, int total, IReadOnlyList<ImportRowError> errors) =>
         new(false, kind, total, 0, Math.Max(total, errors.Count), errors);
 
@@ -825,7 +897,7 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
             : DateOnly.TryParseExact(value.Trim(), formats, CultureInfo.GetCultureInfo("en-US"), DateTimeStyles.AllowWhiteSpaces, out parsed) ? parsed : null;
     }
 
-    private static (DateTimeOffset? FromUtc, DateTimeOffset? ToUtc) DateRange(DateOnly? from, DateOnly? to)
+    public static (DateTimeOffset? FromUtc, DateTimeOffset? ToUtc) DateRange(DateOnly? from, DateOnly? to)
     {
         var zoneId = OperatingSystem.IsWindows() ? "SA Pacific Standard Time" : "America/Bogota";
         var zone = TimeZoneInfo.FindSystemTimeZoneById(zoneId);
