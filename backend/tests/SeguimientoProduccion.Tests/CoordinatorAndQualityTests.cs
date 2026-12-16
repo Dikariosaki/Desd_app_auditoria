@@ -86,7 +86,7 @@ public sealed class CoordinatorAndQualityTests
             ExternalProcessedPages: 10), metrics);
 
         var byAssignee = (await CreateService(db).GetCoordinatorDashboardAsync(null, QualityTwoId, null, null, Coordinator, default)).Value!;
-        Assert.Equal((3, 0, 3, 1, 0L, 7L), (byAssignee.TotalBoxes, byAssignee.CompletedBoxes, byAssignee.PendingBoxes, byAssignee.TotalFiles,
+        Assert.Equal((1, 0, 1, 1, 0L, 7L), (byAssignee.TotalBoxes, byAssignee.CompletedBoxes, byAssignee.PendingBoxes, byAssignee.TotalFiles,
             byAssignee.ProcessedPages, byAssignee.TotalPages));
         Assert.Equal(403, (await CreateService(db).GetCoordinatorDashboardAsync(null, null, null, null, QualityOne, default)).StatusCode);
     }
@@ -102,7 +102,7 @@ public sealed class CoordinatorAndQualityTests
         await db.SaveChangesAsync();
         var service = CreateService(db);
 
-        var empty = (await service.GetCoordinatorDashboardAsync(null, null, null, null, Coordinator, default)).Value!;
+        var empty = (await service.GetCoordinatorDashboardAsync(null, null, null, null, Administrator, default)).Value!;
         Assert.Equal((0, 2, 0), (empty.TotalBoxes, empty.CompletedBoxes, empty.PendingBoxes));
 
         catalog.AddRange(
@@ -112,7 +112,7 @@ public sealed class CoordinatorAndQualityTests
             new PlanimetriaBox { EmpresaId = EmpresaId + 1, CentralArchive = "BOX-C" });
         await db.SaveChangesAsync();
 
-        var metrics = (await service.GetCoordinatorDashboardAsync(null, null, null, null, Coordinator, default)).Value!;
+        var metrics = (await service.GetCoordinatorDashboardAsync(null, null, null, null, Administrator, default)).Value!;
         Assert.Equal((3, 2, 2), (metrics.TotalBoxes, metrics.CompletedBoxes, metrics.PendingBoxes));
         Assert.Equal((empty.TotalRecords, empty.ProcessedRecords, empty.TotalPages, empty.ExternalProcessedPages),
             (metrics.TotalRecords, metrics.ProcessedRecords, metrics.TotalPages, metrics.ExternalProcessedPages));
@@ -334,8 +334,8 @@ public sealed class CoordinatorAndQualityTests
         Assert.Empty((await service.GetCoordinatorBoxesAsync("assigned", null, "all", null, null, null, OtherCoordinator, default)).Value!);
         var coordinatorMetrics = (await service.GetCoordinatorDashboardAsync(null, null, null, null, Coordinator, default)).Value!;
         var otherMetrics = (await service.GetCoordinatorDashboardAsync(null, null, null, null, OtherCoordinator, default)).Value!;
-        Assert.Equal((3, 1, 2), (coordinatorMetrics.TotalBoxes, coordinatorMetrics.CompletedBoxes, coordinatorMetrics.PendingBoxes));
-        Assert.Equal((3, 0, 3), (otherMetrics.TotalBoxes, otherMetrics.CompletedBoxes, otherMetrics.PendingBoxes));
+        Assert.Equal((2, 1, 1), (coordinatorMetrics.TotalBoxes, coordinatorMetrics.CompletedBoxes, coordinatorMetrics.PendingBoxes));
+        Assert.Equal((0, 0, 0), (otherMetrics.TotalBoxes, otherMetrics.CompletedBoxes, otherMetrics.PendingBoxes));
 
         var listing = (await service.GetCoordinatorBoxAssignmentsAsync(null, "all", null, null, Administrator, default)).Value!;
         Assert.Equal(CoordinatorId, listing.Single(box => box.BoxCode == "BOX-A").CoordinatorUserId);

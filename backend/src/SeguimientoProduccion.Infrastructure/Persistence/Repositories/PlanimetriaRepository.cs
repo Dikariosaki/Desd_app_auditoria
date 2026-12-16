@@ -119,12 +119,20 @@ public sealed class PlanimetriaRepository(ProductionDbContext db, TimeProvider c
     {
         var outcomes = new Dictionary<string, BoxLeaderOutcome>(StringComparer.OrdinalIgnoreCase);
         if (db.CurrentEmpresaId <= 0 || leaders.Count == 0) return outcomes;
+        // La planimetría completa (miles de filas) no cabe en los 30 s por defecto.
+        if (db.Database.IsRelational()) db.Database.SetCommandTimeout(TimeSpan.FromMinutes(3));
         var coordinators = await db.CoordinatorsByLeaderAsync(cancellationToken);
-        var codes = leaders.Select(item => item.CentralArchive).ToArray();
-        var boxes = (await db.Boxes.Where(box => codes.Contains(box.Code)).ToListAsync(cancellationToken))
+        var storedBoxes = new List<ProductionBox>();
+        var storedRecords = new List<ProductionEntry>();
+        foreach (var codes in leaders.Select(item => item.CentralArchive).Chunk(1000))
+        {
+            storedBoxes.AddRange(await db.Boxes.Where(box => codes.Contains(box.Code)).ToListAsync(cancellationToken));
+            storedRecords.AddRange(await db.Entries.Where(entry => codes.Contains(entry.Box!.Code)).ToListAsync(cancellationToken));
+        }
+        var boxes = storedBoxes
             .GroupBy(box => box.Code.Trim(), StringComparer.OrdinalIgnoreCase)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
-        var records = (await db.Entries.Where(entry => codes.Contains(entry.Box!.Code)).ToListAsync(cancellationToken))
+        var records = storedRecords
             .ToLookup(entry => entry.ProcessingBox.Trim(), StringComparer.OrdinalIgnoreCase);
         var now = clock.GetUtcNow();
         var created = false;

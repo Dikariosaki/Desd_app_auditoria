@@ -153,13 +153,14 @@
 </section>
 
 <app-modal [open]="uploadOpen()" [wide]="true" [busy]="uploading()" (closed)="close()" title="Cargar planimetría desde Excel"
-  subtitle="Agrega cajas a la planimetría: PYS y ARCHIVO CENTRAL. LIDER ASIGNADO es opcional; las demás columnas se ignoran.">
+  subtitle="Agrega cajas a la planimetría: PYS, ARCHIVO CENTRAL y LIDER ASIGNADO son obligatorios; las demás columnas se ignoran.">
   <div class="dialog-steps">
     <section class="dialog-step" aria-labelledby="step-template">
       <h3 id="step-template"><span aria-hidden="true">1</span>Descarga la plantilla</h3>
       <ul class="column-list">
         <li><code>PYS</code> <span class="muted">código de la caja PYS (se conserva como texto: 000001)</span></li>
         <li><code>ARCHIVO CENTRAL</code> <span class="muted">código de la caja de procesamiento, p. ej. C2836</span></li>
+        <li><code>LIDER ASIGNADO</code> <span class="muted">referencia del líder operativo, p. ej. ELKIN A. LOPEZ</span></li>
       </ul>
       <div><button type="button" class="btn btn-secondary" [class.is-loading]="downloading()" [disabled]="downloading()" (click)="downloadTemplate()">Descargar plantilla</button></div>
     </section>

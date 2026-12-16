@@ -212,6 +212,11 @@ export interface CoordinatorDashboardMetrics {
   totalRecords: number; processedRecords: number; pendingRecords: number; externalProcessedPages: number;
 }
 
+export interface LeaderSummaryRow {
+  userId: number; username: string; nombre: string; cajasTotal: number; cajasRealizadas: number; cajasSinAnexos: number;
+  expedientes: number; expedientesProcesados: number; paginasTotal: number; paginasProcesadas: number;
+}
+
 export interface CoordinatorBoxSummary {
   boxCode: string; recordCount: number; completedRecords: number; pendingRecords: number; unassignedRecords: number;
   assignedUserIds: number[]; leaders: string[]; assignedAt: string | null; firstOpenedAt: string | null;

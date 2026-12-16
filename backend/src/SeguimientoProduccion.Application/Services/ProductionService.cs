@@ -296,8 +296,8 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
 
     /// <summary>
     /// Cajas procesadas y faltantes (una fila por caja). El administrador ve todo el producto; el líder operativo,
-    /// únicamente las cajas que tiene asignadas. Con <paramref name="includePlanimetria"/>, el administrador
-    /// recibe además las cajas de la planimetría que no están en el inventario.
+    /// únicamente las cajas que tiene asignadas. Con <paramref name="includePlanimetria"/>, se agregan las cajas
+    /// de la planimetría sin expedientes (al líder operativo, solo las suyas).
     /// </summary>
     public async Task<ServiceResult<IReadOnlyList<BoxReportRow>>> GetBoxReportAsync(string state, DateOnly? from, DateOnly? to,
         string? processingBox, Actor actor, CancellationToken cancellationToken, bool includePlanimetria = false)
@@ -314,7 +314,7 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         return ServiceResult<IReadOnlyList<BoxReportRow>>.Ok(
             await inventoryRepository.GetBoxReportAsync(state, from, to, processingBox,
                 actor.CanImportInventory ? null : actor.UserId,
-                includePlanimetria && actor.CanImportInventory, cancellationToken));
+                includePlanimetria, cancellationToken));
     }
 
     public async Task<ServiceResult<ProductionFileMetadata?>> GetProductionFileMetadataAsync(
@@ -676,6 +676,18 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         var (fromUtc, toUtc) = DateRange(from, to);
         return ServiceResult<CoordinatorDashboardMetrics>.Ok(await coordinatorRepository.GetCoordinatorDashboardAsync(
             coordinatorUserId, assignedUserId, fromUtc, toUtc, cancellationToken));
+    }
+
+    public async Task<ServiceResult<IReadOnlyList<LeaderSummaryRow>>> GetLeaderSummaryAsync(
+        DateOnly? from, DateOnly? to, Actor actor, CancellationToken cancellationToken)
+    {
+        if (!actor.CanImportInventory)
+            return ServiceResult<IReadOnlyList<LeaderSummaryRow>>.Fail("Solo el administrador puede consultar el resumen de lÃ­deres operativos.", 403);
+        if (from > to || to == DateOnly.MaxValue)
+            return ServiceResult<IReadOnlyList<LeaderSummaryRow>>.Fail("El rango de fechas no es vÃ¡lido.", 400);
+        var (fromUtc, toUtc) = DateRange(from, to);
+        return ServiceResult<IReadOnlyList<LeaderSummaryRow>>.Ok(
+            await coordinatorRepository.GetLeaderSummaryAsync(fromUtc, toUtc, cancellationToken));
     }
 
     public async Task<ServiceResult<IReadOnlyList<CoordinatorAnalystLoad>>> GetCoordinatorAnalystsAsync(

@@ -21,10 +21,25 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
             var records = await coordinatorData.GetKpiRecordsAsync(coordinatorUserId, assignedUserId, fromUtc, toUtc, false, cancellationToken);
             var files = await coordinatorData.GetRecordFileLinksAsync(records.Select(item => (item.Record.RecordId, item.Code, item.ResultId)).ToArray(),
                 cancellationToken);
-            var catalog = await db.Set<PlanimetriaBox>().AsNoTracking()
-                .Where(box => box.EmpresaId == db.CurrentEmpresaId)
-                .Select(box => box.CentralArchive)
-                .ToListAsync(cancellationToken);
+            List<string> catalog;
+            if (coordinatorUserId is null && assignedUserId is null)
+                catalog = await db.Set<PlanimetriaBox>().AsNoTracking()
+                    .Where(box => box.EmpresaId == db.CurrentEmpresaId)
+                    .Select(box => box.CentralArchive)
+                    .ToListAsync(cancellationToken);
+            else
+            {
+                // Con filtro solo cuentan las cajas propias: con expedientes y sin anexos.
+                var empty = db.EmptyBoxes().AsNoTracking();
+                if (coordinatorUserId is int owner) empty = empty.Where(box => box.CoordinatorUserId == owner);
+                if (assignedUserId is int selected) empty = empty.Where(box => box.AssignedUserId == selected);
+                if (fromUtc is not null) empty = empty.Where(box => box.AssignedAt >= fromUtc);
+                if (toUtc is not null) empty = empty.Where(box => box.AssignedAt < toUtc);
+                catalog = records.Select(item => item.Record.BoxCode)
+                    .Concat(await empty.Select(box => box.Code).ToListAsync(cancellationToken))
+                    .Select(code => code.Trim()).Where(code => code.Length > 0)
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            }
             return ProductionKpis.BuildCoordinatorMetrics(records.Select(item => item.Record).ToArray(), files, catalog);
         }
         var sql = $"""
@@ -83,6 +98,22 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
             SELECT BoxCode, MAX(CASE WHEN Done = 0 THEN 1 ELSE 0 END) AS HasPending
             INTO #CoordinatorBoxStates FROM #CoordinatorRecords
             WHERE BoxCode <> N'' GROUP BY BoxCode;
+            -- Sin filtros cuenta toda la planimetría (administrador); con líder o digitalizador, solo sus cajas.
+            CREATE TABLE #CoordinatorCatalog (BoxCode nvarchar(50) COLLATE Latin1_General_100_CI_AS NOT NULL);
+            IF @coordinatorUserId IS NULL AND @assignedUserId IS NULL
+                INSERT #CoordinatorCatalog SELECT TRIM(archivo_central) COLLATE Latin1_General_100_CI_AS
+                FROM dbo.planimetria WHERE empresa_id = @empresaId;
+            ELSE
+                INSERT #CoordinatorCatalog
+                SELECT BoxCode COLLATE Latin1_General_100_CI_AS FROM #CoordinatorBoxStates
+                UNION
+                SELECT TRIM(b.codigo) COLLATE Latin1_General_100_CI_AS FROM dbo.production_box b
+                WHERE b.empresa_id = @empresaId AND TRIM(b.codigo) <> N''
+                  AND NOT EXISTS (SELECT 1 FROM dbo.production_record r WHERE r.box_id = b.id)
+                  AND (@coordinatorUserId IS NULL OR b.coordinator_user_id = @coordinatorUserId)
+                  AND (@assignedUserId IS NULL OR b.assigned_user_id = @assignedUserId)
+                  AND (@fromUtc IS NULL OR b.assigned_at >= @fromUtc)
+                  AND (@toUtc IS NULL OR b.assigned_at < @toUtc);
             WITH CompletedCatalogCodes AS (
                 SELECT DISTINCT BoxCode COLLATE Latin1_General_100_CI_AS AS BoxCode
                 FROM #CoordinatorBoxStates
@@ -101,11 +132,9 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
                    (SELECT COUNT(*) FROM #CoordinatorRecords WHERE BoxCode <> N'' AND ExternalStatus = N'COMPLETED') AS ProcessedRecords,
                    (SELECT COUNT(*) FROM #CoordinatorRecords WHERE BoxCode <> N'' AND COALESCE(ExternalStatus, N'') <> N'COMPLETED') AS PendingRecords,
                    COALESCE((SELECT SUM(Pages) FROM #CoordinatorUniqueFiles WHERE ExternallyCompleted = 1), 0) AS ExternalProcessedPages
-            FROM dbo.planimetria AS catalogo
-            LEFT JOIN CompletedCatalogCodes completed
-                ON completed.BoxCode = TRIM(catalogo.archivo_central) COLLATE Latin1_General_100_CI_AS
-            WHERE catalogo.empresa_id = @empresaId;
-            DROP TABLE #CoordinatorEvidence, #CoordinatorFiles, #CoordinatorRecords, #CoordinatorFileRows, #CoordinatorUniqueFiles, #CoordinatorBoxStates;
+            FROM #CoordinatorCatalog AS catalogo
+            LEFT JOIN CompletedCatalogCodes completed ON completed.BoxCode = catalogo.BoxCode;
+            DROP TABLE #CoordinatorEvidence, #CoordinatorFiles, #CoordinatorRecords, #CoordinatorFileRows, #CoordinatorUniqueFiles, #CoordinatorBoxStates, #CoordinatorCatalog;
             """;
         var rows = await db.Database.SqlQueryRaw<CoordinatorDashboardMetrics>(sql,
             new SqlParameter("@empresaId", SqlDbType.Int) { Value = db.CurrentEmpresaId },
@@ -115,6 +144,18 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
             new SqlParameter("@toUtc", SqlDbType.DateTimeOffset) { Value = toUtc is DateTimeOffset to ? to : DBNull.Value })
             .ToListAsync(cancellationToken);
         return rows.Single();
+    }
+
+    public async Task<IReadOnlyList<LeaderSummaryRow>> GetLeaderSummaryAsync(DateTimeOffset? fromUtc,
+        DateTimeOffset? toUtc, CancellationToken cancellationToken)
+    {
+        if (!db.Database.IsRelational() || db.CurrentEmpresaId <= 0) return [];
+        return await db.Database.SqlQueryRaw<LeaderSummaryRow>(
+            "EXEC dbo.sp_resumen_lideres_operativos @EmpresaId = @empresaId, @DesdeUtc = @fromUtc, @HastaUtc = @toUtc",
+            new SqlParameter("@empresaId", SqlDbType.Int) { Value = db.CurrentEmpresaId },
+            new SqlParameter("@fromUtc", SqlDbType.DateTimeOffset) { Value = fromUtc is DateTimeOffset from ? from : DBNull.Value },
+            new SqlParameter("@toUtc", SqlDbType.DateTimeOffset) { Value = toUtc is DateTimeOffset to ? to : DBNull.Value })
+            .ToListAsync(cancellationToken);
     }
 
     public async Task<IReadOnlyList<CoordinatorAnalystLoad>> GetCoordinatorAnalystsAsync(int? coordinatorUserId,

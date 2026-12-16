@@ -60,7 +60,7 @@ public sealed class PlanimetriaTests
             [new(2, "000001", "C2836", "ANA PEREZ"), new(3, "000002", "C2841")], Admin, CancellationToken.None);
 
         Assert.Equal(new BoxLeader("000001", "C2836", "ANA PEREZ"), Assert.Single(repository.Leaders));
-        Assert.Equal(["Cargado", "Cargado"], result.Value!.Rows!.Select(row => row.Status));
+        Assert.Equal(["Cargado", "Rechazado"], result.Value!.Rows!.Select(row => row.Status));
     }
 
     [Fact]
@@ -85,11 +85,11 @@ public sealed class PlanimetriaTests
         var service = new PlanimetriaService(repository, null!);
         var rows = new PlanimetriaSpreadsheetRow[]
         {
-            new(2, "000001", "C2836"),   // idéntica: se omite
-            new(3, "000002", "C2841"),   // nueva
-            new(4, "000009", "C2836"),   // el archivo central ya tiene otro PYS
-            new(5, "000002", "C2999"),   // el PYS ya tiene otro archivo central (agregado en la fila 3)
-            new(6, "", "C3000"),         // incompleta
+            new(2, "000001", "C2836", "ANA"),   // idéntica: se omite
+            new(3, "000002", "C2841", "ANA"),   // nueva
+            new(4, "000009", "C2836", "ANA"),   // el archivo central ya tiene otro PYS
+            new(5, "000002", "C2999", "ANA"),   // el PYS ya tiene otro archivo central (agregado en la fila 3)
+            new(6, "", "C3000", "ANA"),         // incompleta
         };
 
         var result = await service.ImportAsync(rows, Admin, CancellationToken.None);

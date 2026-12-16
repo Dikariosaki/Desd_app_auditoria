@@ -4,7 +4,7 @@ import { map, Observable } from 'rxjs';
 import {
   ProductionFileMetadata, UnlinkedAuditFilePage, PendingBox, PendingBoxData, CompletedBox, BoxRecordInput, PlanimetriaPage, ProductionDashboardQuery, ProductionDashboardOverview, AssignmentBatchResult, AssignmentImportSummary, AssignmentPage, AuditResultFile, AuditResultPage, AuditResultsDashboard, Company, DashboardMetrics, DashboardStatus, ImportSummary, LeaderMapping, LeaderMappingImpact, LoginResponse, Person, ProductionNote, ProductionHistory,
   BoxAssignmentBatchResult, BoxQualityBatchResult, CoordinatorBoxAssignment, CoordinatorOption,
-  CompanyQualitySettings, CompanySettings, CoordinatorAnalystLoad, CoordinatorBoxSummary, CoordinatorDashboardMetrics, ProductionInventoryBoxPage, ProductionInventoryFileDetail, ProductionInventoryFilePage, ProductionRecord, ProjectUser, QualityBoxSummary, QualityRecordValidation, QualityWorkPage, QualityWorkQuery, RecordLookup, UserAccount,
+  CompanyQualitySettings, CompanySettings, CoordinatorAnalystLoad, CoordinatorBoxSummary, CoordinatorDashboardMetrics, LeaderSummaryRow, ProductionInventoryBoxPage, ProductionInventoryFileDetail, ProductionInventoryFilePage, ProductionRecord, ProjectUser, QualityBoxSummary, QualityRecordValidation, QualityWorkPage, QualityWorkQuery, RecordLookup, UserAccount,
 } from './models';
 
 @Injectable({ providedIn: 'root' })
@@ -82,6 +82,11 @@ export class ApiService {
     let params = new HttpParams();
     for (const [key, value] of Object.entries(filters)) if (value !== undefined && value !== '') params = params.set(key, value);
     return this.http.get<CoordinatorDashboardMetrics>('/api/production/coordinator/dashboard', { params });
+  }
+  leadersSummary(filters: { from?: string; to?: string }): Observable<LeaderSummaryRow[]> {
+    let params = new HttpParams();
+    for (const [key, value] of Object.entries(filters)) if (value !== undefined && value !== '') params = params.set(key, value);
+    return this.http.get<LeaderSummaryRow[]>('/api/production/admin/leaders-summary', { params });
   }
   coordinatorBoxes(filters: { queue: 'assigned' | 'by-user'; assignedUserId?: number; query?: string; from?: string; to?: string }): Observable<CoordinatorBoxSummary[]> {
     let params = new HttpParams().set('queue', filters.queue);

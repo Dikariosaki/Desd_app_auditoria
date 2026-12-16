@@ -196,6 +196,11 @@ public sealed class ProductionController(ProductionService production) : ApiCont
         FromResult(await production.GetCoordinatorDashboardAsync(coordinatorUserId, assignedUserId, from, to,
             CurrentActor, cancellationToken));
 
+    [HttpGet("admin/leaders-summary")]
+    public async Task<IActionResult> LeadersSummary([FromQuery] DateOnly? from, [FromQuery] DateOnly? to,
+        CancellationToken cancellationToken) =>
+        FromResult(await production.GetLeaderSummaryAsync(from, to, CurrentActor, cancellationToken));
+
     [HttpGet("coordinator/summary")]
     public Task<IActionResult> CoordinatorSummary([FromQuery] int? coordinatorUserId, [FromQuery] int? assignedUserId,
         [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, CancellationToken cancellationToken) =>
