@@ -20,6 +20,7 @@ public static class WorkStateSync
         if (await AddExtraRecordsAsync(db, db.CurrentEmpresaId, cancellationToken))
             await db.Database.ExecuteSqlInterpolatedAsync(
                 $"EXEC dbo.production_sync_evidence @empresa_id = {db.CurrentEmpresaId}, @relink = 0", cancellationToken);
+        await BoxLoadTracking.SyncAsync(db, db.CurrentEmpresaId, cancellationToken);
     }
 
     /// <summary>Sincroniza todas las empresas (archivos nuevos desde la última pasada). Lo usa el servicio en segundo plano.</summary>
@@ -29,6 +30,7 @@ public static class WorkStateSync
         await db.Database.ExecuteSqlRawAsync("EXEC dbo.production_sync_evidence", cancellationToken);
         if (await AddExtraRecordsAsync(db, null, cancellationToken))
             await db.Database.ExecuteSqlRawAsync("EXEC dbo.production_sync_evidence", cancellationToken);
+        await BoxLoadTracking.SyncAsync(db, null, cancellationToken);
     }
 
     /// <summary>

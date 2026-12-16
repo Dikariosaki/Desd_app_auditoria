@@ -238,7 +238,7 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         assignmentState = assignmentState.Trim().ToLowerInvariant();
         reviewState = reviewState.Trim().ToLowerInvariant();
         if (assignmentState is not ("all" or "assigned" or "unassigned") || reviewState is not ("all" or "pending" or "reviewed")
-            || boxState is not (null or "completed" or "pending"))
+            || boxState is not (null or "completed" or "pending" or "empty"))
             return ServiceResult<ProductionInventoryBoxPage>.Fail("El filtro de inventario no es válido.", 400);
         var scope = await GetScopeAsync(actor, cancellationToken);
         if (search.UserId is not null && !actor.HasCompanyWideAccess && !scope.Contains(search.UserId.Value))
@@ -255,7 +255,8 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         var summary = items.FirstOrDefault();
         return ServiceResult<ProductionInventoryBoxPage>.Ok(new(items.Select(box => new ProductionInventoryBox(
             box.ProcessingBox, box.FileCount, box.UnassignedFiles, box.PendingFiles, box.PendingPages,
-            box.UnknownPageFiles, box.Completed)).ToArray(), page, pageSize, total, summary?.TotalFiles ?? 0,
+            box.UnknownPageFiles, box.Completed, box.PysBox, box.LeaderName, box.CoordinatorName, box.AssignedUsername))
+            .ToArray(), page, pageSize, total, summary?.TotalFiles ?? 0,
             summary?.TotalUnassignedFiles ?? 0, summary?.TotalPendingFiles ?? 0, summary?.TotalPendingPages ?? 0,
             summary?.TotalUnknownPageFiles ?? 0, summary?.ProcessedFiles ?? 0, summary?.CompletedBoxes ?? 0,
             summary?.TotalPages ?? 0, summary?.ProcessedPages ?? 0));
@@ -634,7 +635,7 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         if (!actor.IsQualityUser)
             return ServiceResult<IReadOnlyList<QualityBoxSummary>>.Fail("La bandeja está disponible para el Digitalizador.", 403);
         state = state.Trim().ToLowerInvariant();
-        if (state is not ("all" or "pending" or "open" or "in-progress" or "completed") || (query?.Length ?? 0) > 250
+        if (state is not ("all" or "pending" or "empty" or "open" or "in-progress" or "completed") || (query?.Length ?? 0) > 250
             || from > to || to == DateOnly.MaxValue)
             return ServiceResult<IReadOnlyList<QualityBoxSummary>>.Fail("Revisa los filtros de la bandeja.", 400);
         var (fromUtc, toUtc) = DateRange(from, to);
@@ -896,7 +897,7 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
             : DateOnly.TryParseExact(value.Trim(), formats, CultureInfo.GetCultureInfo("en-US"), DateTimeStyles.AllowWhiteSpaces, out parsed) ? parsed : null;
     }
 
-    private static (DateTimeOffset? FromUtc, DateTimeOffset? ToUtc) DateRange(DateOnly? from, DateOnly? to)
+    public static (DateTimeOffset? FromUtc, DateTimeOffset? ToUtc) DateRange(DateOnly? from, DateOnly? to)
     {
         var zoneId = OperatingSystem.IsWindows() ? "SA Pacific Standard Time" : "America/Bogota";
         var zone = TimeZoneInfo.FindSystemTimeZoneById(zoneId);

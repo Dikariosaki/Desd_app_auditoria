@@ -86,9 +86,36 @@ public sealed class CoordinatorAndQualityTests
             ExternalProcessedPages: 10), metrics);
 
         var byAssignee = (await CreateService(db).GetCoordinatorDashboardAsync(null, QualityTwoId, null, null, Coordinator, default)).Value!;
-        Assert.Equal((1, 0, 1, 0L, 7L), (byAssignee.TotalBoxes, byAssignee.CompletedBoxes, byAssignee.TotalFiles,
+        Assert.Equal((3, 0, 3, 1, 0L, 7L), (byAssignee.TotalBoxes, byAssignee.CompletedBoxes, byAssignee.PendingBoxes, byAssignee.TotalFiles,
             byAssignee.ProcessedPages, byAssignee.TotalPages));
         Assert.Equal(403, (await CreateService(db).GetCoordinatorDashboardAsync(null, null, null, null, QualityOne, default)).StatusCode);
+    }
+
+    [Fact]
+    public async Task CoordinatorDashboardSubtractsOnlyCompletedBoxesInTheActiveCompanyCatalog()
+    {
+        await using var db = await SeedProductionAsync();
+        var catalog = db.Set<PlanimetriaBox>();
+        catalog.RemoveRange(await catalog.ToListAsync());
+        var outsideCatalog = await db.Entries.SingleAsync(record => record.Id == "C1");
+        outsideCatalog.WorkCompletedAt = T0;
+        await db.SaveChangesAsync();
+        var service = CreateService(db);
+
+        var empty = (await service.GetCoordinatorDashboardAsync(null, null, null, null, Coordinator, default)).Value!;
+        Assert.Equal((0, 2, 0), (empty.TotalBoxes, empty.CompletedBoxes, empty.PendingBoxes));
+
+        catalog.AddRange(
+            new PlanimetriaBox { EmpresaId = EmpresaId, CentralArchive = " box-a " },
+            new PlanimetriaBox { EmpresaId = EmpresaId, CentralArchive = "BOX-B" },
+            new PlanimetriaBox { EmpresaId = EmpresaId, CentralArchive = "BOX-SIN-EXPEDIENTES" },
+            new PlanimetriaBox { EmpresaId = EmpresaId + 1, CentralArchive = "BOX-C" });
+        await db.SaveChangesAsync();
+
+        var metrics = (await service.GetCoordinatorDashboardAsync(null, null, null, null, Coordinator, default)).Value!;
+        Assert.Equal((3, 2, 2), (metrics.TotalBoxes, metrics.CompletedBoxes, metrics.PendingBoxes));
+        Assert.Equal((empty.TotalRecords, empty.ProcessedRecords, empty.TotalPages, empty.ExternalProcessedPages),
+            (metrics.TotalRecords, metrics.ProcessedRecords, metrics.TotalPages, metrics.ExternalProcessedPages));
     }
 
     [Fact]
@@ -102,7 +129,7 @@ public sealed class CoordinatorAndQualityTests
         ];
         RecordFileLink[] links = [new(1, 1, 10), new(2, 1, 10), new(2, 2, 4), new(3, 3, 6)];
 
-        var metrics = ProductionKpis.BuildCoordinatorMetrics(records, links);
+        var metrics = ProductionKpis.BuildCoordinatorMetrics(records, links, ["BOX", "BOX-2"]);
         Assert.Equal((3, 2, 14L, 20L, 1), (metrics.TotalFiles, metrics.ProcessedFiles, metrics.ProcessedPages,
             metrics.TotalPages, metrics.ExternallyCompletedFiles));
 
@@ -114,6 +141,64 @@ public sealed class CoordinatorAndQualityTests
         var ana = loads.Single(load => load.UserId == 20);
         Assert.Equal((2, 2, 14L, 14L), (ana.Files, ana.ProcessedFiles, ana.TotalPages, ana.ProcessedPages));
         Assert.Equal("Cuenta 30", loads.Single(load => load.UserId == 30).Username);
+    }
+
+    [Fact]
+    public async Task EmptyBoxAppearsOnlyInItsAssigneesWorkUntilRecordsArrive()
+    {
+        await using var db = CreateDb();
+        await SeedCompanyAsync(db, null);
+        var box = new ProductionBox { EmpresaId = EmpresaId, Code = "C2845", PysBox = "000016",
+            AssignedUserId = QualityOneId, AssignedAt = T0, CoordinatorUserId = CoordinatorId };
+        db.Boxes.Add(box);
+        await db.SaveChangesAsync();
+        var service = CreateService(db);
+        var repository = new QualityRepository(db);
+        var day = DateOnly.FromDateTime(T0.UtcDateTime);
+        var assignment = Assert.Single((await service.GetQualityBoxesAsync(null, "all", day, day, QualityOne, default)).Value!);
+        Assert.Equal(("C2845", "empty", 0, false), (assignment.BoxCode, assignment.State, assignment.RecordCount, assignment.CanClose));
+        Assert.Single((await service.GetQualityBoxesAsync("000016", "empty", null, null, QualityOne, default)).Value!);
+        Assert.Empty((await service.GetQualityBoxesAsync(null, "all", null, null, QualityTwo, default)).Value!);
+        Assert.Empty((await service.GetQualityBoxesAsync(null, "all", day.AddDays(1), null, QualityOne, default)).Value!);
+        Assert.Equal(new QualityWorkMetrics(1, 0, 0, 0, 0), await repository.GetQualityWorkMetricsAsync(QualityOneId, day, day, default));
+        Assert.Equal(404, (await service.RecordQualityBoxOpenAsync(box.Code, QualityTwo, default)).StatusCode);
+        Assert.True((await service.RecordQualityBoxOpenAsync(box.Code, QualityOne, default)).IsSuccess);
+        Assert.True((await service.RecordQualityBoxOpenAsync(box.Code, QualityOne, default)).IsSuccess);
+        var opened = Assert.Single(await db.Events.Where(e => e.Action == ProductionEventActions.BoxOpened).ToListAsync());
+        Assert.Null(opened.RecordId);
+        Assert.Equal(box.Id, opened.BoxId);
+        var detail = (await service.GetQualityBoxAsync(box.Code, QualityOne, default)).Value!;
+        Assert.Equal("open", detail.State);
+        Assert.Equal(T0, detail.FirstOpenedAt);
+        Assert.Null(detail.ProcessingStartedAt);
+        Assert.Single((await service.GetQualityBoxesAsync(null, "empty", null, null, QualityOne, default)).Value!);
+
+        var entry = Entry("E1", QualityOneId, box.Code);
+        entry.Box = box;
+        db.Entries.Add(entry);
+        await db.SaveChangesAsync();
+        var later = TestServices.Production(db, new MutableTimeProvider(T0.AddHours(1)));
+        Assert.True((await later.RecordQualityBoxOpenAsync(box.Code, QualityOne, default)).IsSuccess);
+        Assert.Equal(T0, entry.WorkOpenedAt);
+        Assert.Single(await db.Events.Where(e => e.Action == ProductionEventActions.BoxOpened).ToListAsync());
+        Assert.Empty((await service.GetQualityBoxesAsync(null, "empty", null, null, QualityOne, default)).Value!);
+        Assert.Equal(1, (await repository.GetQualityWorkMetricsAsync(QualityOneId, null, null, default)).AssignedBoxes);
+        foreach (var (action, minute, expected) in new[]
+        {
+            (ProductionEventActions.BoxStarted, 1, "in-progress"),
+            (ProductionEventActions.BoxCompleted, 3, "completed"),
+            (ProductionEventActions.BoxReopened, 5, "in-progress"),
+            (ProductionEventActions.BoxCompleted, 8, "completed")
+        })
+        {
+            db.Events.Add(new ProductionEvent { BoxId = box.Id, Action = action, At = T0.AddMinutes(minute), UserId = QualityOneId });
+            await db.SaveChangesAsync();
+            var current = (await service.GetQualityBoxAsync(box.Code, QualityOne, default)).Value!;
+            Assert.Equal(expected, current.State);
+            Assert.Equal(T0, current.FirstOpenedAt);
+            Assert.Equal(T0.AddMinutes(1), current.ProcessingStartedAt);
+            Assert.Equal(expected == "completed" ? T0.AddMinutes(minute) : (DateTimeOffset?)null, current.CompletedAt);
+        }
     }
 
     [Fact]
@@ -247,8 +332,10 @@ public sealed class CoordinatorAndQualityTests
         var mine = (await service.GetCoordinatorBoxesAsync("assigned", null, "all", null, null, null, Coordinator, default)).Value!;
         Assert.Equal(new[] { "BOX-A", "BOX-B" }, mine.Select(box => box.BoxCode).ToArray());
         Assert.Empty((await service.GetCoordinatorBoxesAsync("assigned", null, "all", null, null, null, OtherCoordinator, default)).Value!);
-        Assert.Equal(2, (await service.GetCoordinatorDashboardAsync(null, null, null, null, Coordinator, default)).Value!.TotalBoxes);
-        Assert.Equal(0, (await service.GetCoordinatorDashboardAsync(null, null, null, null, OtherCoordinator, default)).Value!.TotalBoxes);
+        var coordinatorMetrics = (await service.GetCoordinatorDashboardAsync(null, null, null, null, Coordinator, default)).Value!;
+        var otherMetrics = (await service.GetCoordinatorDashboardAsync(null, null, null, null, OtherCoordinator, default)).Value!;
+        Assert.Equal((3, 1, 2), (coordinatorMetrics.TotalBoxes, coordinatorMetrics.CompletedBoxes, coordinatorMetrics.PendingBoxes));
+        Assert.Equal((3, 0, 3), (otherMetrics.TotalBoxes, otherMetrics.CompletedBoxes, otherMetrics.PendingBoxes));
 
         var listing = (await service.GetCoordinatorBoxAssignmentsAsync(null, "all", null, null, Administrator, default)).Value!;
         Assert.Equal(CoordinatorId, listing.Single(box => box.BoxCode == "BOX-A").CoordinatorUserId);
@@ -582,6 +669,8 @@ public sealed class CoordinatorAndQualityTests
         var c1 = Entry("C1", null, "BOX-C");
         c1.AssignedAt = null;
         db.Entries.AddRange(a1, a2, b1, c1);
+        db.Set<PlanimetriaBox>().AddRange(new[] { "BOX-A", "BOX-B", "BOX-C" }
+            .Select(code => new PlanimetriaBox { EmpresaId = EmpresaId, CentralArchive = code }));
         db.Set<LoadEvidence>().AddRange(Evidence("A1", "COMPLETED"), Evidence("A2"), Evidence("B1"));
         db.AuditResultFiles.AddRange(File(1, "lote/A1.pdf", 10), File(2, @"lote\A2_20261201_101010.pdf", 5),
             File(3, "B1.pdf", 7), File(4, "otro.pdf", 99));

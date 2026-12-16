@@ -66,11 +66,13 @@ public sealed record ProductionSearch(
     int Take = 100);
 
 public sealed record ProductionInventoryBox(string ProcessingBox, int FileCount, int UnassignedFiles,
-    int PendingFiles, int PendingPages, int UnknownPageFiles, bool Completed = false);
+    int PendingFiles, int PendingPages, int UnknownPageFiles, bool Completed = false,
+    string? PysBox = null, string? LeaderName = null, string? CoordinatorName = null, string? AssignedUsername = null);
 public sealed record ProductionInventoryBoxAggregate(string ProcessingBox, int FileCount, int UnassignedFiles,
     int PendingFiles, int PendingPages, int UnknownPageFiles, int TotalCount, int TotalFiles,
     int TotalUnassignedFiles, int TotalPendingFiles, int TotalPendingPages, int TotalUnknownPageFiles,
-    long TotalPages, long ProcessedPages, bool Completed, int ProcessedFiles, int CompletedBoxes);
+    long TotalPages, long ProcessedPages, bool Completed, int ProcessedFiles, int CompletedBoxes,
+    string? PysBox, string? LeaderName, string? CoordinatorName, string? AssignedUsername);
 public sealed record ProductionInventoryBoxPage(IReadOnlyList<ProductionInventoryBox> Items, int Page, int PageSize, int Total,
     int TotalFiles, int UnassignedFiles, int PendingFiles, int PendingPages, int UnknownPageFiles,
     int ProcessedFiles = 0, int CompletedBoxes = 0, long TotalPages = 0, long ProcessedPages = 0);

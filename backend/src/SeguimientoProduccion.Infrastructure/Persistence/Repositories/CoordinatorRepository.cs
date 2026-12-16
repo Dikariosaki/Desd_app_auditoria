@@ -21,7 +21,11 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
             var records = await coordinatorData.GetKpiRecordsAsync(coordinatorUserId, assignedUserId, fromUtc, toUtc, false, cancellationToken);
             var files = await coordinatorData.GetRecordFileLinksAsync(records.Select(item => (item.Record.RecordId, item.Code, item.ResultId)).ToArray(),
                 cancellationToken);
-            return ProductionKpis.BuildCoordinatorMetrics(records.Select(item => item.Record).ToArray(), files);
+            var catalog = await db.Set<PlanimetriaBox>().AsNoTracking()
+                .Where(box => box.EmpresaId == db.CurrentEmpresaId)
+                .Select(box => box.CentralArchive)
+                .ToListAsync(cancellationToken);
+            return ProductionKpis.BuildCoordinatorMetrics(records.Select(item => item.Record).ToArray(), files, catalog);
         }
         var sql = $"""
             SET NOCOUNT ON;
@@ -79,9 +83,14 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
             SELECT BoxCode, MAX(CASE WHEN Done = 0 THEN 1 ELSE 0 END) AS HasPending
             INTO #CoordinatorBoxStates FROM #CoordinatorRecords
             WHERE BoxCode <> N'' GROUP BY BoxCode;
-            SELECT (SELECT COUNT(*) FROM #CoordinatorBoxStates) AS TotalBoxes,
+            WITH CompletedCatalogCodes AS (
+                SELECT DISTINCT BoxCode COLLATE Latin1_General_100_CI_AS AS BoxCode
+                FROM #CoordinatorBoxStates
+                WHERE HasPending = 0
+            )
+            SELECT COUNT(*) AS TotalBoxes,
                    (SELECT COUNT(*) FROM #CoordinatorBoxStates WHERE HasPending = 0) AS CompletedBoxes,
-                   (SELECT COUNT(*) FROM #CoordinatorBoxStates WHERE HasPending = 1) AS PendingBoxes,
+                   COUNT(*) - COUNT(completed.BoxCode) AS PendingBoxes,
                    (SELECT COUNT(*) FROM #CoordinatorUniqueFiles) AS TotalFiles,
                    (SELECT COUNT(*) FROM #CoordinatorUniqueFiles WHERE Processed = 1) AS ProcessedFiles,
                    (SELECT COUNT(*) FROM #CoordinatorUniqueFiles WHERE Processed = 0) AS PendingFiles,
@@ -91,7 +100,11 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
                    (SELECT COUNT(*) FROM #CoordinatorRecords WHERE BoxCode <> N'') AS TotalRecords,
                    (SELECT COUNT(*) FROM #CoordinatorRecords WHERE BoxCode <> N'' AND ExternalStatus = N'COMPLETED') AS ProcessedRecords,
                    (SELECT COUNT(*) FROM #CoordinatorRecords WHERE BoxCode <> N'' AND COALESCE(ExternalStatus, N'') <> N'COMPLETED') AS PendingRecords,
-                   COALESCE((SELECT SUM(Pages) FROM #CoordinatorUniqueFiles WHERE ExternallyCompleted = 1), 0) AS ExternalProcessedPages;
+                   COALESCE((SELECT SUM(Pages) FROM #CoordinatorUniqueFiles WHERE ExternallyCompleted = 1), 0) AS ExternalProcessedPages
+            FROM dbo.planimetria AS catalogo
+            LEFT JOIN CompletedCatalogCodes completed
+                ON completed.BoxCode = TRIM(catalogo.archivo_central) COLLATE Latin1_General_100_CI_AS
+            WHERE catalogo.empresa_id = @empresaId;
             DROP TABLE #CoordinatorEvidence, #CoordinatorFiles, #CoordinatorRecords, #CoordinatorFileRows, #CoordinatorUniqueFiles, #CoordinatorBoxStates;
             """;
         var rows = await db.Database.SqlQueryRaw<CoordinatorDashboardMetrics>(sql,

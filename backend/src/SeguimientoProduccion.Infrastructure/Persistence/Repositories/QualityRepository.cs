@@ -62,11 +62,22 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
         };
     }
 
-    /// <summary>
-    /// "Mi Trabajo" KPIs. Assigned boxes and expedientes (production records, i.e. what the boxes bring) are scoped to records assigned to <paramref name="userId"/>
-    /// (always within the active empresa); processed images are summed once per file (DISTINCT FileId).
-    /// </summary>
+    // Al llegar el primer expediente, la asignación se consulta en los expedientes de la caja.
+    private IQueryable<ProductionBox> AssignedEmptyBoxes(int userId, DateTimeOffset? fromUtc, DateTimeOffset? toUtc) =>
+        db.EmptyBoxes().AsNoTracking().Where(box => box.AssignedUserId == userId
+            && (fromUtc == null || box.AssignedAt >= fromUtc)
+            && (toUtc == null || box.AssignedAt < toUtc));
+
     public async Task<QualityWorkMetrics> GetQualityWorkMetricsAsync(int userId, DateOnly? from, DateOnly? to,
+        CancellationToken cancellationToken)
+    {
+        var (fromUtc, toUtc) = ProductionService.DateRange(from, to);
+        var metrics = await GetRecordMetricsAsync(userId, from, to, cancellationToken);
+        var emptyCount = await AssignedEmptyBoxes(userId, fromUtc, toUtc).CountAsync(cancellationToken);
+        return metrics with { AssignedBoxes = metrics.AssignedBoxes + emptyCount };
+    }
+
+    private async Task<QualityWorkMetrics> GetRecordMetricsAsync(int userId, DateOnly? from, DateOnly? to,
         CancellationToken cancellationToken)
     {
         DateTimeOffset? fromUtc = from is DateOnly start ? new DateTimeOffset(start.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero) : null;
@@ -79,11 +90,26 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
             return ProductionKpis.BuildQualityWorkMetrics(records.Select(item => item.Record).ToArray(), files, userId, fromUtc, toUtc);
         }
         var metricsSql = $"""
+            -- Para cajas abiertas sin anexos el último evento determina si el cierre sigue vigente.
+            WITH History AS (
+                SELECT b.id, ev.accion, ev.[at], ROW_NUMBER() OVER (PARTITION BY b.id ORDER BY ev.id DESC) AS rn
+                FROM dbo.production_box b
+                JOIN dbo.production_event ev ON ev.box_id = b.id AND ev.empresa_id = b.empresa_id
+                WHERE b.empresa_id = @empresaId AND b.assigned_user_id = @userId AND ev.user_id = @userId
+                  AND ev.record_id IS NULL AND ev.accion IN ('BOX_OPENED','BOX_STARTED','BOX_COMPLETED','BOX_REOPENED')
+                  AND (b.assigned_at IS NULL OR ev.[at] >= b.assigned_at)
+            )
+            SELECT id, CASE WHEN accion = 'BOX_COMPLETED' THEN [at] END AS ClosedAt
+            INTO #tracked_boxes FROM History WHERE rn = 1;
+
             SELECT p.empresa_id, p.id AS record_pk, p.codigo AS id, b.codigo AS processing_box, p.assigned_user_id, p.assigned_at,
-                   p.work_completed_at, p.work_completed_by_user_id, e.ResultId
+                   CASE WHEN t.id IS NULL THEN p.work_completed_at ELSE t.ClosedAt END AS work_completed_at,
+                   CASE WHEN t.id IS NULL THEN p.work_completed_by_user_id
+                        WHEN t.ClosedAt IS NOT NULL THEN @userId END AS work_completed_by_user_id, e.ResultId
             INTO #own_records
             FROM dbo.production_record p
             JOIN dbo.production_box b ON b.id = p.box_id
+            LEFT JOIN #tracked_boxes t ON t.id = b.id AND p.assigned_user_id = @userId
             LEFT JOIN dbo.production_load_evidence e ON e.EmpresaId = p.empresa_id AND e.RecordId = p.id
             WHERE p.empresa_id = @empresaId
               AND (p.assigned_user_id = @userId OR p.work_completed_by_user_id = @userId);
@@ -122,6 +148,7 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
                 FROM dbo.production_record r
                 JOIN dbo.production_box b ON b.id = r.box_id
                 WHERE r.empresa_id = @empresaId AND TRIM(b.codigo) <> N''
+                  AND NOT EXISTS (SELECT 1 FROM #tracked_boxes t WHERE t.id = b.id)
                 GROUP BY TRIM(b.codigo)
             ), LastBoxActor AS
             (
@@ -141,14 +168,16 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
                 (SELECT COUNT(*) FROM BoxCompletion box
                  JOIN LastBoxActor actor ON actor.BoxCode = box.BoxCode AND actor.Position = 1
                  WHERE box.PendingCount = 0 AND actor.work_completed_by_user_id = @userId
-                   AND (@fromDate IS NULL OR box.CompletedAt >= @fromDate) AND (@toDate IS NULL OR box.CompletedAt < @toDate)) AS ProcessedBoxes,
+                   AND (@fromDate IS NULL OR box.CompletedAt >= @fromDate) AND (@toDate IS NULL OR box.CompletedAt < @toDate))
+                + (SELECT COUNT(*) FROM #tracked_boxes WHERE ClosedAt IS NOT NULL
+                   AND (@fromDate IS NULL OR ClosedAt >= @fromDate) AND (@toDate IS NULL OR ClosedAt < @toDate)) AS ProcessedBoxes,
                 (SELECT COUNT(DISTINCT FileId) FROM #own_files WHERE work_completed_by_user_id = @userId
                    AND (@fromDate IS NULL OR work_completed_at >= @fromDate) AND (@toDate IS NULL OR work_completed_at < @toDate)) AS ProcessedFiles,
                 (SELECT COALESCE(SUM(Pages), 0) FROM (SELECT FileId, MAX(Pages) AS Pages FROM #own_files
                    WHERE work_completed_by_user_id = @userId AND (@fromDate IS NULL OR work_completed_at >= @fromDate)
                      AND (@toDate IS NULL OR work_completed_at < @toDate) GROUP BY FileId) processed) AS ProcessedImages;
 
-            DROP TABLE #own_records, #own_results, #result_files, #own_files;
+            DROP TABLE #own_records, #own_results, #result_files, #own_files, #tracked_boxes;
             """;
         var rows = await db.Database.SqlQueryRaw<QualityWorkMetrics>(metricsSql,
             new SqlParameter("@empresaId", SqlDbType.Int) { Value = db.CurrentEmpresaId },
@@ -162,20 +191,46 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
     public async Task<IReadOnlyList<QualityBoxSummary>> GetQualityBoxesAsync(int userId, string? query, string state,
         DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken)
     {
+        var results = new List<QualityBoxSummary>();
+        var timelines = await BoxLoadTracking.ReadAsync(db, userId, cancellationToken);
+        if (timelines.Count > 0 || state is "all" or "pending" or "empty")
+        {
+            var empty = await AssignedEmptyBoxes(userId, fromUtc, toUtc)
+                .Where(box => query == null || box.Code.Contains(query) || box.PysBox.Contains(query))
+                .OrderBy(box => box.Code)
+                .Select(box => new { box.Id, box.Code, box.AssignedAt })
+                .ToListAsync(cancellationToken);
+            foreach (var box in empty)
+            {
+                var trace = timelines.GetValueOrDefault(box.Id);
+                var status = trace?.State ?? "empty";
+                if (state is not ("all" or "empty") && state != status &&
+                    !(state == "pending" && status is "empty" or "open")) continue;
+                results.Add(new(box.Code.Trim(), 0, 0, 0, box.AssignedAt, status,
+                    trace?.Opened, trace?.Opened, trace?.Started, trace?.Completed, false, 0, 0, false, []));
+            }
+            if (state == "empty") return results;
+        }
+        var trackedIds = timelines.Keys.ToArray();
         var records = await db.Entries.AsNoTracking().Include(entry => entry.Evidence)
             .Where(entry => entry.AssignedUserId == userId && entry.Box!.Code != "")
-            .Where(entry => query == null || entry.Box!.Code.Contains(query) || entry.Id.Contains(query))
-            .Where(entry => entry.WorkCompletedAt != null
+            .Where(entry => query == null || entry.Box!.Code.Contains(query) || entry.Box.PysBox.Contains(query) || entry.Id.Contains(query))
+            .Where(entry => trackedIds.Contains(entry.BoxId) || (entry.WorkCompletedAt != null
                 ? (fromUtc == null || entry.WorkCompletedAt >= fromUtc) && (toUtc == null || entry.WorkCompletedAt < toUtc)
-                : (fromUtc == null || entry.AssignedAt >= fromUtc) && (toUtc == null || entry.AssignedAt < toUtc))
+                : (fromUtc == null || entry.AssignedAt >= fromUtc) && (toUtc == null || entry.AssignedAt < toUtc)))
             .OrderBy(entry => entry.Box!.Code).ThenBy(entry => entry.Id).ToListAsync(cancellationToken);
-        if (records.Count == 0) return [];
+        records.RemoveAll(entry =>
+        {
+            if (!timelines.TryGetValue(entry.BoxId, out var timeline)) return false;
+            var date = timeline.Completed ?? entry.AssignedAt;
+            return (fromUtc.HasValue && !(date >= fromUtc)) || (toUtc.HasValue && !(date < toUtc));
+        });
+        if (records.Count == 0) return results;
         // min_dpi and actor names are loaded once for the whole inbox instead of once per record.
         var minDpi = await qualityFileReader.GetCurrentMinDpiAsync(cancellationToken);
         var validationsById = (await BuildQualityValidationsAsync(records, minDpi, cancellationToken))
             .ToDictionary(validation => validation.Key);
         var groups = records.GroupBy(entry => entry.ProcessingBox.Trim(), StringComparer.OrdinalIgnoreCase);
-        var results = new List<QualityBoxSummary>();
         foreach (var group in groups)
         {
             var entries = group.ToArray();
@@ -191,15 +246,16 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
             var invalid = validations.Any(validation => validation.HasInvalidFormat);
             var lowDpi = validations.Sum(validation => validation.LowDpiCount);
             var overrides = validations.Sum(validation => validation.ApprovedDpiOverridesCount);
-            var boxState = completed == entries.Length ? "completed" : started > 0 ? "in-progress"
-                : entries.Any(entry => entry.WorkOpenedAt is not null) ? "open" : "pending";
+            var trace = timelines.GetValueOrDefault(entries[0].BoxId);
+            var boxState = trace?.State ?? (completed == entries.Length ? "completed" : started > 0 ? "in-progress"
+                : entries.Any(entry => entry.WorkOpenedAt is not null) ? "open" : "pending");
             if (state != "all" && boxState != state) continue;
             results.Add(new(group.Key, entries.Length, fileIds.Count, pages,
                 entries.Max(entry => entry.AssignedAt), boxState,
-                entries.Where(entry => entry.WorkOpenedAt is not null).Min(entry => entry.WorkOpenedAt),
-                entries.Where(entry => entry.WorkOpenedAt is not null).Max(entry => entry.WorkOpenedAt),
-                entries.Where(entry => entry.WorkStartedAt is not null).Min(entry => entry.WorkStartedAt),
-                entries.Where(entry => entry.WorkCompletedAt is not null).Max(entry => entry.WorkCompletedAt),
+                trace?.Opened ?? entries.Min(entry => entry.WorkOpenedAt),
+                entries.Max(entry => entry.WorkOpenedAt) ?? trace?.Opened,
+                trace is null ? entries.Min(entry => entry.WorkStartedAt) : trace.Started,
+                trace is not null ? trace.Completed : completed == entries.Length ? entries.Max(entry => entry.WorkCompletedAt) : null,
                 invalid, lowDpi, overrides, !invalid && validations.All(validation => validation.CanClose),
                 entries.Select(entry => entry.RecordId).ToArray()));
         }
@@ -285,28 +341,39 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
     public async Task<string> RecordQualityBoxOpenAsync(string boxCode, int userId, DateTimeOffset openedAt,
         CancellationToken cancellationToken)
     {
-        var entries = await db.Entries.Where(entry => entry.AssignedUserId == userId
-                && entry.Box!.Code.Trim() == boxCode.Trim())
-            .OrderBy(entry => entry.Id).ToListAsync(cancellationToken);
-        if (entries.Count == 0) return "unavailable";
-        if (entries.All(entry => entry.WorkOpenedAt is not null)) return "unchanged";
         await using var transaction = db.Database.IsRelational()
             ? await db.Database.BeginTransactionAsync(cancellationToken)
             : null;
+        // Serializar las aperturas de la misma caja, incluso cuando aún no hay filas con rowversion.
+        var boxes = db.Database.IsSqlServer()
+            ? db.Boxes.FromSqlInterpolated($"SELECT * FROM dbo.production_box WITH (UPDLOCK, HOLDLOCK) WHERE empresa_id = {db.CurrentEmpresaId} AND codigo = {boxCode}")
+            : db.Boxes.AsQueryable();
+        var box = await boxes.AsNoTracking().FirstOrDefaultAsync(b => b.Code.Trim() == boxCode.Trim(), cancellationToken);
+        if (box is null) return "unavailable";
+        var entries = await db.Entries.Where(entry => entry.AssignedUserId == userId
+                && entry.Box!.Code.Trim() == boxCode.Trim())
+            .OrderBy(entry => entry.Id).ToListAsync(cancellationToken);
+        if (entries.Count == 0 && (box.AssignedUserId != userId ||
+            await db.Entries.AnyAsync(entry => entry.BoxId == box.Id, cancellationToken))) return "unavailable";
+        var firstOpen = await db.Events.Where(e => e.BoxId == box.Id && e.UserId == userId
+                && e.Action == ProductionEventActions.BoxOpened && e.RecordId == null
+                && (box.AssignedAt == null || e.At >= box.AssignedAt))
+            .MinAsync(e => (DateTimeOffset?)e.At, cancellationToken);
+        if (entries.Count == 0 ? firstOpen != null : entries.All(entry => entry.WorkOpenedAt is not null)) return "unchanged";
         foreach (var entry in entries.Where(entry => entry.WorkOpenedAt is null))
         {
-            entry.WorkOpenedAt = openedAt;
+            entry.WorkOpenedAt = firstOpen ?? openedAt;
             entry.WorkOpenedByUserId = userId;
         }
+        if (firstOpen is null)
+            db.Events.Add(ProductionEvents.ForAction(ProductionEventActions.BoxOpened, userId, openedAt,
+                recordId: entries.FirstOrDefault()?.RecordId, boxId: box.Id));
         try { await db.SaveChangesAsync(cancellationToken); }
         catch (DbUpdateConcurrencyException)
         {
             if (transaction is not null) await transaction.RollbackAsync(cancellationToken);
             return "conflict";
         }
-        db.Events.Add(ProductionEvents.ForAction(ProductionEventActions.BoxOpened, userId, openedAt,
-            recordId: entries[0].RecordId, boxId: entries[0].BoxId));
-        await db.SaveChangesAsync(cancellationToken);
         if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         return "opened";
     }

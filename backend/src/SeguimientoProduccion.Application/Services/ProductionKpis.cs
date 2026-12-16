@@ -19,15 +19,17 @@ public static class ProductionKpis
     public static string BoxKey(string? box) => (box ?? "").Trim();
 
     public static CoordinatorDashboardMetrics BuildCoordinatorMetrics(IReadOnlyCollection<KpiRecordRow> records,
-        IReadOnlyCollection<RecordFileLink> files)
+        IReadOnlyCollection<RecordFileLink> files, IReadOnlyCollection<string> catalog)
     {
         var byId = records.ToDictionary(record => record.RecordId);
         var completed = records.Where(record => record.WorkCompletedAt is not null)
             .Select(record => record.RecordId).ToHashSet();
         var scopedFiles = files.Where(file => byId.ContainsKey(file.RecordId)).ToArray();
-        var boxes = records.Where(record => BoxKey(record.BoxCode).Length > 0)
+        var completedBoxes = records.Where(record => BoxKey(record.BoxCode).Length > 0)
             .GroupBy(record => BoxKey(record.BoxCode), StringComparer.OrdinalIgnoreCase)
-            .Select(group => group.All(record => record.WorkCompletedAt is not null)).ToArray();
+            .Where(group => group.All(record => record.WorkCompletedAt is not null))
+            .Select(group => group.Key)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var uniqueFiles = scopedFiles.GroupBy(file => file.FileId).Select(group => new
         {
             Processed = group.Any(file => completed.Contains(file.RecordId)),
@@ -36,7 +38,8 @@ public static class ProductionKpis
         var inBoxes = records.Where(record => BoxKey(record.BoxCode).Length > 0).ToArray();
         var externallyDone = inBoxes.Where(record => record.ExternalStatus == "COMPLETED")
             .Select(record => record.RecordId).ToHashSet();
-        return new CoordinatorDashboardMetrics(boxes.Length, boxes.Count(done => done), boxes.Count(done => !done),
+        return new CoordinatorDashboardMetrics(catalog.Count, completedBoxes.Count,
+            catalog.Count(code => !completedBoxes.Contains(BoxKey(code))),
             uniqueFiles.Length, uniqueFiles.Count(file => file.Processed), uniqueFiles.Count(file => !file.Processed),
             ProcessedPages(scopedFiles, completed), TotalPages(scopedFiles), uniqueFiles.Count(file => file.External),
             inBoxes.Length, externallyDone.Count, inBoxes.Length - externallyDone.Count,

@@ -25,6 +25,15 @@ public sealed class ProductionDbContext(DbContextOptions<ProductionDbContext> op
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<PlanimetriaBox>(entity =>
+        {
+            entity.ToTable("planimetria", "dbo", table => table.ExcludeFromMigrations());
+            entity.HasKey(box => box.Id);
+            entity.Property(box => box.Id).HasColumnName("id");
+            entity.Property(box => box.EmpresaId).HasColumnName("empresa_id");
+            entity.Property(box => box.CentralArchive).HasColumnName("archivo_central").HasMaxLength(50).IsRequired();
+        });
+
         modelBuilder.Entity<AppUser>(entity =>
         {
             entity.ToTable("user", "dbo");
