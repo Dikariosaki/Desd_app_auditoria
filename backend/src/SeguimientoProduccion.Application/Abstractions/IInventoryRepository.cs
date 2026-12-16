@@ -20,7 +20,7 @@ public interface IInventoryRepository
         int? coordinatorUserId = null);
     IAsyncEnumerable<InventoryExportRow> ReadInventoryExportAsync(IReadOnlySet<int> scope, bool allUsers);
     Task<IReadOnlyList<BoxReportRow>> GetBoxReportAsync(string state, DateOnly? from, DateOnly? to, string? processingBox,
-        int? coordinatorUserId, CancellationToken cancellationToken);
+        int? coordinatorUserId, bool includePlanimetria, CancellationToken cancellationToken);
     /// <summary>Archivo de la carga <paramref name="resultId"/> del expediente <paramref name="recordKey"/> (o, sin vínculo, cuyo nombre es su ID).</summary>
     Task<ProductionFileMetadata?> GetProductionFileMetadataAsync(long recordKey, string recordId, int resultId, CancellationToken cancellationToken);
     Task<IReadOnlyList<ProductionInventoryAuditFile>> GetInventoryAuditFilesAsync(int[] resultIds, CancellationToken cancellationToken);

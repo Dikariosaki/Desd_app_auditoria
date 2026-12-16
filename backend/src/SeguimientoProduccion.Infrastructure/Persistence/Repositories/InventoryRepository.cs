@@ -311,7 +311,7 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
     }
 
     public async Task<IReadOnlyList<BoxReportRow>> GetBoxReportAsync(string state, DateOnly? from, DateOnly? to,
-        string? processingBox, int? coordinatorUserId, CancellationToken cancellationToken)
+        string? processingBox, int? coordinatorUserId, bool includePlanimetria, CancellationToken cancellationToken)
     {
         if (db.CurrentEmpresaId <= 0) return [];
         var connection = db.Database.GetDbConnection();
@@ -335,13 +335,14 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
             Add("@Hasta", SqlDbType.Date, to?.ToDateTime(TimeOnly.MinValue));
             Add("@CajaProc", SqlDbType.NVarChar, string.IsNullOrWhiteSpace(processingBox) ? null : processingBox.Trim(), 50);
             Add("@CoordinadorId", SqlDbType.Int, coordinatorUserId);
+            Add("@IncluirPlanimetria", SqlDbType.Bit, includePlanimetria);
             var rows = new List<BoxReportRow>();
             await using var reader = await command.ExecuteReaderAsync(cancellationToken);
             while (await reader.ReadAsync(cancellationToken))
                 rows.Add(new BoxReportRow(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetInt32(3),
                     reader.GetInt32(4), reader.GetInt64(5),
                     reader.IsDBNull(6) ? null : DateOnly.FromDateTime(reader.GetDateTime(6)),
-                    reader.GetString(7), reader.GetString(8)));
+                    reader.GetString(7), reader.GetString(8), reader.GetString(9)));
             return rows;
         }
         finally
