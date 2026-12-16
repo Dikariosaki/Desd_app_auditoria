@@ -35,6 +35,10 @@
       [loading]="metricsLoading() || (!kpis() && !!pending().dashboard)" />
   }
 
+  @if (canImportInventory()) {
+    <app-leader-summary [rows]="leaders()" [failed]="leadersFailed()" />
+  }
+
   <details class="filter-disclosure card">
     <summary>
       <span>Filtros</span>

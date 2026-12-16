@@ -57,7 +57,8 @@ public sealed partial class PlanimetriaService(IPlanimetriaRepository repository
             var pys = row.PysBox.Trim();
             var central = row.CentralArchive.Trim();
             var leader = row.Leader.Trim();
-            var (status, reason) = leader.Length > MaximumLeaderLength
+            var (status, reason) = leader.Length == 0 ? ("Rechazado", "LIDER ASIGNADO es obligatorio.")
+                : leader.Length > MaximumLeaderLength
                 ? ("Rechazado", $"El líder no puede superar {MaximumLeaderLength} caracteres.")
                 : Classify(pys, central, byCentral, byPys);
             if (status != "Rechazado" && leader.Length > 0 && !leaders.TryAdd(central, new BoxLeader(pys, central, leader))

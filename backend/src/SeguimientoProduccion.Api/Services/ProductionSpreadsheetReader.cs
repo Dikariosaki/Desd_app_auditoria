@@ -141,7 +141,7 @@ public sealed class ProductionSpreadsheetReader
         return new(rows, []);
     }
 
-    /// <summary>Planimetría: columnas PYS y ARCHIVO CENTRAL, LIDER ASIGNADO opcional; las demás se ignoran.</summary>
+    /// <summary>Planimetría: columnas PYS, ARCHIVO CENTRAL y LIDER ASIGNADO; las demás se ignoran.</summary>
     public SpreadsheetParseResult<PlanimetriaSpreadsheetRow> ReadPlanimetria(XLWorkbook workbook)
     {
         var sheet = SingleDataSheet(workbook, PlanimetriaHeaders, out var error);
@@ -151,7 +151,7 @@ public sealed class ProductionSpreadsheetReader
         var lastRow = used.LastRow().RowNumber();
         if (lastRow - headerRow > MaximumImportRows)
             return new([], [new ImportRowError(0, null, $"El archivo supera el límite de {MaximumImportRows} filas.")]);
-        var headers = ReadHeaders(sheet.Row(headerRow), PlanimetriaHeaders, [PlanimetriaLeaderHeader], ignoreUnknown: true);
+        var headers = ReadHeaders(sheet.Row(headerRow), [.. PlanimetriaHeaders, PlanimetriaLeaderHeader], [], ignoreUnknown: true);
         if (headers.Errors.Count > 0) return new([], headers.Errors);
 
         var rows = new List<PlanimetriaSpreadsheetRow>();
@@ -164,14 +164,15 @@ public sealed class ProductionSpreadsheetReader
                 return new([], [new ImportRowError(rowNumber, null, "No se admiten fórmulas; pega los valores antes de cargar el archivo.")]);
             rows.Add(new PlanimetriaSpreadsheetRow(rowNumber, Cell(row, headers.Positions["PYS"]),
                 Cell(row, headers.Positions["ARCHIVO CENTRAL"]),
-                headers.Positions.TryGetValue(PlanimetriaLeaderHeader, out var leader) ? Cell(row, leader) : ""));
+                Cell(row, headers.Positions[PlanimetriaLeaderHeader])));
         }
         return new(rows, []);
     }
 
     /// <summary>Planimetría completa con las mismas columnas de la plantilla, para poder corregirla y volver a subirla.</summary>
     public byte[] CreatePlanimetriaExport(IReadOnlyList<PlanimetriaRow> rows) =>
-        BuildTemplate("Planimetría", PlanimetriaHeaders, rows.Select(row => new[] { row.PysBox, row.CentralArchive }).ToArray(), textColumns: 2);
+        BuildTemplate("Planimetría", [.. PlanimetriaHeaders, PlanimetriaLeaderHeader],
+            rows.Select(row => new[] { row.PysBox, row.CentralArchive, "" }).ToArray(), textColumns: 2);
 
     /// <summary>Cajas que llegaron en cargas y aún no están en el inventario.</summary>
     public byte[] CreatePendingBoxesExport(IReadOnlyList<PendingBox> boxes) =>

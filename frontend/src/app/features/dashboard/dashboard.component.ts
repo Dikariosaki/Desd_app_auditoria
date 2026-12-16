@@ -20,9 +20,10 @@ import { blockedFormatLabel, errorText, formatDateTime, formatNumber, isTiff, no
 import { AssignmentExcelDialogComponent } from './assignment-excel-dialog.component';
 import { CoordinatorKpisComponent } from './coordinator-kpis.component';
 import { CoordinatorQueueFilters, CoordinatorQueuesComponent } from './coordinator-queues.component';
+import { LeaderSummaryComponent } from './leader-summary.component';
 import {
   CoordinatorDashboardMetrics, Person, ProductionDashboardOverview, ProductionDashboardQuery,
-  ProductionFileMetadata, ProductionInventoryBoxPage, ProductionInventoryFilePage, QualityFileValidation, QualityRecordValidation,
+  ProductionFileMetadata, ProductionInventoryBoxPage, ProductionInventoryFilePage, QualityFileValidation, QualityRecordValidation, LeaderSummaryRow,
 } from '../../core/models';
 
 type Batch = 'dashboard' | 'boxes' | 'files' | 'metadata' | 'validation' | 'activity' | 'people';
@@ -34,6 +35,7 @@ type Batch = 'dashboard' | 'boxes' | 'files' | 'metadata' | 'validation' | 'acti
     CommonModule, FormsModule, MatFormFieldModule, MatSelectModule, ImportCenterComponent, ProductionTrackingComponent,
     SearchableSelectDirective, DpiExceptionDialogComponent, EmptyStateComponent, SkeletonComponent, StatusBadgeComponent,
     AssignmentExcelDialogComponent, CoordinatorKpisComponent, CoordinatorQueuesComponent,
+    LeaderSummaryComponent,
   ],
   templateUrl: './dashboard.component.html',
   styleUrl: './dashboard.component.scss',
@@ -46,6 +48,9 @@ export class DashboardComponent implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
   private readonly requests = new Map<Batch, Subscription>();
   private metricsRequest?: Subscription;
+  private leadersRequest?: Subscription;
+  readonly leaders = signal<LeaderSummaryRow[] | null>(null);
+  readonly leadersFailed = signal(false);
   private debounce?: ReturnType<typeof setTimeout>;
   private activeQuery: ProductionDashboardQuery = {};
 
@@ -140,6 +145,7 @@ export class DashboardComponent implements OnInit {
     this.pending.set({ dashboard: true });
     const fetch = () => {
       if (this.canViewCoordinatorDashboard()) this.loadCoordinatorMetrics();
+      if (this.canImportInventory()) this.loadLeaders();
       if (this.isCoordinator()) {
         this.queueFilters.set({
           query: query.query, from: this.metricsFrom || undefined, to: this.metricsTo || undefined,
@@ -166,6 +172,15 @@ export class DashboardComponent implements OnInit {
   refreshAll(): void {
     this.queueRefresh.update(value => value + 1);
     this.load();
+  }
+
+  private loadLeaders(): void {
+    this.leadersRequest?.unsubscribe();
+    this.leaders.set(null);
+    this.leadersFailed.set(false);
+    this.leadersRequest = this.api.leadersSummary({ from: this.metricsFrom || undefined, to: this.metricsTo || undefined })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({ next: rows => this.leaders.set(rows), error: () => this.leadersFailed.set(true) });
   }
 
   /** El inventario de respaldo no incluye cifras de planimetría. */

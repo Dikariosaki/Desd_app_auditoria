@@ -7,6 +7,8 @@ public interface ICoordinatorRepository
 {
     Task<CoordinatorDashboardMetrics> GetCoordinatorDashboardAsync(int? coordinatorUserId, int? assignedUserId,
         DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken);
+    Task<IReadOnlyList<LeaderSummaryRow>> GetLeaderSummaryAsync(DateTimeOffset? fromUtc, DateTimeOffset? toUtc,
+        CancellationToken cancellationToken);
     Task<IReadOnlyList<CoordinatorAnalystLoad>> GetCoordinatorAnalystsAsync(int? coordinatorUserId,
         DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken);
     Task<IReadOnlyList<CoordinatorBoxSummary>> GetCoordinatorBoxesAsync(int? coordinatorUserId,

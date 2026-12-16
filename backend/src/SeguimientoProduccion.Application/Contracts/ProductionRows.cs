@@ -219,6 +219,10 @@ public sealed record QualityBoxSummary(string BoxCode, int RecordCount, int File
     DateTimeOffset? ProcessingStartedAt, DateTimeOffset? CompletedAt, bool HasInvalidFormat,
     int LowDpiCount, int ApprovedDpiOverridesCount, bool CanClose, IReadOnlyList<long> RecordKeys);
 
+/// <summary>Fila de dbo.sp_resumen_lideres_operativos (vista del administrador).</summary>
+public sealed record LeaderSummaryRow(int UserId, string Username, string Nombre, int CajasTotal, int CajasRealizadas,
+    int CajasSinAnexos, int Expedientes, int ExpedientesProcesados, long PaginasTotal, long PaginasProcesadas);
+
 public sealed record CoordinatorDashboardMetrics(int TotalBoxes, int CompletedBoxes, int PendingBoxes,
     int TotalFiles, int ProcessedFiles, int PendingFiles, long ProcessedPages, long TotalPages,
     int ExternallyCompletedFiles, int TotalRecords = 0, int ProcessedRecords = 0, int PendingRecords = 0,
