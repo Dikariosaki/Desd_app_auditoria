@@ -37,7 +37,7 @@ BEGIN
            ev.ResultId, ev.[Status], ev.RecordedAt, ev.UserId AS LoadUserId
     INTO #expedientes
     FROM dbo.production_record p
-    LEFT JOIN dbo.production_load_evidence ev ON ev.EmpresaId = p.empresa_id AND ev.RecordId = p.codigo
+    LEFT JOIN dbo.production_load_evidence ev ON ev.EmpresaId = p.empresa_id AND ev.RecordId = p.id
     WHERE p.empresa_id = @EmpresaId
       AND (@CoordinadorId IS NULL OR p.coordinator_user_id = @CoordinadorId);
 

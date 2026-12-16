@@ -7,9 +7,10 @@
 
    dbo.production_associate_extra_records
      Una carga vincula los archivos a la CAJA (carpeta = codigo de caja, nombre del archivo = ID del expediente).
-     Si el ID del archivo no esta en el inventario, se crea el expediente dentro de esa caja y el archivo pasa a vincularse
-     a el. Solo se crean expedientes con ID numerico y nunca desde archivos de caja (CAJA_...), para no inventar
-     expedientes con archivos sueltos. La API lo ejecuta despues de dbo.production_sync_evidence. */
+     Si el ID del archivo no esta en esa caja, se crea el expediente dentro de ella (identidad = caja + ID) y el archivo
+     pasa a vincularse a el. Solo se crean expedientes con ID numerico y nunca desde archivos de caja (CAJA_...), para no
+     inventar expedientes con archivos sueltos. La API lo ejecuta despues de dbo.production_sync_evidence.
+     Requiere 19_expediente_por_caja.sql (ID unico por caja); misma definicion que alli. */
 SET XACT_ABORT ON;
 GO
 
@@ -33,6 +34,7 @@ CREATE OR ALTER PROCEDURE dbo.production_associate_extra_records
     @empresa_id int = NULL    -- NULL = todas las empresas
 AS
 BEGIN
+    /* 19_expediente_por_caja: el expediente se crea por (caja, ID). */
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
@@ -58,19 +60,18 @@ BEGIN
     WHERE p.posicion > 0;
     UPDATE #arch SET nombre = NULLIF(TRIM(nombre), N'');
 
-    -- Solo IDs numericos de hasta 100 caracteres que aun no existen como expediente de la empresa.
+    -- Solo IDs numericos de hasta 100 caracteres que aun no existen como expediente de ESA caja.
     DELETE a FROM #arch a
     WHERE a.nombre IS NULL OR LEN(a.nombre) > 100 OR a.nombre LIKE N'%[^0-9]%'
        OR EXISTS (SELECT 1 FROM dbo.production_record r
-                  WHERE r.empresa_id = a.empresa_id
+                  WHERE r.empresa_id = a.empresa_id AND r.box_id = a.box_id
                     AND r.codigo COLLATE Latin1_General_100_CI_AS = a.nombre);
 
     IF NOT EXISTS (SELECT 1 FROM #arch) RETURN;
 
-    SELECT empresa_id, nombre AS codigo, MIN(box_id) AS box_id
+    SELECT DISTINCT empresa_id, box_id, nombre AS codigo
     INTO #nuevos
-    FROM #arch
-    GROUP BY empresa_id, nombre;
+    FROM #arch;
 
     DECLARE @admin int = (SELECT MIN(id) FROM dbo.[user] WHERE is_super_admin = 1);
     IF @admin IS NULL RETURN;
@@ -89,14 +90,14 @@ BEGIN
                (SELECT MIN(i.id) FROM dbo.production_import i WHERE i.empresa_id = n.empresa_id AND i.kind = 'Automatic')
         FROM #nuevos n
         WHERE NOT EXISTS (SELECT 1 FROM dbo.production_record r
-                          WHERE r.empresa_id = n.empresa_id
+                          WHERE r.empresa_id = n.empresa_id AND r.box_id = n.box_id
                             AND r.codigo COLLATE Latin1_General_100_CI_AS = n.codigo);
 
-        -- Los archivos de cada nuevo expediente dejan de apuntar a la caja y apuntan al expediente.
+        -- Los archivos de cada nuevo expediente dejan de apuntar a la caja y apuntan al expediente de esa caja.
         UPDATE l SET l.record_id = r.id, l.box_id = NULL
         FROM #arch a
-        JOIN dbo.production_file_link l ON l.result_file_id = a.result_file_id AND l.box_id IS NOT NULL
-        JOIN dbo.production_record r ON r.empresa_id = a.empresa_id
+        JOIN dbo.production_file_link l ON l.result_file_id = a.result_file_id AND l.box_id = a.box_id
+        JOIN dbo.production_record r ON r.empresa_id = a.empresa_id AND r.box_id = a.box_id
                                     AND r.codigo COLLATE Latin1_General_100_CI_AS = a.nombre;
 
         UPDATE i SET i.accepted_rows = (SELECT COUNT(*) FROM dbo.production_record r WHERE r.import_id = i.id)
