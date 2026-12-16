@@ -101,7 +101,7 @@ public sealed class LoadedBoxAssignmentService(IPlanimetriaRepository planimetri
             var ids = (await planimetria.GetBoxFileNamesAsync(box, cancellationToken))
                 .Select(PlanimetriaService.FileRecordId).Where(id => id is not null).Select(id => id!)
                 .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal).ToArray();
-            if (ids.Length == 0) { rejections.Reject(row, $"La caja {box} no tiene archivos cargados con ID de expediente."); continue; }
+            if (ids.Length == 0) { rejections.Reject(row, $"La caja {box} no ha procesado ningún expediente: no hay archivos cargados con ID de expediente."); continue; }
 
             created[box] = row;
             foreach (var id in ids)
