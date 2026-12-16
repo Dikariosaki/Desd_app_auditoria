@@ -1,17 +1,17 @@
 import { Component, computed, input } from '@angular/core';
 
 export type BadgeKind =
-  | 'pending' | 'open' | 'in-progress' | 'completed'
+  | 'pending' | 'open' | 'in-progress' | 'completed' | 'empty'
   | 'tiff' | 'blocked' | 'low-dpi' | 'dpi-approved' | 'unknown-dpi' | 'neutral' | 'info';
 
 const labels: Record<BadgeKind, string> = {
-  pending: 'Pendiente', open: 'Abierta', 'in-progress': 'En proceso', completed: 'Finalizada',
+  pending: 'Pendiente', open: 'Abierta', 'in-progress': 'En proceso', completed: 'Finalizada', empty: 'Sin anexos',
   tiff: 'TIFF bloqueado', blocked: 'Formato bloqueado', 'low-dpi': 'DPI bajo', 'dpi-approved': 'DPI aprobado',
   'unknown-dpi': 'DPI no detectado', neutral: '', info: '',
 };
 
 const tones: Record<BadgeKind, string> = {
-  pending: 'neutral', open: 'info', 'in-progress': 'progress', completed: 'success',
+  pending: 'neutral', open: 'info', 'in-progress': 'progress', completed: 'success', empty: 'warning',
   tiff: 'danger', blocked: 'danger', 'low-dpi': 'warning', 'dpi-approved': 'success',
   'unknown-dpi': 'neutral', neutral: 'neutral', info: 'info',
 };

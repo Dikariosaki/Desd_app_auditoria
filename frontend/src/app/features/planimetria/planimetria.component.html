@@ -153,7 +153,7 @@
 </section>
 
 <app-modal [open]="uploadOpen()" [wide]="true" [busy]="uploading()" (closed)="close()" title="Cargar planimetría desde Excel"
-  subtitle="Agrega cajas a la planimetría: PYS y ARCHIVO CENTRAL.">
+  subtitle="Agrega cajas a la planimetría: PYS y ARCHIVO CENTRAL. LIDER ASIGNADO es opcional; las demás columnas se ignoran.">
   <div class="dialog-steps">
     <section class="dialog-step" aria-labelledby="step-template">
       <h3 id="step-template"><span aria-hidden="true">1</span>Descarga la plantilla</h3>
@@ -200,6 +200,18 @@
           </div>
         } @else {
           <p class="callout callout--success">Todo se cargó correctamente.</p>
+        }
+        @if (summary.warnings?.length) {
+          <div class="table-wrapper table-wrapper--sm" role="region" aria-label="Avisos por fila" tabindex="0">
+            <table class="data-table">
+              <thead><tr><th scope="col" class="num">Fila</th><th scope="col">Caja</th><th scope="col">Aviso</th></tr></thead>
+              <tbody>
+                @for (issue of summary.warnings; track $index) {
+                  <tr><td class="num">{{ issue.rowNumber || '—' }}</td><td><code>{{ issue.id || '—' }}</code></td><td>{{ issue.message }}</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
         }
       </section>
     }

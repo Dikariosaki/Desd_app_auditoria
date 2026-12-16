@@ -113,6 +113,8 @@ export interface ProductionHistory {
 }
 
 export interface ProductionRecord {
+  /** Expediente (caja + ID): se usa en rutas y como llave; `id` es el ID visible. */
+  key: number;
   id: string;
   receptionDateRaw: string;
   receptionDate: string | null;
@@ -149,10 +151,10 @@ export interface ProductionInventoryBoxPage {
   pendingPages: number;
   unknownPageFiles: number;
 }
-export interface ProductionInventoryFile { id: string; fileName: string | null; totalPages: number | null; auditStatus: string | null; assignedUserId: number | null; status: string; pendingPages: number | null; pendingReview: boolean; processed: boolean; }
+export interface ProductionInventoryFile { key: number; id: string; fileName: string | null; totalPages: number | null; auditStatus: string | null; assignedUserId: number | null; status: string; pendingPages: number | null; pendingReview: boolean; processed: boolean; }
 export interface ProductionInventoryFilePage { items: ProductionInventoryFile[]; page: number; pageSize: number; total: number; }
 export interface ProductionInventoryPageStatus { page: number; status: 'Pendiente de revisión' | 'Revisada'; prediction?: AuditResultPage | null; }
-export interface ProductionInventoryFileDetail { id: string; fileName: string | null; totalPages: number | null; auditStatus: string | null; pages: ProductionInventoryPageStatus[]; page?: number; pageSize?: number; }
+export interface ProductionInventoryFileDetail { key: number; id: string; fileName: string | null; totalPages: number | null; auditStatus: string | null; pages: ProductionInventoryPageStatus[]; page?: number; pageSize?: number; }
 
 export type QualityWorkState = 'pending' | 'in-progress' | 'completed';
 export interface QualityWorkQuery {
@@ -165,6 +167,7 @@ export interface QualityWorkQuery {
 }
 
 export interface QualityWorkItem {
+  key: number;
   id: string;
   box: string;
   fileName: string | null;
@@ -194,7 +197,7 @@ export interface QualityBoxSummary {
   boxCode: string; recordCount: number; fileCount: number; totalPages: number; assignedAt: string | null;
   state: 'pending' | 'open' | 'in-progress' | 'completed'; firstOpenedAt: string | null; lastOpenedAt: string | null;
   processingStartedAt: string | null; completedAt: string | null; hasInvalidFormat: boolean; lowDpiCount: number;
-  approvedDpiOverridesCount: number; canClose: boolean; recordIds: string[];
+  approvedDpiOverridesCount: number; canClose: boolean; recordKeys: number[];
 }
 
 export interface CoordinatorDashboardMetrics {
@@ -208,10 +211,13 @@ export interface CoordinatorDashboardMetrics {
 export interface CoordinatorBoxSummary {
   boxCode: string; recordCount: number; completedRecords: number; pendingRecords: number; unassignedRecords: number;
   assignedUserIds: number[]; leaders: string[]; assignedAt: string | null; firstOpenedAt: string | null;
-  processingStartedAt: string | null; completedAt: string | null; state: 'pending' | 'in-progress' | 'completed';
+  processingStartedAt: string | null; completedAt: string | null;
+  /** 'empty' = caja sin anexos (todavía no tiene expedientes). */
+  state: 'pending' | 'in-progress' | 'completed' | 'empty';
 }
 
 export interface QualityRecordValidation {
+  key: number;
   recordId: string;
   hasInvalidFormat: boolean;
   lowDpiCount: number;
@@ -257,6 +263,8 @@ export interface QualityFileValidation {
 export interface ProductionNote {
   id: number;
   idReference: string;
+  /** Expediente de la nota; null si el ID no está en el inventario. */
+  recordKey: number | null;
   kind: 'Missing' | 'Observation';
   text: string;
   createdAt: string;
@@ -265,7 +273,8 @@ export interface ProductionNote {
 
 export interface RecordLookup {
   exists: boolean;
-  record: ProductionRecord | null;
+  /** Un expediente por cada caja que tiene el ID consultado. */
+  records: ProductionRecord[];
   notes: ProductionNote[];
 }
 
@@ -284,9 +293,10 @@ export interface ImportSummary {
   rejectedRows: number;
   errors: ImportRowError[];
   rows?: ImportRowResult[];
+  warnings?: { rowNumber: number; id: string | null; message: string }[] | null;
 }
 
-export interface ImportRowResult { rowNumber: number; id: string | null; status: 'Cargado' | 'Rechazado' | 'Omitido'; reason: string; box?: string | null; }
+export interface ImportRowResult { rowNumber: number; id: string | null; status: 'Cargado' | 'Completado' | 'Rechazado' | 'Omitido'; reason: string; box?: string | null; }
 
 export interface PlanimetriaRow { id: number; pysBox: string; centralArchive: string; inInventory: boolean; }
 export interface PlanimetriaPage { items: PlanimetriaRow[]; page: number; pageSize: number; total: number; inInventory: number; }
@@ -396,6 +406,7 @@ export interface LoadEvidence {
 }
 
 export interface AssignmentRow {
+  key: number;
   processingBox: string;
   assignedAt: string | null;
   evidence: LoadEvidence | null;
@@ -413,7 +424,7 @@ export interface AssignmentPage {
   pageSize: number;
   totalCount: number;
 }
-export interface AssignmentOutcome { id: string; status: 'assigned' | 'unchanged' | 'locked' | 'conflict' | 'unavailable'; }
+export interface AssignmentOutcome { key: number; id: string; status: 'assigned' | 'unchanged' | 'locked' | 'conflict' | 'unavailable'; }
 export interface AssignmentBatchResult { results: AssignmentOutcome[]; }
 export interface BoxQualityOutcome { boxCode: string; status: 'assigned' | 'unchanged' | 'locked' | 'conflict' | 'unavailable' | 'forbidden'; changed: number; locked: number; }
 export interface BoxQualityBatchResult { results: BoxQualityOutcome[]; }

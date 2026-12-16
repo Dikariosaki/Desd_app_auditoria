@@ -79,7 +79,9 @@
               <tr [class.is-selected]="selected().has(box.boxCode)">
                 <td><input type="checkbox" [checked]="selected().has(box.boxCode)" (change)="toggle(box.boxCode)" [attr.aria-label]="'Seleccionar caja ' + box.boxCode"></td>
                 <td><strong>{{ box.boxCode }}</strong></td>
-                <td class="num">{{ n(box.recordCount) }}</td>
+                <td class="num">
+                  @if (box.recordCount) { {{ n(box.recordCount) }} } @else { <span class="badge" data-tone="warning">Sin anexos</span> }
+                </td>
                 <td class="truncate" [attr.title]="box.leaders.join(', ')">{{ box.leaders.join(', ') || '—' }}</td>
                 <td>
                   @if (box.mixedCoordinators) { <span class="badge" data-tone="warning">Varios líderes operativos</span> }

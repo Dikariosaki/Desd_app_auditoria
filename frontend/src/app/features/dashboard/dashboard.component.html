@@ -240,12 +240,12 @@
                   <thead><tr><th scope="col">ID</th><th scope="col">Expediente</th>
                     <th scope="col">Responsable</th><th scope="col" class="num">Páginas</th><th scope="col">Estado</th><th scope="col"><span class="visually-hidden">Detalle</span></th></tr></thead>
                   <tbody>
-                    @for (file of files.items; track file.id) {
-                      <tr [class.is-selected]="expandedFileId() === file.id"><th scope="row"><span class="code">{{ file.id }}</span></th><td class="truncate" [attr.title]="file.fileName">{{ file.fileName || 'Sin expediente vinculado' }}</td>
+                    @for (file of files.items; track file.key) {
+                      <tr [class.is-selected]="expandedFileKey() === file.key"><th scope="row"><span class="code">{{ file.id }}</span></th><td class="truncate" [attr.title]="file.fileName">{{ file.fileName || 'Sin expediente vinculado' }}</td>
                         <td>{{ personName(file.assignedUserId) }}</td><td class="num">{{ file.totalPages ?? '—' }}</td>
                         <td><app-status-badge [kind]="file.processed ? 'completed' : 'pending'" [label]="file.processed ? 'Procesado' : 'Pendiente'" /></td>
-                        <td><button type="button" class="link-btn" [attr.aria-expanded]="expandedFileId() === file.id" (click)="toggleFile(file.id)">
-                          {{ expandedFileId() === file.id ? 'Ocultar' : 'Ver detalle' }}</button></td></tr>
+                        <td><button type="button" class="link-btn" [attr.aria-expanded]="expandedFileKey() === file.key" (click)="toggleFile(file.key)">
+                          {{ expandedFileKey() === file.key ? 'Ocultar' : 'Ver detalle' }}</button></td></tr>
                     } @empty { <tr><td colspan="6" class="table-empty">No hay expedientes para estos filtros.</td></tr> }
                   </tbody>
                 </table>
@@ -256,8 +256,8 @@
                 <button type="button" class="btn btn-secondary btn-sm" [disabled]="files.page * files.pageSize >= files.total || pending().files" (click)="nextFiles()">Siguiente</button>
               </nav>
             }
-            @for (id of [expandedFileId()]; track id) {
-              @if (id) { <app-production-tracking [recordId]="id" /> }
+            @for (key of [expandedFileKey()]; track key) {
+              @if (key) { <app-production-tracking [recordKey]="key" /> }
             }
             @if (pending().metadata) { <app-skeleton variant="lines" [rows]="3" [columns]="3" label="Cargando metadatos…" /> }
             <ng-container *ngTemplateOutlet="batchStatus; context: { $implicit: 'metadata', skipLoading: true }"></ng-container>
@@ -327,5 +327,5 @@
 
 @if (isCoordinator()) {
   <app-assignment-excel-dialog [open]="excelOpen()" (closed)="excelOpen.set(false)" (imported)="onExcelImported()" />
-  <app-dpi-exception-dialog [file]="dpiDialogFile()" [recordId]="expandedFileId() ?? ''" (closed)="dpiDialogFile.set(null)" (saved)="reloadValidation()" />
+  <app-dpi-exception-dialog [file]="dpiDialogFile()" [recordKey]="expandedFileKey()" [recordId]="expandedFileId() ?? ''" (closed)="dpiDialogFile.set(null)" (saved)="reloadValidation()" />
 }

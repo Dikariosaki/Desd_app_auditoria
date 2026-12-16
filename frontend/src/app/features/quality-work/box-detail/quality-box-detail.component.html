@@ -91,6 +91,6 @@
 </section>
 
 @if (canApproveDpi()) {
-  <app-dpi-exception-dialog [file]="dpiFile()?.file ?? null" [recordId]="dpiFile()?.recordId ?? ''"
-    (closed)="dpiFile.set(null)" (saved)="refreshRecord(dpiFile()?.recordId ?? '')" />
+  <app-dpi-exception-dialog [file]="dpiFile()?.file ?? null" [recordKey]="dpiFile()?.recordKey ?? null" [recordId]="dpiFile()?.recordId ?? ''"
+    (closed)="dpiFile.set(null)" (saved)="refreshRecord(dpiFile()?.recordKey)" />
 }

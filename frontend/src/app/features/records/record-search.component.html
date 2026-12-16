@@ -26,10 +26,17 @@
   <section class="lookup-result bento-card" *ngIf="lookup() as result" aria-labelledby="lookup-result-title">
     <div class="result-heading">
       <div><h3 id="lookup-result-title">Resultado para {{ lookupId }}</h3></div>
-      <span class="status-pill" [class.status-success]="result.record?.status === 'Completado'" [class.status-warning]="!result.exists || result.record?.status === 'Pendiente'" [class.status-info]="result.record?.status === 'En proceso'">{{ result.record?.status ?? 'No encontrado' }}</span>
+      <span class="status-pill" [class.status-success]="selectedRecord(result)?.status === 'Completado'" [class.status-warning]="!result.exists || selectedRecord(result)?.status === 'Pendiente'" [class.status-info]="selectedRecord(result)?.status === 'En proceso'">{{ selectedRecord(result)?.status ?? 'No encontrado' }}</span>
     </div>
     <p class="empty-state" *ngIf="!result.exists">Puedes registrar el faltante o dejar una observación para darle seguimiento.</p>
-    <details class="bento-detail" *ngIf="result.record as record">
+    <div class="note-fields" *ngIf="result.records.length > 1">
+      <label for="lookup-box">Caja PROC</label>
+      <p id="lookup-box-help" class="hint">Este ID está en {{ result.records.length }} cajas; elige el expediente que quieres consultar.</p>
+      <select id="lookup-box" name="lookupBox" [(ngModel)]="selectedKey" aria-describedby="lookup-box-help">
+        <option *ngFor="let record of result.records" [ngValue]="record.key">{{ record.processingBox || 'Sin caja' }}</option>
+      </select>
+    </div>
+    <details class="bento-detail" *ngIf="selectedRecord(result) as record">
       <summary>Ver datos del inventario</summary>
       <dl class="record-details">
         <div><dt>Recepción PYS</dt><dd>{{ record.receptionDateRaw || '—' }}</dd></div>
@@ -50,8 +57,8 @@
       </dl>
     </details>
 
-    @if (result.record; as record) {
-      <app-production-tracking [recordId]="record.id" />
+    @if (selectedRecord(result); as record) {
+      @for (key of [record.key]; track key) { <app-production-tracking [recordKey]="key" /> }
     }
 
     <form class="note-form" (ngSubmit)="saveNote()" aria-labelledby="note-form-title">
@@ -74,8 +81,8 @@
     <div class="table-wrapper" role="region" tabindex="0" aria-labelledby="notes-caption" *ngIf="result.notes.length > 0">
       <table>
         <caption id="notes-caption">Faltantes y observaciones para {{ lookupId }}</caption>
-        <thead><tr><th scope="col">Tipo</th><th scope="col">Observación</th><th scope="col">Fecha</th></tr></thead>
-        <tbody><tr *ngFor="let note of result.notes"><th scope="row">{{ note.kind === 'Missing' ? 'Faltante' : 'Observación' }}</th><td>{{ note.text || 'Sin detalle adicional' }}</td><td>{{ formatTimestamp(note.createdAt) }}</td></tr></tbody>
+        <thead><tr><th scope="col">Tipo</th><th scope="col" *ngIf="result.records.length > 1">Caja PROC</th><th scope="col">Observación</th><th scope="col">Fecha</th></tr></thead>
+        <tbody><tr *ngFor="let note of result.notes"><th scope="row">{{ note.kind === 'Missing' ? 'Faltante' : 'Observación' }}</th><td *ngIf="result.records.length > 1">{{ noteBox(result, note.recordKey) }}</td><td>{{ note.text || 'Sin detalle adicional' }}</td><td>{{ formatTimestamp(note.createdAt) }}</td></tr></tbody>
       </table>
     </div>
   </section>
@@ -106,9 +113,9 @@
       <details class="inventory-box" *ngFor="let box of pageData.items" (toggle)="loadBox(box.processingBox)">
         <summary><span class="box-name">Caja: {{ box.processingBox }}</span><span>{{ box.fileCount }} expedientes</span><span class="status-pill" [class.status-warning]="box.unassignedFiles > 0" [class.status-success]="box.unassignedFiles === 0">{{ box.unassignedFiles }} sin asignar</span><span class="status-pill" [class.status-warning]="box.pendingFiles > 0" [class.status-success]="box.pendingFiles === 0">{{ box.pendingFiles }} pendientes</span><span>{{ box.pendingPages }} páginas pendientes</span><span *ngIf="box.unknownPageFiles > 0">{{ box.unknownPageFiles }} expedientes sin páginas identificadas</span></summary>
         <div class="inventory-files" *ngIf="boxFiles()[boxPageKey(box.processingBox)] as files; else filesLoading">
-          <details class="inventory-file" *ngFor="let file of files.items" (toggle)="loadFile(file.id)">
+          <details class="inventory-file" *ngFor="let file of files.items" (toggle)="loadFile(file.key)">
             <summary><span class="file-name">{{ file.id }}</span><span>{{ file.totalPages === null ? 'Páginas sin dato' : file.totalPages + ' páginas' }}</span><span class="status-pill" [class.status-warning]="file.assignedUserId === null" [class.status-success]="file.assignedUserId !== null">{{ file.assignedUserId === null ? 'Sin asignar' : 'Asignado a ' + personName(file.assignedUserId) }}</span><span class="status-pill" [class.status-warning]="file.pendingReview" [class.status-success]="!file.pendingReview">{{ file.pendingReview ? 'Pendiente de revisión' : 'Revisado' }}</span><span class="status-pill status-info">{{ file.status }}</span><span *ngIf="file.pendingPages !== null">{{ file.pendingPages }} páginas pendientes</span></summary>
-            <ng-container *ngIf="filePages()[file.id] as detail; else pagesLoading">
+            <ng-container *ngIf="filePages()[file.key] as detail; else pagesLoading">
               <p class="muted" *ngIf="detail.totalPages === null">Este expediente aún no aparece en los resultados de auditoría; su cantidad de páginas no está disponible.</p>
               <p class="muted" *ngIf="detail.totalPages === 0">El expediente está pendiente de revisión y no reporta páginas.</p>
               <p class="muted" *ngIf="reviewState === 'pending'">Mostrando únicamente páginas pendientes de revisión.</p>

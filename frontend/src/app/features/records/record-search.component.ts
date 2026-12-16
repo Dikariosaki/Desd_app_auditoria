@@ -20,7 +20,8 @@ export class RecordSearchComponent implements OnInit {
   readonly inventory = signal<ProductionInventoryBoxPage | null>(null);
   readonly boxFiles = signal<Record<string, ProductionInventoryFilePage>>({});
   readonly boxPages = signal<Record<string, number>>({});
-  readonly filePages = signal<Record<string, ProductionInventoryFileDetail>>({});
+  /** Páginas por expediente (caja + ID), indexadas por `key`. */
+  readonly filePages = signal<Record<number, ProductionInventoryFileDetail>>({});
   readonly people = signal<Person[]>([]);
   readonly lookup = signal<RecordLookup | null>(null);
   readonly loading = signal(false);
@@ -34,6 +35,8 @@ export class RecordSearchComponent implements OnInit {
   from = '';
   to = '';
   lookupId = '';
+  /** Expediente elegido cuando el ID consultado está en varias cajas. */
+  selectedKey: number | null = null;
   noteText = '';
   noteKind: 'Missing' | 'Observation' = 'Missing';
   inventoryPage = 1;
@@ -81,10 +84,10 @@ export class RecordSearchComponent implements OnInit {
 
   boxPageKey(box: string): string { return `${box}::${this.boxPages()[box] ?? 1}`; }
 
-  loadFile(id: string): void {
-    if (this.filePages()[id]) return;
-    this.api.productionInventoryPages(id, this.reviewState === 'pending').subscribe({
-      next: result => this.filePages.update(pages => ({ ...pages, [id]: result })),
+  loadFile(key: number): void {
+    if (this.filePages()[key]) return;
+    this.api.productionInventoryPages(key, this.reviewState === 'pending').subscribe({
+      next: result => this.filePages.update(pages => ({ ...pages, [key]: result })),
       error: error => this.error.set(this.errorText(error, 'No fue posible cargar las páginas del expediente.')),
     });
   }
@@ -101,18 +104,36 @@ export class RecordSearchComponent implements OnInit {
     if (!id) return;
     this.error.set(''); this.message.set(''); this.lookup.set(null);
     this.lookupLoading.set(true);
-    this.api.record(id).subscribe({
-      next: result => { this.lookup.set(result); this.noteKind = result.exists ? 'Observation' : 'Missing'; this.lookupLoading.set(false); },
+    this.api.lookup(id).subscribe({
+      next: result => {
+        const keep = result.records.some(record => record.key === this.selectedKey);
+        this.selectedKey = keep ? this.selectedKey : result.records[0]?.key ?? null;
+        this.lookup.set(result); this.noteKind = result.exists ? 'Observation' : 'Missing'; this.lookupLoading.set(false);
+      },
       error: error => { this.error.set(this.errorText(error, 'No fue posible consultar el ID.')); this.lookupLoading.set(false); },
     });
+  }
+
+  /** Expediente mostrado: el elegido o el único que trae la consulta. */
+  selectedRecord(result: RecordLookup): ProductionRecord | null {
+    return result.records.find(record => record.key === this.selectedKey) ?? result.records[0] ?? null;
+  }
+
+  /** Caja PROC de una nota, para distinguirlas cuando el ID está en varias cajas. */
+  noteBox(result: RecordLookup, recordKey: number | null): string {
+    return result.records.find(record => record.key === recordKey)?.processingBox || '—';
   }
 
   saveNote(): void {
     const result = this.lookup();
     if (!result || !this.lookupId.trim()) return;
+    const record = this.selectedRecord(result);
+    if (result.exists && !record) return;
     const kind = result.exists ? 'Observation' : this.noteKind;
     this.savingNote.set(true);
-    this.api.addNote(this.lookupId.trim(), kind, this.noteText.trim()).subscribe({
+    const request = record ? this.api.addNote(record.key, kind, this.noteText.trim())
+      : this.api.addMissingNote(this.lookupId.trim(), kind, this.noteText.trim());
+    request.subscribe({
       next: () => {
         this.savingNote.set(false);
         this.noteText = '';

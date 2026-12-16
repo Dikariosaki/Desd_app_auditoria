@@ -47,7 +47,8 @@ export class ProductionTrackingComponent {
   private readonly dates = new Intl.DateTimeFormat('es-CO', {
     dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Bogota',
   });
-  readonly recordId = input.required<string>();
+  /** Expediente (caja + ID) del registro. */
+  readonly recordKey = input.required<number>();
   readonly canReadHistory = this.auth.isAdmin();
   readonly userId = this.auth.user()?.id;
   readonly busy = signal(false);
@@ -68,13 +69,13 @@ export class ProductionTrackingComponent {
     if (!open || this.busy()) return;
     this.busy.set(true);
     this.error.set('');
-    const id = this.recordId();
+    const key = this.recordKey();
     if (this.canReadHistory) {
-      this.api.productionHistory(id).pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.busy.set(false)))
+      this.api.productionHistory(key).pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.busy.set(false)))
         .subscribe({ next: data => this.history.set(data), error: error => this.fail(error) });
     } else {
-      this.api.record(id).pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.busy.set(false)))
-        .subscribe({ next: data => this.record.set(data.record), error: error => this.fail(error) });
+      this.api.record(key).pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.busy.set(false)))
+        .subscribe({ next: data => this.record.set(data), error: error => this.fail(error) });
     }
   }
 
@@ -83,12 +84,12 @@ export class ProductionTrackingComponent {
     this.busy.set(true);
     this.error.set('');
     this.message.set('');
-    const id = this.recordId();
-    this.api.saveProductionReview(id, action).pipe(
-      switchMap(() => this.api.record(id)), takeUntilDestroyed(this.destroyRef), finalize(() => this.busy.set(false)),
+    const key = this.recordKey();
+    this.api.saveProductionReview(key, action).pipe(
+      switchMap(() => this.api.record(key)), takeUntilDestroyed(this.destroyRef), finalize(() => this.busy.set(false)),
     ).subscribe({
       next: data => {
-        this.record.set(data.record);
+        this.record.set(data);
         this.toast.success(action === 'start' ? 'Revisión iniciada.' : 'Revisión completada.');
       },
       error: error => this.fail(error),

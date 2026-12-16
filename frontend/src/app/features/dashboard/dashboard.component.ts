@@ -84,7 +84,10 @@ export class DashboardComponent implements OnInit {
   readonly errors = signal<Partial<Record<Batch, string>>>({});
   readonly lastUpdated = signal<Date | null>(null);
   readonly expandedBox = signal<string | null>(null);
-  readonly expandedFileId = signal<string | null>(null);
+  /** Expediente (caja + ID) abierto en el detalle de archivos. */
+  readonly expandedFileKey = signal<number | null>(null);
+  /** ID visible del expediente abierto. */
+  readonly expandedFileId = computed(() => this.filePage()?.items.find(file => file.key === this.expandedFileKey())?.id ?? null);
   readonly exporting = signal(false);
   readonly activityPage = signal(1);
   readonly peoplePage = signal(1);
@@ -256,25 +259,25 @@ export class DashboardComponent implements OnInit {
     }), files => this.filePage.set(files));
   }
 
-  toggleFile(id: string): void {
-    const wasOpen = this.expandedFileId() === id;
+  toggleFile(key: number): void {
+    const wasOpen = this.expandedFileKey() === key;
     this.closeFile();
     if (wasOpen) return;
-    this.expandedFileId.set(id);
-    this.request('metadata', this.api.productionFileMetadata(id), result => this.fileDetail.set(result));
-    if (this.isCoordinator()) this.request('validation', this.api.qualityValidation(id), result => this.fileValidation.set(result));
+    this.expandedFileKey.set(key);
+    this.request('metadata', this.api.productionFileMetadata(key), result => this.fileDetail.set(result));
+    if (this.isCoordinator()) this.request('validation', this.api.qualityValidation(key), result => this.fileValidation.set(result));
   }
 
   reloadValidation(): void {
-    const recordId = this.expandedFileId();
-    if (!recordId) return;
-    this.request('metadata', this.api.productionFileMetadata(recordId), result => this.fileDetail.set(result));
-    this.request('validation', this.api.qualityValidation(recordId), result => this.fileValidation.set(result));
+    const recordKey = this.expandedFileKey();
+    if (!recordKey) return;
+    this.request('metadata', this.api.productionFileMetadata(recordKey), result => this.fileDetail.set(result));
+    this.request('validation', this.api.qualityValidation(recordKey), result => this.fileValidation.set(result));
   }
 
   async revokeDpiOverride(file: QualityFileValidation): Promise<void> {
-    const recordId = this.expandedFileId();
-    if (!this.isCoordinator() || !recordId || !file.hasApprovedDpiOverride || this.dpiOverrideBusy()) return;
+    const recordKey = this.expandedFileKey();
+    if (!this.isCoordinator() || !recordKey || !file.hasApprovedDpiOverride || this.dpiOverrideBusy()) return;
     const accepted = await this.toast.confirm({
       title: 'Revocar excepción de DPI',
       message: `El expediente ${file.fileName} volverá a bloquear el cierre de la caja mientras esté por debajo del mínimo.`,
@@ -282,7 +285,7 @@ export class DashboardComponent implements OnInit {
     });
     if (!accepted) return;
     this.dpiOverrideBusy.set(true);
-    this.api.revokeDpiOverride(file.fileId, recordId)
+    this.api.revokeDpiOverride(file.fileId, recordKey)
       .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.dpiOverrideBusy.set(false)))
       .subscribe({
         next: () => { this.toast.success('Excepción de DPI revocada', file.fileName); this.reloadValidation(); },
@@ -374,7 +377,7 @@ export class DashboardComponent implements OnInit {
   private closeFile(): void {
     this.cancel('metadata');
     this.cancel('validation');
-    this.expandedFileId.set(null);
+    this.expandedFileKey.set(null);
     this.fileDetail.set(undefined);
     this.fileValidation.set(null);
     this.dpiDialogFile.set(null);

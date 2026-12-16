@@ -61,19 +61,19 @@ export class AssignmentsComponent {
     const text = this.query().trim().toLocaleLowerCase();
     if (text && !`${box.boxCode} ${box.leaders.join(' ')}`.toLocaleLowerCase().includes(text)) return false;
     const state = this.state();
-    if (state === 'unassigned' && box.unassignedRecords === 0) return false;
-    if (state === 'assigned' && box.unassignedRecords > 0) return false;
+    if (state === 'unassigned' && !this.needsUser(box)) return false;
+    if (state === 'assigned' && this.needsUser(box)) return false;
     return !this.responsible() || box.assignedUserIds.includes(Number(this.responsible()));
   }));
   readonly summary = computed(() => {
     const list = this.boxes() ?? [];
-    const pending = list.filter(box => box.unassignedRecords > 0).length;
+    const pending = list.filter(box => this.needsUser(box)).length;
     return { total: list.length, pending, done: list.length - pending };
   });
   readonly counts = computed(() => {
     const list = this.boxes() ?? [];
-    return { all: list.length, unassigned: list.filter(box => box.unassignedRecords > 0).length,
-      assigned: list.filter(box => box.unassignedRecords === 0).length };
+    const unassigned = list.filter(box => this.needsUser(box)).length;
+    return { all: list.length, unassigned, assigned: list.length - unassigned };
   });
   readonly hasFilters = computed(() => !!this.query().trim() || this.state() !== 'all' || !!this.responsible());
   readonly selectedRecords = computed(() => (this.boxes() ?? []).filter(box => this.selected().has(box.boxCode))
@@ -132,8 +132,13 @@ export class AssignmentsComponent {
     return box.recordCount ? Math.round(((box.recordCount - box.unassignedRecords) / box.recordCount) * 100) : 0;
   }
 
+  /** Tiene expedientes sin digitalizador, o es una caja sin anexos que todavía no tiene ninguno. */
+  needsUser(box: CoordinatorBoxSummary): boolean {
+    return box.unassignedRecords > 0 || box.state === 'empty' && box.assignedUserIds.length === 0;
+  }
+
   selectUnassigned(): void {
-    this.selected.set(new Set(this.visible().filter(box => box.unassignedRecords > 0).slice(0, selectionLimit).map(box => box.boxCode)));
+    this.selected.set(new Set(this.visible().filter(box => this.needsUser(box)).slice(0, selectionLimit).map(box => box.boxCode)));
   }
 
   clearSelection(): void { this.selected.set(new Set()); }
