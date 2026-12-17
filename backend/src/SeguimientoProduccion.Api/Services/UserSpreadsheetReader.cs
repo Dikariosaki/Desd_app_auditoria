@@ -5,10 +5,10 @@ using SeguimientoProduccion.Application.Contracts;
 
 namespace SeguimientoProduccion.Api.Services;
 
-/// <summary>Fila del Excel de usuarios: USUARIO (la cédula) y ROL (Digitador o Líder).</summary>
+/// <summary>Fila del Excel de usuarios: USUARIO (la cédula) y ROL (Digitalizador o Líder).</summary>
 public sealed record UserSpreadsheetRow(int RowNumber, string Username, string Role, bool HasFormula = false);
 
-/// <summary>Excel para crear cuentas masivamente. La contraseña inicial es el rol seguido del usuario (digitador1007106371).</summary>
+/// <summary>Excel para crear cuentas masivamente. La contraseña inicial es el rol seguido del usuario (digitalizador1007106371).</summary>
 public sealed class UserSpreadsheetReader
 {
     private static readonly string[] Headers = ["USUARIO", "ROL"];
@@ -73,7 +73,7 @@ public sealed class UserSpreadsheetReader
     /// <summary>Rol de la cuenta ("user" o "admin") y prefijo de su contraseña inicial; null si el rol no se reconoce.</summary>
     public static (string Role, string PasswordPrefix)? ParseRole(string value) => Normalize(value) switch
     {
-        "DIGITADOR" or "DIGITALIZADOR" or "USUARIO" or "USER" => ("user", "digitador"),
+        "DIGITADOR" or "DIGITALIZADOR" or "USUARIO" or "USER" => ("user", "digitalizador"),
         "LIDER" or "LIDER OPERATIVO" or "ADMIN" or "COORDINADOR" => ("admin", "lider"),
         _ => null
     };

@@ -89,7 +89,7 @@ export class LeaderSummaryComponent {
       { id: 0, mark: 'Σ', title: 'Total', subtitle: `${rows.length} líderes`, stats: total },
       ...rows.map(row => {
         const title = row.nombre || row.username;
-        return { id: row.userId, mark: title.slice(0, 1).toUpperCase(), title, subtitle: `${this.n(row.cajasTotal)} cajas · ${row.username}`, stats: row as LeaderTotals };
+        return { id: row.userId, mark: title.slice(0, 1).toUpperCase(), title, subtitle: `${this.n(row.cajasTotal)} cajas`,stats: row as LeaderTotals };
       }),
     ];
   });

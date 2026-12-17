@@ -18,7 +18,7 @@ BEGIN
 
     CREATE TABLE #Lideres (Orden int NOT NULL, Username nvarchar(150) COLLATE DATABASE_DEFAULT NOT NULL);
     INSERT #Lideres (Orden, Username)
-    VALUES (1, N'52185385'), (2, N'35425556'), (3, N'80229420'), (4, N'52033326');
+    VALUES (1, N'52185385'), (2, N'35425556'), (3, N'80229420'), (4, N'52033326'), (5, N'1090471221');
 
     SELECT l.Orden, u.id AS UserId, u.username AS Username, COALESCE(m.leader_key, N'') AS Nombre
     INTO #Miembros
