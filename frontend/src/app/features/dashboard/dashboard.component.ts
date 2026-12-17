@@ -12,6 +12,7 @@ import { ImportCenterComponent } from '../imports/import-center.component';
 import { ProductionTrackingComponent } from '../records/production-tracking.component';
 import { SearchableSelectDirective } from '../../shared/searchable-select.directive';
 import { DpiExceptionDialogComponent } from '../../shared/dpi-exception-dialog.component';
+import { BoxExcelButtonComponent } from '../../shared/box-excel-button.component';
 import { EmptyStateComponent } from '../../shared/empty-state.component';
 import { SkeletonComponent } from '../../shared/skeleton.component';
 import { StatusBadgeComponent } from '../../shared/status-badge.component';
@@ -31,7 +32,7 @@ type Batch = 'dashboard' | 'boxes' | 'files' | 'metadata' | 'validation' | 'acti
 @Component({
   selector: 'app-dashboard',
   standalone: true,
-  imports: [
+  imports: [BoxExcelButtonComponent, 
     CommonModule, FormsModule, MatFormFieldModule, MatSelectModule, ImportCenterComponent, ProductionTrackingComponent,
     SearchableSelectDirective, DpiExceptionDialogComponent, EmptyStateComponent, SkeletonComponent, StatusBadgeComponent,
     AssignmentExcelDialogComponent, CoordinatorKpisComponent, CoordinatorQueuesComponent,
@@ -89,6 +90,8 @@ export class DashboardComponent implements OnInit {
   readonly errors = signal<Partial<Record<Batch, string>>>({});
   readonly lastUpdated = signal<Date | null>(null);
   readonly expandedBox = signal<string | null>(null);
+  readonly expandedCompleted = computed(() => !!this.inventory()?.items.some(
+    box => box.processingBox === this.expandedBox() && box.completed));
   readonly emptyBox = computed(() => this.inventory()?.items.find(
     box => box.processingBox === this.expandedBox() && box.fileCount === 0));
   /** Expediente (caja + ID) abierto en el detalle de archivos. */

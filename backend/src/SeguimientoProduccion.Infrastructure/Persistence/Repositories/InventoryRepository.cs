@@ -351,6 +351,82 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
         }
     }
 
+    public async Task<IReadOnlyList<BoxPageRow>?> GetBoxPageReportAsync(string processingBox, int? coordinatorUserId,
+        int? assignedUserId, CancellationToken cancellationToken)
+    {
+        if (db.CurrentEmpresaId <= 0 || !db.Database.IsRelational()) return null;
+        var connection = db.Database.GetDbConnection();
+        var wasClosed = connection.State != ConnectionState.Open;
+        if (wasClosed) await connection.OpenAsync(cancellationToken);
+        try
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandTimeout = 120;
+            // Por cada nombre de archivo cuenta solo la última carga COMPLETED de la carpeta de la caja.
+            command.CommandText = """
+                DECLARE @boxId int, @leader nvarchar(250), @digitizer nvarchar(250);
+                SELECT @boxId = b.id,
+                       @leader = COALESCE(NULLIF(b.leader_name, N''), lu.username, N''),
+                       @digitizer = COALESCE(du.username, N'')
+                FROM dbo.production_box b
+                LEFT JOIN dbo.[user] lu ON lu.id = b.coordinator_user_id
+                LEFT JOIN dbo.[user] du ON du.id = b.assigned_user_id
+                WHERE b.empresa_id = @empresaId AND b.codigo = @box
+                  AND (@coordinatorUserId IS NULL OR b.coordinator_user_id = @coordinatorUserId)
+                  AND (@assignedUserId IS NULL OR b.assigned_user_id = @assignedUserId)
+                  AND ((EXISTS (SELECT 1 FROM dbo.production_record r WHERE r.box_id = b.id)
+                        AND NOT EXISTS (SELECT 1 FROM dbo.production_record r WHERE r.box_id = b.id AND r.work_completed_at IS NULL))
+                       OR 'BOX_COMPLETED' = (SELECT TOP (1) ev.accion FROM dbo.production_event ev
+                            WHERE ev.box_id = b.id AND ev.record_id IS NULL
+                              AND ev.accion IN ('BOX_OPENED','BOX_STARTED','BOX_COMPLETED','BOX_REOPENED')
+                            ORDER BY ev.id DESC));
+
+                SELECT CAST(CASE WHEN @boxId IS NULL THEN 0 ELSE 1 END AS bit);
+
+                WITH Archivos AS (
+                    SELECT f.id, f.filename, f.file_path,
+                           ROW_NUMBER() OVER (PARTITION BY f.filename ORDER BY f.id DESC) AS posicion
+                    FROM dbo.result_file f
+                    JOIN dbo.[result] rs ON rs.id = f.result_id AND rs.deleted_at IS NULL
+                    JOIN dbo.result_status s ON s.result_id = rs.id AND s.[status] = 'COMPLETED'
+                    WHERE @boxId IS NOT NULL AND f.empresa_id = @empresaId AND f.carpeta IN (@box, N'CAJA ' + @box)
+                )
+                SELECT @leader, @digitizer, CONVERT(nvarchar(500), a.filename), CONVERT(int, p.pagina),
+                       CONVERT(float, m.confianza), m.clase, m.modelo, CONVERT(float, p.tiempo_inferencia),
+                       CONVERT(nvarchar(1000), COALESCE(a.file_path, N''))
+                FROM Archivos a
+                JOIN dbo.result_page p ON p.result_file_id = a.id
+                JOIN dbo.empresa e ON e.id = @empresaId
+                CROSS APPLY (VALUES
+                    (1, 'rode', p.conf_rotacion, CASE WHEN p.es_rotado = 1 THEN N'rotado' ELSE N'no rotado' END),
+                    (2, 'tilde', p.conf_inclinacion, CASE WHEN p.es_inclinado = 1 THEN N'inclinado' ELSE N'no inclinado' END),
+                    (3, 'cude', p.conf_corte, CASE WHEN p.tiene_corte = 1 THEN N'con corte de informacion' ELSE N'sin corte de informacion' END),
+                    (4, 'legibility', p.conf_legibilidad, CASE WHEN p.es_ilegible = 1 THEN N'no legible' ELSE N'legible' END),
+                    (5, 'blanco', p.conf_blanco, CASE WHEN p.es_blanco = 1 THEN N'blanco' ELSE N'con contenido' END)
+                ) m(orden, modelo, confianza, clase)
+                WHERE a.posicion = 1 AND m.confianza > e.nivel_confianza
+                ORDER BY a.filename, p.pagina, m.orden;
+                """;
+            command.Parameters.Add(new SqlParameter("@empresaId", SqlDbType.Int) { Value = db.CurrentEmpresaId });
+            command.Parameters.Add(new SqlParameter("@box", SqlDbType.NVarChar, 50) { Value = processingBox });
+            command.Parameters.Add(new SqlParameter("@coordinatorUserId", SqlDbType.Int) { Value = (object?)coordinatorUserId ?? DBNull.Value });
+            command.Parameters.Add(new SqlParameter("@assignedUserId", SqlDbType.Int) { Value = (object?)assignedUserId ?? DBNull.Value });
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            if (!await reader.ReadAsync(cancellationToken) || !reader.GetBoolean(0)) return null;
+            await reader.NextResultAsync(cancellationToken);
+            var rows = new List<BoxPageRow>();
+            while (await reader.ReadAsync(cancellationToken))
+                rows.Add(new BoxPageRow(processingBox, reader.GetString(0), reader.GetString(1), reader.GetString(2),
+                    reader.GetInt32(3), reader.GetDouble(4), reader.GetString(5), reader.GetString(6),
+                    reader.IsDBNull(7) ? null : reader.GetDouble(7), reader.GetString(8)));
+            return rows;
+        }
+        finally
+        {
+            if (wasClosed) await connection.CloseAsync();
+        }
+    }
+
     public async Task<ProductionFileMetadata?> GetProductionFileMetadataAsync(long recordKey, string recordId, int resultId,
         CancellationToken cancellationToken)
     {

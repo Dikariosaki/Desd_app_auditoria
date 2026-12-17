@@ -317,6 +317,23 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
                 includePlanimetria, cancellationToken));
     }
 
+    public async Task<ServiceResult<IReadOnlyList<BoxPageRow>>> GetBoxPageReportAsync(string processingBox, Actor actor,
+        CancellationToken cancellationToken)
+    {
+        processingBox = processingBox.Trim();
+        if (processingBox.Length is 0 or > 50)
+            return ServiceResult<IReadOnlyList<BoxPageRow>>.Fail("La caja no es válida.", 400);
+        if (!actor.CanImportInventory && !actor.IsQualityCoordinator && !actor.IsQualityUser)
+            return ServiceResult<IReadOnlyList<BoxPageRow>>.Fail("No tienes permiso para descargar este reporte.", 403);
+        // El administrador ve todas las cajas; el líder las suyas; el digitalizador las que tiene asignadas.
+        var rows = await inventoryRepository.GetBoxPageReportAsync(processingBox,
+            actor.IsQualityCoordinator ? actor.UserId : null,
+            actor.IsQualityUser ? actor.UserId : null, cancellationToken);
+        return rows is null
+            ? ServiceResult<IReadOnlyList<BoxPageRow>>.Fail("La caja no está finalizada o no tienes acceso a ella.", 404)
+            : ServiceResult<IReadOnlyList<BoxPageRow>>.Ok(rows);
+    }
+
     public async Task<ServiceResult<ProductionFileMetadata?>> GetProductionFileMetadataAsync(
         long key, Actor actor, CancellationToken cancellationToken)
     {

@@ -2,6 +2,7 @@ import { Location } from '@angular/common';
 import { Component, computed, input, output, signal, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { QualityBoxSummary } from '../../core/models';
+import { BoxExcelButtonComponent } from '../../shared/box-excel-button.component';
 import { EmptyStateComponent } from '../../shared/empty-state.component';
 import { formatDateTime, formatNumber } from '../../shared/format';
 import { SkeletonComponent } from '../../shared/skeleton.component';
@@ -14,7 +15,7 @@ type AlertFilter = 'all' | 'tiff' | 'dpi' | 'any' | 'none';
 @Component({
   selector: 'app-quality-box-list',
   standalone: true,
-  imports: [FormsModule, EmptyStateComponent, SkeletonComponent, StatusBadgeComponent],
+  imports: [BoxExcelButtonComponent, FormsModule, EmptyStateComponent, SkeletonComponent, StatusBadgeComponent],
   templateUrl: './quality-box-list.component.html',
 })
 export class QualityBoxListComponent {

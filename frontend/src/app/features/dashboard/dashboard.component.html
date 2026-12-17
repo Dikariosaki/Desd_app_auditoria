@@ -239,6 +239,7 @@
           @if (expandedBox(); as box) {
             <div class="box-detail-head">
               <h3 id="selected-box" class="code">{{ box }}</h3>
+              @if (expandedCompleted()) { <app-box-excel-button [boxCode]="box" /> }
               @if (isCoordinator() && !emptyBox()) {
                 <a class="btn btn-ghost btn-sm" [href]="boxUrl(box)" target="_blank" rel="noopener"
                   title="Abre el detalle de la caja en una pestaña nueva (modo lectura)">Ver detalle de calidad ↗</a>
