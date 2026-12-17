@@ -233,9 +233,10 @@ public sealed class ProductionController(ProductionService production) : ApiCont
 
     [HttpGet("boxes/report")]
     public async Task<IActionResult> BoxReport([FromQuery] string state = "todas", [FromQuery] DateOnly? from = null,
-        [FromQuery] DateOnly? to = null, [FromQuery] string? box = null, CancellationToken cancellationToken = default)
+        [FromQuery] DateOnly? to = null, [FromQuery] string? box = null, [FromQuery] bool complete = false, CancellationToken cancellationToken = default)
     {
-        var result = await production.GetBoxReportAsync(state, from, to, box, CurrentActor, cancellationToken, includePlanimetria: true);
+        var result = await production.GetBoxReportAsync(state, from, to, box, CurrentActor, cancellationToken,
+            includePlanimetria: true, complete: complete);
         return FromResult(result, rows => File(BoxReportSpreadsheet.Create(rows),
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "reporte-cajas.xlsx"));
     }

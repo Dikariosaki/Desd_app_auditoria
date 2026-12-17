@@ -204,6 +204,10 @@
               {{ exporting() ? 'Preparando Excel…' : 'Exportar inventario' }}
             </button>
           }
+          @if (isCoordinator()) {
+            <button type="button" class="btn btn-secondary btn-sm" (click)="downloadInventory(true)" [disabled]="exporting()"
+              title="Todas las cajas de la planimetría, no solo las tuyas">Exportar inventario completo</button>
+          }
         </div>
       </header>
       @if (inventory(); as stock) {

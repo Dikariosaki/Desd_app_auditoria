@@ -227,10 +227,10 @@ export class DashboardComponent implements OnInit {
 
   filterBoxes(state: string): void { this.boxState = this.boxState === state ? '' : state; this.load(); }
 
-  downloadInventory(): void {
+  downloadInventory(complete = false): void {
     if (this.exporting()) return;
     this.exporting.set(true);
-    this.api.boxReport({ state: 'todas' }).pipe(
+    this.api.boxReport({ state: 'todas', complete }).pipe(
       takeUntilDestroyed(this.destroyRef),
       finalize(() => this.exporting.set(false)),
     ).subscribe({
@@ -238,7 +238,7 @@ export class DashboardComponent implements OnInit {
         const url = URL.createObjectURL(file);
         const link = document.createElement('a');
         link.href = url;
-        link.download = 'reporte-cajas.xlsx';
+        link.download = complete ? 'reporte-cajas-completo.xlsx' : 'reporte-cajas.xlsx';
         link.click();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
         this.toast.success('Inventario exportado', 'Revisa tu carpeta de descargas.');

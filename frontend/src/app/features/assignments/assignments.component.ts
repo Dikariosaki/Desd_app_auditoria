@@ -160,6 +160,7 @@ export class AssignmentsComponent {
         if (bad.length) this.toast.warning(`${done.length} cajas asignadas a ${who}, ${bad.length} con problemas`, 'Revisa el detalle debajo.');
         else this.toast.success(`${done.length} cajas asignadas a ${who}`, skipped ? `${skipped} expedientes iniciados no se reasignaron.` : '');
         this.selected.set(new Set());
+        this.target.set('');   // evita asignar la siguiente selección a la misma persona por error
         this.load();
       },
       error: error => this.toast.error('No se pudo asignar', errorText(error, 'Intenta de nuevo.')),
