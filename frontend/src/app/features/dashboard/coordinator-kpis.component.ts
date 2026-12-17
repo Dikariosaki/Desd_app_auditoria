@@ -41,7 +41,7 @@ import { SkeletonComponent } from '../../shared/skeleton.component';
             <div><dt>Expedientes</dt><dd class="num">{{ n(m.totalRecords) }}</dd></div>
             <div class="kpi--success"><dt>Procesados</dt><dd class="num">{{ n(m.processedRecords) }}</dd></div>
             <div class="kpi--warning"><dt>Pendientes</dt><dd class="num">{{ n(m.pendingRecords) }}</dd></div>
-            <div><dt>Páginas proc. / total</dt><dd class="num">{{ n(m.externalProcessedPages) }}<small> / {{ n(m.totalPages) }}</small></dd></div>
+            <div><dt>Imágenes totales</dt><dd class="num">{{ n(m.totalPages) }}</dd></div>
           </dl>
           <p class="kpi-note">Procesado = expediente cargado por la aplicación de imágenes. Páginas tomadas de los archivos de resultado.</p>
         </section>

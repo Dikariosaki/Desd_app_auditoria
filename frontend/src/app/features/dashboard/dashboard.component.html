@@ -123,12 +123,8 @@
           <div class="progress-bar" role="progressbar" aria-label="Expedientes procesados" [attr.aria-valuenow]="data.filesProcessed" aria-valuemin="0" [attr.aria-valuemax]="data.files">
             <span [style.width.%]="data.files ? data.filesProcessed / data.files * 100 : 0"></span></div>
         </div>
-        <div class="progress-row">
-          <div class="progress-label"><span>Páginas procesadas por la auditoría</span><strong class="num">{{ formatNumber(data.itemsProcessed) }} / {{ formatNumber(data.items) }}</strong></div>
-          <div class="progress-bar" role="progressbar" aria-label="Páginas procesadas" [attr.aria-valuenow]="data.itemsProcessed" aria-valuemin="0" [attr.aria-valuemax]="data.items">
-            <span [style.width.%]="data.items ? data.itemsProcessed / data.items * 100 : 0"></span></div>
-        </div>
         <dl class="fact-list">
+          <div><dt>Imágenes totales</dt><dd class="num">{{ formatNumber(data.items) }}</dd></div>
           <div><dt>Páginas con predicción</dt><dd class="num">{{ formatNumber(data.predictedPages) }}</dd></div>
           <div><dt>Duplicados</dt><dd class="num">{{ formatNumber(data.duplicateItems) }}</dd></div>
           <div><dt>Colecciones fallidas</dt><dd class="num" [class.text-danger]="data.failedCollections > 0">{{ formatNumber(data.failedCollections) }}</dd></div>
@@ -150,7 +146,7 @@
            (scroll)="advanceOnScroll($event, !!pending().activity || !!errors().activity, activityPage() * overviewBatchSize < (data.recentTotal ?? data.collections), nextActivity)">
         <table class="data-table">
           <thead><tr><th scope="col">Colección</th><th scope="col">Responsable</th><th scope="col">Fecha de creación</th>
-            <th scope="col">Estado</th><th scope="col" class="num">Expedientes proc. / total</th><th scope="col" class="num">Páginas proc. / total</th>
+            <th scope="col">Estado</th><th scope="col" class="num">Expedientes proc. / total</th><th scope="col" class="num">Imágenes totales</th>
             <th scope="col" class="num">Con predicción</th><th scope="col" class="num">Duplicados</th></tr></thead>
           <tbody>
             @for (result of data.recent; track result.resultId + ':' + result.collectionId) {
@@ -159,7 +155,7 @@
                 <td><app-status-badge [kind]="result.status === 'FAILED' ? 'blocked' : result.status === 'COMPLETED' ? 'completed' : 'in-progress'"
                   [label]="result.status === 'FAILED' ? 'Fallida' : result.status === 'COMPLETED' ? 'Completada' : result.status" /></td>
                 <td class="num">{{ formatNumber(result.filesProcessed) }} / {{ formatNumber(result.files) }}</td>
-                <td class="num">{{ formatNumber(result.itemsProcessed) }} / {{ formatNumber(result.items) }}</td>
+                <td class="num">{{ formatNumber(result.items) }}</td>
                 <td class="num">{{ formatNumber(result.predictedPages) }}</td><td class="num">{{ formatNumber(result.duplicates) }}</td></tr>
             } @empty { <tr><td colspan="8" class="table-empty">No hay colecciones vinculadas para estos filtros.</td></tr> }
           </tbody>

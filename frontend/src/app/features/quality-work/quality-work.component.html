@@ -37,7 +37,7 @@
       <div class="kpi-card kpi-card--primary"><dt>Expedientes asignados</dt><dd class="num">{{ n(data.assignedFiles) }}</dd></div>
       <div class="kpi-card kpi-card--success"><dt>Cajas procesadas</dt><dd class="num">{{ n(data.processedBoxes) }}</dd></div>
       <div class="kpi-card kpi-card--success"><dt>Expedientes procesados</dt><dd class="num">{{ n(data.processedFiles) }}</dd></div>
-      <div class="kpi-card kpi-card--success"><dt>Imágenes procesadas</dt><dd class="num">{{ n(data.processedImages) }}</dd></div>
+      <div class="kpi-card kpi-card--primary"><dt>Imágenes totales</dt><dd class="num">{{ n(data.totalImages) }}</dd></div>
     </dl>
   } @else if (metricsLoading()) {
     <app-skeleton variant="cards" [rows]="1" [columns]="5" label="Cargando indicadores…" />

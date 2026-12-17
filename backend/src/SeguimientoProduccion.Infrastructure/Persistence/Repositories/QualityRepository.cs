@@ -58,7 +58,7 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
         {
             AssignedBoxes = metrics.AssignedBoxes, AssignedFiles = metrics.AssignedFiles,
             ProcessedBoxes = metrics.ProcessedBoxes, ProcessedFiles = metrics.ProcessedFiles,
-            ProcessedImages = metrics.ProcessedImages
+            TotalImages = metrics.TotalImages
         };
     }
 
@@ -176,8 +176,8 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
                 (SELECT COUNT(DISTINCT FileId) FROM #own_files WHERE work_completed_by_user_id = @userId
                    AND (@fromDate IS NULL OR work_completed_at >= @fromDate) AND (@toDate IS NULL OR work_completed_at < @toDate)) AS ProcessedFiles,
                 (SELECT COALESCE(SUM(Pages), 0) FROM (SELECT FileId, MAX(Pages) AS Pages FROM #own_files
-                   WHERE work_completed_by_user_id = @userId AND (@fromDate IS NULL OR work_completed_at >= @fromDate)
-                     AND (@toDate IS NULL OR work_completed_at < @toDate) GROUP BY FileId) processed) AS ProcessedImages;
+                   WHERE assigned_user_id = @userId AND assigned_at IS NOT NULL AND (@fromDate IS NULL OR assigned_at >= @fromDate)
+                     AND (@toDate IS NULL OR assigned_at < @toDate) GROUP BY FileId) assigned) AS TotalImages;
 
             DROP TABLE #own_records, #own_results, #result_files, #own_files, #tracked_boxes;
             """;

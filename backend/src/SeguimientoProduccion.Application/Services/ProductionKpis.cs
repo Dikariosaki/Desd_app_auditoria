@@ -99,6 +99,6 @@ public static class ProductionKpis
             assigned.Select(record => record.RecordId).Distinct().Count(),
             processedBoxes,
             processedFiles.Select(file => file.FileId).Distinct().Count(),
-            TotalPages(processedFiles));
+            TotalPages(assigned.SelectMany(record => filesByRecord[record.RecordId]).ToArray()));
     }
 }

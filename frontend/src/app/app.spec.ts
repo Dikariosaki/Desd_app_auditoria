@@ -52,7 +52,7 @@ describe('Navegación por sección', () => {
           : url === '/api/production/inventory'
             ? { total: 0, totalFiles: 0, processedFiles: 0, completedBoxes: 0, unassignedFiles: 0, pendingFiles: 0, pendingPages: 0, items: [] }
             : url === '/api/dashboard/results/unlinked-files' ? { items: [], page: 1, pageSize: 25, total: 0 }
-            : url === '/api/production/quality-work' ? { items: [], total: 0, boxes: 0, pending: 0, completed: 0, pendingPages: 0, unknownPages: 0, assignedBoxes: 0, assignedFiles: 0, processedBoxes: 0, processedFiles: 0, processedImages: 0 } : []);
+            : url === '/api/production/quality-work' ? { items: [], total: 0, boxes: 0, pending: 0, completed: 0, pendingPages: 0, unknownPages: 0, assignedBoxes: 0, assignedFiles: 0, processedBoxes: 0, processedFiles: 0, totalImages: 0 } : []);
       }
       await fixture.whenStable();
       const nav = fixture.nativeElement.querySelector('.sidebar nav') as HTMLElement;
