@@ -45,7 +45,7 @@
   } @else if (visible().length) {
     <ul class="box-rows" [class.is-refreshing]="loading()" aria-label="Cajas asignadas">
       @for (box of visible(); track box.boxCode) {
-        <li>
+        <li [class.box-item--excel]="box.state === 'completed'">
           <a class="box-row" [href]="boxUrl(box.boxCode)" target="_blank" rel="noopener"
             [attr.aria-label]="'Abrir caja ' + box.boxCode + ' en una pestaña nueva'">
             <div class="box-row-main">
@@ -67,6 +67,7 @@
             </div>
             <span class="box-row-open" aria-hidden="true">↗</span>
           </a>
+          @if (box.state === 'completed') { <app-box-excel-button [boxCode]="box.boxCode" /> }
         </li>
       }
     </ul>

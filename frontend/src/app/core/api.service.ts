@@ -154,6 +154,10 @@ export class ApiService {
     return this.http.get('/api/production/boxes/report', { params, responseType: 'blob' });
   }
 
+  downloadBoxPageReport(boxCode: string): Observable<Blob> {
+    return this.http.get(`/api/production/boxes/${encodeURIComponent(boxCode)}/page-report`, { responseType: 'blob' });
+  }
+
   productionInventoryFiles(box: string, filters: ProductionDashboardQuery & { page?: number; pageSize?: number }): Observable<ProductionInventoryFilePage> {
     let params = new HttpParams().set('box', box);
     for (const [key, value] of Object.entries(filters)) if (value !== undefined && value !== '') params = params.set(key, value);

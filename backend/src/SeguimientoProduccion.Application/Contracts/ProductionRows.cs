@@ -167,6 +167,10 @@ public sealed record ServiceResult<T>(T? Value, string? Error = null, int Status
     public static ServiceResult<T> Fail(string error, int statusCode) => new(default, error, statusCode);
 }
 
+/// <summary>Fila del reporte por página de una caja: un resultado de modelo sobre una página.</summary>
+public sealed record BoxPageRow(string Box, string Leader, string Digitizer, string FileName, int Page, double Confidence,
+    string ClassName, string Model, double? InferenceSeconds, string FilePath);
+
 public sealed record Actor(int UserId, string Role, bool IsAdmin, int EmpresaId = 0, bool IsSuperAdmin = false)
 {
     public bool CanImportInventory => EmpresaId > 0 && IsSuperAdmin;

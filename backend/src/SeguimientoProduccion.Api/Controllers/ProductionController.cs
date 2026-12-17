@@ -240,6 +240,14 @@ public sealed class ProductionController(ProductionService production) : ApiCont
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "reporte-cajas.xlsx"));
     }
 
+    [HttpGet("boxes/{boxCode}/page-report")]
+    public async Task<IActionResult> BoxPageReport(string boxCode, CancellationToken cancellationToken)
+    {
+        var result = await production.GetBoxPageReportAsync(boxCode, CurrentActor, cancellationToken);
+        return FromResult(result, rows => File(BoxPageSpreadsheet.Create(rows),
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"reporte_{boxCode}.xlsx"));
+    }
+
     [HttpGet("inventory/boxes/files")]
     public async Task<IActionResult> InventoryFiles([FromQuery] string box, [FromQuery] string? query,
         [FromQuery] int? userId, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to,
