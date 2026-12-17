@@ -104,7 +104,9 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
 
             SELECT p.empresa_id, p.id AS record_pk, p.codigo AS id, b.codigo AS processing_box, p.assigned_user_id, p.assigned_at,
                    CASE WHEN t.id IS NULL THEN p.work_completed_at ELSE t.ClosedAt END AS work_completed_at,
-                   CASE WHEN t.id IS NULL THEN p.work_completed_by_user_id
+                   -- Las cargas cierran el expediente sin autor: cuenta el digitalizador asignado.
+                   CASE WHEN t.id IS NULL THEN COALESCE(p.work_completed_by_user_id,
+                            CASE WHEN p.work_completed_at IS NOT NULL THEN p.assigned_user_id END)
                         WHEN t.ClosedAt IS NOT NULL THEN @userId END AS work_completed_by_user_id, e.ResultId
             INTO #own_records
             FROM dbo.production_record p
@@ -152,7 +154,7 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
                 GROUP BY TRIM(b.codigo)
             ), LastBoxActor AS
             (
-                SELECT TRIM(b.codigo) AS BoxCode, r.work_completed_by_user_id,
+                SELECT TRIM(b.codigo) AS BoxCode, COALESCE(r.work_completed_by_user_id, r.assigned_user_id) AS work_completed_by_user_id,
                        ROW_NUMBER() OVER (PARTITION BY TRIM(b.codigo)
                            ORDER BY r.work_completed_at DESC, r.id DESC) AS Position
                 FROM dbo.production_record r

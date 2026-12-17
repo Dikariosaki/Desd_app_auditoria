@@ -83,7 +83,7 @@ public static class ProductionKpis
             && (fromUtc is null || value >= fromUtc) && (toUtc is null || value < toUtc);
         var filesByRecord = files.ToLookup(file => file.RecordId);
         var assigned = companyRecords.Where(record => record.AssignedUserId == userId && InRange(record.AssignedAt)).ToArray();
-        var processed = companyRecords.Where(record => record.WorkCompletedByUserId == userId
+        var processed = companyRecords.Where(record => (record.WorkCompletedByUserId ?? record.AssignedUserId) == userId
             && InRange(record.WorkCompletedAt)).ToArray();
         var processedFiles = processed.SelectMany(record => filesByRecord[record.RecordId]).ToArray();
         var processedBoxes = companyRecords.Where(record => BoxKey(record.BoxCode).Length > 0)
@@ -91,7 +91,7 @@ public static class ProductionKpis
             .Where(box => box.All(record => record.WorkCompletedAt is not null))
             .Select(box => box.OrderByDescending(record => record.WorkCompletedAt)
                 .ThenByDescending(record => record.RecordId).First())
-            .Count(last => last.WorkCompletedByUserId == userId && InRange(last.WorkCompletedAt));
+            .Count(last => (last.WorkCompletedByUserId ?? last.AssignedUserId) == userId && InRange(last.WorkCompletedAt));
         return new QualityWorkMetrics(
             assigned.Select(record => BoxKey(record.BoxCode)).Where(box => box.Length > 0)
                 .Distinct(StringComparer.OrdinalIgnoreCase).Count(),
