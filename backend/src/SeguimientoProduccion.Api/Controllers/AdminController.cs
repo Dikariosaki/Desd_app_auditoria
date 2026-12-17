@@ -73,7 +73,7 @@ public sealed class AdminController(AuthenticationService authentication, Produc
         File(reader.CreateTemplate(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "plantilla-usuarios.xlsx");
 
     /// <summary>
-    /// Crea cuentas desde un Excel (USUARIO, ROL). La contraseña inicial es el rol seguido del usuario: digitador1007106371 o lider1234…
+    /// Crea cuentas desde un Excel (USUARIO, ROL). La contraseña inicial es el rol seguido del usuario: digitalizador1007106371 o lider1234…
     /// Cada fila es independiente: las que ya existen o tienen datos inválidos se rechazan con su motivo.
     /// </summary>
     [HttpPost("users/import-excel")]
@@ -114,7 +114,7 @@ public sealed class AdminController(AuthenticationService authentication, Produc
             string? error = null;
             if (row.HasFormula) error = "No se admiten fórmulas; pega los valores antes de cargar el archivo.";
             else if (username.Length is 0 or > 250) error = "El usuario es obligatorio y no puede superar 250 caracteres.";
-            else if (role is null) error = "ROL debe ser Digitador o Líder.";
+            else if (role is null) error = "ROL debe ser Digitalizador o Líder.";
             else if (role.Value.PasswordPrefix.Length + username.Length < 12)
                 error = $"La contraseña inicial ({role.Value.PasswordPrefix}{username}) tiene menos de 12 caracteres; créala a mano con una contraseña más larga.";
             else if (!seen.Add(username)) error = "El usuario está repetido en el archivo.";
