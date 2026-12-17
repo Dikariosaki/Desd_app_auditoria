@@ -138,6 +138,7 @@ export class BoxCoordinationComponent {
         const done = result.results.filter(item => item.status === 'assigned').length;
         const unchanged = result.results.filter(item => item.status === 'unchanged').length;
         const failed = this.outcomes().length;
+        this.target = '';   // evita asignar la siguiente selección al mismo líder por error
         const verb = coordinatorUserId === null ? 'sin líder operativo' : 'asignadas';
         if (failed) this.toast.warning(`${done} cajas ${verb}, ${failed} con problemas`, 'Revisa el detalle debajo.');
         else this.toast.success(`${done} cajas ${verb}`, unchanged ? `${unchanged} ya estaban así.` : '');

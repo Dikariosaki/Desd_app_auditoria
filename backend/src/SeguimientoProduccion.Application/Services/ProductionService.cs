@@ -300,7 +300,8 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
     /// de la planimetría sin expedientes (al líder operativo, solo las suyas).
     /// </summary>
     public async Task<ServiceResult<IReadOnlyList<BoxReportRow>>> GetBoxReportAsync(string state, DateOnly? from, DateOnly? to,
-        string? processingBox, Actor actor, CancellationToken cancellationToken, bool includePlanimetria = false)
+        string? processingBox, Actor actor, CancellationToken cancellationToken, bool includePlanimetria = false,
+        bool complete = false)
     {
         if (!actor.CanImportInventory && !actor.IsQualityCoordinator)
             return ServiceResult<IReadOnlyList<BoxReportRow>>.Fail("No tienes permiso para descargar el reporte de cajas.", 403);
@@ -313,7 +314,7 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
             return ServiceResult<IReadOnlyList<BoxReportRow>>.Fail("La caja no puede superar 50 caracteres.", 400);
         return ServiceResult<IReadOnlyList<BoxReportRow>>.Ok(
             await inventoryRepository.GetBoxReportAsync(state, from, to, processingBox,
-                actor.CanImportInventory ? null : actor.UserId,
+                actor.CanImportInventory || complete ? null : actor.UserId,
                 includePlanimetria, cancellationToken));
     }
 

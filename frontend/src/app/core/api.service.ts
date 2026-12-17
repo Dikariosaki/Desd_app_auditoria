@@ -148,9 +148,10 @@ export class ApiService {
     return this.http.get<ProductionInventoryBoxPage>('/api/production/inventory', { params });
   }
   /** Excel de cajas procesadas y faltantes (una fila por caja), con la consulta dbo.sp_reporte_cajas. */
-  boxReport(filters: { state: string; from?: string; to?: string; box?: string }): Observable<Blob> {
+  boxReport(filters: { state: string; from?: string; to?: string; box?: string; complete?: boolean }): Observable<Blob> {
     let params = new HttpParams().set('state', filters.state);
     for (const key of ['from', 'to', 'box'] as const) if (filters[key]) params = params.set(key, filters[key]!);
+    if (filters.complete) params = params.set('complete', true);
     return this.http.get('/api/production/boxes/report', { params, responseType: 'blob' });
   }
 
