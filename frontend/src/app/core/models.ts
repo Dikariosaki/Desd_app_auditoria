@@ -194,7 +194,7 @@ export interface QualityWorkPage {
   assignedFiles: number;
   processedBoxes: number;
   processedFiles: number;
-  processedImages: number;
+  totalImages: number;
 }
 
 export interface QualityBoxSummary {

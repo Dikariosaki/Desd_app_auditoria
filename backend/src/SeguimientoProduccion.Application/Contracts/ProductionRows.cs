@@ -200,10 +200,10 @@ public sealed record QualityWorkItem(long Key, string Id, string Box, string? Fi
 
 public sealed record QualityWorkPage(int Total, int Boxes, int Pending, int Completed, long PendingPages,
     int UnknownPages, IReadOnlyList<QualityWorkItem> Items, int AssignedBoxes = 0, int AssignedFiles = 0,
-    int ProcessedBoxes = 0, int ProcessedFiles = 0, long ProcessedImages = 0);
+    int ProcessedBoxes = 0, int ProcessedFiles = 0, long TotalImages = 0);
 
 public sealed record QualityWorkMetrics(int AssignedBoxes, int AssignedFiles, int ProcessedBoxes,
-    int ProcessedFiles, long ProcessedImages);
+    int ProcessedFiles, long TotalImages);
 
 public sealed record QualityFileValidationResponse(int FileId, int ResultId, string FileName, int? Pages,
     string? NormalizedFormat, double? DpiX, double? DpiY, int? RequiredMinDpi, bool HasInvalidFormat,

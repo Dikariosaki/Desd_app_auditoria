@@ -53,6 +53,10 @@ type LeaderTotals = Omit<LeaderSummaryRow, 'userId' | 'username' | 'nombre'>;
                     @if (stat.note) { <small>{{ stat.note }}</small> }
                   </div>
                 }
+                <div class="stat">
+                  <span>Imágenes totales</span>
+                  <strong>{{ n(card.stats.paginasTotal) }}</strong>
+                </div>
               </div>
             </details>
           } @empty { <p class="muted">No hay líderes para mostrar.</p> }
@@ -98,7 +102,6 @@ export class LeaderSummaryComponent {
     return [
       { label: 'Cajas', done: stats.cajasRealizadas, all: stats.cajasTotal, note: `${this.n(stats.cajasSinAnexos)} sin anexos` },
       { label: 'Expedientes', done: stats.expedientesProcesados, all: stats.expedientes, note: '' },
-      { label: 'Páginas', done: stats.paginasProcesadas, all: stats.paginasTotal, note: '' },
     ];
   }
 }
