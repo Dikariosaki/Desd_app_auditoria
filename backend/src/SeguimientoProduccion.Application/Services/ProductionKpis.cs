@@ -18,6 +18,8 @@ public static class ProductionKpis
 
     public static string BoxKey(string? box) => (box ?? "").Trim();
 
+    static bool IsDone(KpiRecordRow record) => record.WorkCompletedAt is not null || record.ExternalStatus == "COMPLETED";
+
     public static CoordinatorDashboardMetrics BuildCoordinatorMetrics(IReadOnlyCollection<KpiRecordRow> records,
         IReadOnlyCollection<RecordFileLink> files, IReadOnlyCollection<string> catalog)
     {
@@ -27,7 +29,8 @@ public static class ProductionKpis
         var scopedFiles = files.Where(file => byId.ContainsKey(file.RecordId)).ToArray();
         var completedBoxes = records.Where(record => BoxKey(record.BoxCode).Length > 0)
             .GroupBy(record => BoxKey(record.BoxCode), StringComparer.OrdinalIgnoreCase)
-            .Where(group => group.All(record => record.WorkCompletedAt is not null))
+            // Realizada: algún expediente terminado y ninguno con carga sin terminar; el que no tiene archivo no la bloquea.
+            .Where(group => group.Any(record => IsDone(record)) && group.All(record => IsDone(record) || record.ExternalStatus is null))
             .Select(group => group.Key)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var uniqueFiles = scopedFiles.GroupBy(file => file.FileId).Select(group => new
