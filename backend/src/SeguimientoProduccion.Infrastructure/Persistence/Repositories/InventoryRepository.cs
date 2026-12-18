@@ -330,17 +330,41 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
         return rows.ToDictionary(row => row.BoxKey.Trim(), StringComparer.OrdinalIgnoreCase);
     }
 
+    public async Task<IReadOnlyDictionary<string, NasBoxTotal>> GetAppBoxTotalsAsync(CancellationToken cancellationToken)
+    {
+        if (!db.Database.IsRelational() || db.CurrentEmpresaId <= 0) return new Dictionary<string, NasBoxTotal>();
+        var rows = await db.Database.SqlQueryRaw<NasBoxTotal>("""
+            SELECT BoxKey, CONVERT(int, COUNT(*)) AS Files, CONVERT(bigint, SUM(CONVERT(bigint, Pages))) AS Pages
+            FROM (SELECT TRIM(f.carpeta) AS BoxKey, f.filename, MAX(COALESCE(f.pages, 0)) AS Pages
+                  FROM dbo.result_file_vigente f
+                  WHERE f.empresa_id = @empresaId AND f.carpeta IS NOT NULL AND TRIM(f.carpeta) <> N''
+                  GROUP BY TRIM(f.carpeta), f.filename) t
+            GROUP BY BoxKey
+            """, new SqlParameter("@empresaId", SqlDbType.Int) { Value = db.CurrentEmpresaId }).ToListAsync(cancellationToken);
+        return rows.ToDictionary(row => row.BoxKey.Trim(), StringComparer.OrdinalIgnoreCase);
+    }
+
     public async Task<IReadOnlyList<NasFileRow>> GetNasFilesAsync(CancellationToken cancellationToken)
     {
         if (!db.Database.IsRelational()) return [];
         // Un archivo por caja y nombre (misma regla que los totales del dashboard); líder y digitalizador por nombre.
         return await db.Database.SqlQueryRaw<NasFileRow>("""
             WITH Archivos AS (
-                SELECT b.BOX_KEY, f.FILE_NAME, MAX(f.PAGES) AS Pages, MAX(f.FILE_MTIME) AS FileMtime
+                SELECT b.BOX_KEY COLLATE Latin1_General_100_CI_AS AS BOX_KEY, f.FILE_NAME COLLATE Latin1_General_100_CI_AS AS FILE_NAME,
+                       MAX(f.PAGES) AS Pages, MAX(f.FILE_MTIME) AS FileMtime, MAX(b.USER_FOLDER) COLLATE Latin1_General_100_CI_AS AS NetworkUser, CAST(1 AS int) AS InNas
                 FROM dbo.NAS_FILE f
                 JOIN dbo.NAS_BOX b ON b.NAS_BOX_ID = f.NAS_BOX_ID
                 WHERE f.ACTIVO = 1 AND b.ACTIVO = 1
                 GROUP BY b.BOX_KEY, f.FILE_NAME
+                UNION ALL
+                -- Cajas sin datos en el NAS: los archivos salen del aplicativo (result_file vigente, por carpeta).
+                SELECT TRIM(f.carpeta) COLLATE Latin1_General_100_CI_AS, f.filename COLLATE Latin1_General_100_CI_AS,
+                       MAX(f.pages), MAX(f.created_at), CAST(NULL AS nvarchar(520)) COLLATE Latin1_General_100_CI_AS, CAST(0 AS int)
+                FROM dbo.result_file_vigente f
+                WHERE f.empresa_id = @empresaId AND f.carpeta IS NOT NULL AND TRIM(f.carpeta) <> N''
+                  AND NOT EXISTS (SELECT 1 FROM dbo.NAS_BOX n WHERE n.ACTIVO = 1
+                                  AND n.BOX_KEY COLLATE Latin1_General_100_CI_AS = TRIM(f.carpeta) COLLATE Latin1_General_100_CI_AS)
+                GROUP BY TRIM(f.carpeta), f.filename
             )
             SELECT a.BOX_KEY AS BoxKey,
                    (SELECT TOP (1) p.pys_box FROM dbo.planimetria p WHERE p.empresa_id = @empresaId
@@ -348,7 +372,8 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
                    a.FILE_NAME AS FileName, a.Pages AS Pages, a.FileMtime AS FileMtime,
                    COALESCE(NULLIF(LTRIM(RTRIM(CONCAT(lu.nombres, N' ', lu.apellidos))), N''), lu.username COLLATE SQL_Latin1_General_CP1_CI_AS,
                             NULLIF(pb.leader_name, N'')) AS Leader,
-                   COALESCE(NULLIF(LTRIM(RTRIM(CONCAT(du.nombres, N' ', du.apellidos))), N''), du.username COLLATE SQL_Latin1_General_CP1_CI_AS) AS Digitizer
+                   COALESCE(NULLIF(LTRIM(RTRIM(CONCAT(du.nombres, N' ', du.apellidos))), N''), du.username COLLATE SQL_Latin1_General_CP1_CI_AS) AS Digitizer,
+                   a.NetworkUser AS NetworkUser, a.InNas AS InNas
             FROM Archivos a
             LEFT JOIN dbo.production_box pb ON pb.empresa_id = @empresaId
                 AND TRIM(pb.codigo) = a.BOX_KEY COLLATE Latin1_General_100_CI_AS

@@ -316,8 +316,13 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
             actor.CanImportInventory || complete ? null : actor.UserId,
             includePlanimetria, cancellationToken);
         var nas = await inventoryRepository.GetNasBoxTotalsAsync(cancellationToken);
+        var app = await inventoryRepository.GetAppBoxTotalsAsync(cancellationToken);
         return ServiceResult<IReadOnlyList<BoxReportRow>>.Ok(rows.Select(row =>
-            nas.TryGetValue(row.ProcessingBox.Trim(), out var total) ? row with { NasFiles = total.Files, NasPages = total.Pages } : row).ToList());
+            nas.TryGetValue(row.ProcessingBox.Trim(), out var total) ? row with { NasFiles = total.Files, NasPages = total.Pages, InNas = 1 }
+                // Sin datos en el NAS (p. ej. caja ya procesada por el aplicativo): se muestran los del aplicativo y NAS = 0.
+                : app.TryGetValue(row.ProcessingBox.Trim(), out var fromApp)
+                    ? row with { NasFiles = fromApp.Files, NasPages = fromApp.Pages, InNas = 0 }
+                    : row with { NasFiles = row.Folders, NasPages = row.TotalImages, InNas = 0 }).ToList());
     }
 
     public async Task<ServiceResult<IReadOnlyList<BoxPageRow>>> GetBoxPageReportAsync(string processingBox, Actor actor,

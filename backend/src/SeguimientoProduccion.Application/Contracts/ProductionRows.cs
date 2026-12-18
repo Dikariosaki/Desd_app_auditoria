@@ -179,7 +179,7 @@ public sealed record NasTotals(int Boxes, int Files, long Pages, int BoxesInPlan
 
 /// <summary>Un archivo del NAS (dbo.NAS_FILE) con su caja, líder y digitalizador asignados (por nombre).</summary>
 public sealed record NasFileRow(string BoxKey, string? PysBox, string FileName, int? Pages, DateTime? FileMtime,
-    string? Leader, string? Digitizer);
+    string? Leader, string? Digitizer, string? NetworkUser, int InNas = 1);
 
 /// <summary>Archivos y páginas de una caja según dbo.NAS_BOX.</summary>
 public sealed record NasBoxTotal(string BoxKey, int Files, long Pages);
@@ -277,7 +277,7 @@ public sealed record InventoryExportRow(bool BoxCompleted, bool FileProcessed, s
 /// <summary>Una caja del reporte de cajas procesadas y faltantes (dbo.sp_reporte_cajas).</summary>
 public sealed record BoxReportRow(string ProcessingBox, string PysBox, string Status, int Folders, int PendingFolders,
     long TotalImages, DateOnly? ClosedOn, string Supervisor, string Officials,
-    string Origin = "Inventario", int NasFiles = 0, long NasPages = 0);
+    string Origin = "Inventario", int NasFiles = 0, long NasPages = 0, int InNas = 0);
 
 public sealed record UnlinkedAuditFile(int FileId, int ResultId, string FileName, string CollectionId,
     int Pages, DateTime CreatedAt, int TotalCount);
