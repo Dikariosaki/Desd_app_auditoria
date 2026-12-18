@@ -410,7 +410,35 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
         // La caja guarda el líder operativo para los expedientes que todavía no han llegado.
         var boxChanges = box.CoordinatorUserId != coordinatorUserId
             && !(removing && box.AssignedUserId is not null && !removeQualityAssignments);
-        if (changing.Length == 0 && !boxChanges) return "unchanged";
+        // Al asignar un líder, el nombre en texto (leader_name) de la caja y de sus expedientes pasa al del líder
+        // (su leader_key en empresa_usuario), para que los reportes y vistas que lo leen coincidan con la cuenta asignada.
+        var leaderName = coordinatorUserId is int leaderId
+            ? (await db.EmpresaUsuarios.AsNoTracking()
+                .Where(item => item.EmpresaId == db.CurrentEmpresaId && item.UserId == leaderId)
+                .Select(item => item.LeaderKey).FirstOrDefaultAsync(cancellationToken))?.Trim()
+            : null;
+        var syncName = !string.IsNullOrEmpty(leaderName);
+        if (changing.Length == 0 && !boxChanges)
+        {
+            var namesDiffer = syncName && (box.LeaderName != leaderName || entries.Any(entry => entry.LeaderName != leaderName));
+            if (!namesDiffer) return "unchanged";
+            try
+            {
+                box.LeaderName = leaderName!;
+                foreach (var entry in entries) entry.LeaderName = leaderName!;
+                await db.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                db.ChangeTracker.Clear();
+                return "conflict";
+            }
+            finally
+            {
+                foreach (var entry in entries) if (db.Entry(entry).State != EntityState.Detached) db.Entry(entry).State = EntityState.Detached;
+            }
+            return "unchanged";
+        }
         var released = removing && removeQualityAssignments ? changing.Count(entry => entry.AssignedUserId is not null) : 0;
         await using var transaction = db.Database.IsRelational()
             ? await db.Database.BeginTransactionAsync(cancellationToken)
@@ -435,6 +463,11 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
             entry.CoordinatorUserId = coordinatorUserId;
             entry.CoordinatorAssignedAt = coordinatorUserId is null ? null : now;
             entry.CoordinatorAssignedByUserId = coordinatorUserId is null ? null : changedByUserId;
+        }
+        if (syncName)
+        {
+            box.LeaderName = leaderName!;
+            foreach (var entry in entries) entry.LeaderName = leaderName!;
         }
         try
         {

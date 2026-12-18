@@ -6,7 +6,7 @@ namespace SeguimientoProduccion.Api.Services;
 /// <summary>Excel "Cajas con archivos": una fila por archivo del NAS, con su caja, líder y digitalizador.</summary>
 internal static class NasFilesSpreadsheet
 {
-    private static readonly string[] Headers = ["Caja PROC", "Caja PYS", "Archivo", "Páginas", "Fecha del archivo", "Líder", "Digitalizador"];
+    private static readonly string[] Headers = ["Caja PROC", "Caja PYS", "Archivo", "Páginas", "Fecha del archivo", "Líder", "Digitalizador", "Usuario de red", "NAS"];
 
     public static byte[] Create(IReadOnlyList<NasFileRow> rows)
     {
@@ -35,6 +35,8 @@ internal static class NasFilesSpreadsheet
             }
             sheet.Cell(line, 6).SetValue(row.Leader ?? "");
             sheet.Cell(line, 7).SetValue(row.Digitizer ?? "");
+            sheet.Cell(line, 8).SetValue(row.NetworkUser ?? "");
+            sheet.Cell(line, 9).SetValue(row.InNas);
         }
         sheet.SheetView.FreezeRows(1);
         sheet.Columns().AdjustToContents(8, 45);
