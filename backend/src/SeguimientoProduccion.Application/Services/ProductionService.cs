@@ -312,17 +312,22 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
             return ServiceResult<IReadOnlyList<BoxReportRow>>.Fail("La fecha inicial debe ser anterior a la final.", 400);
         if (processingBox is { Length: > 50 })
             return ServiceResult<IReadOnlyList<BoxReportRow>>.Fail("La caja no puede superar 50 caracteres.", 400);
-        var rows = await inventoryRepository.GetBoxReportAsync(state, from, to, processingBox,
+        // Se pide todo y el estado se filtra aquí: una caja que está en el NAS cuenta como Procesada.
+        var rows = await inventoryRepository.GetBoxReportAsync("todas", from, to, processingBox,
             actor.CanImportInventory || complete ? null : actor.UserId,
             includePlanimetria, cancellationToken);
         var nas = await inventoryRepository.GetNasBoxTotalsAsync(cancellationToken);
         var app = await inventoryRepository.GetAppBoxTotalsAsync(cancellationToken);
-        return ServiceResult<IReadOnlyList<BoxReportRow>>.Ok(rows.Select(row =>
-            nas.TryGetValue(row.ProcessingBox.Trim(), out var total) ? row with { NasFiles = total.Files, NasPages = total.Pages, InNas = 1 }
+        var report = rows.Select(row =>
+            nas.TryGetValue(row.ProcessingBox.Trim(), out var total)
+                ? row with { Status = "Procesada", NasFiles = total.Files, NasPages = total.Pages, InNas = 1 }
                 // Sin datos en el NAS (p. ej. caja ya procesada por el aplicativo): se muestran los del aplicativo y NAS = 0.
                 : app.TryGetValue(row.ProcessingBox.Trim(), out var fromApp)
                     ? row with { NasFiles = fromApp.Files, NasPages = fromApp.Pages, InNas = 0 }
-                    : row with { NasFiles = row.Folders, NasPages = row.TotalImages, InNas = 0 }).ToList());
+                    : row with { NasFiles = row.Folders, NasPages = row.TotalImages, InNas = 0 });
+        if (state == "procesadas") report = report.Where(row => row.Status.StartsWith("Procesada", StringComparison.OrdinalIgnoreCase));
+        else if (state == "faltantes") report = report.Where(row => !row.Status.StartsWith("Procesada", StringComparison.OrdinalIgnoreCase));
+        return ServiceResult<IReadOnlyList<BoxReportRow>>.Ok(report.ToList());
     }
 
     public async Task<ServiceResult<IReadOnlyList<BoxPageRow>>> GetBoxPageReportAsync(string processingBox, Actor actor,
