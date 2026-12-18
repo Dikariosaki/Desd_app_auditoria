@@ -27,10 +27,21 @@ public static class WorkStateSync
     public static async Task RunAllAsync(ProductionDbContext db, CancellationToken cancellationToken)
     {
         if (!db.Database.IsRelational()) return;
+        await RefreshUniqueFilesAsync(db, cancellationToken);
         await db.Database.ExecuteSqlRawAsync("EXEC dbo.production_sync_evidence", cancellationToken);
         if (await AddExtraRecordsAsync(db, null, cancellationToken))
             await db.Database.ExecuteSqlRawAsync("EXEC dbo.production_sync_evidence", cancellationToken);
         await BoxLoadTracking.SyncAsync(db, null, cancellationToken);
+    }
+
+    /// <summary>
+    /// Recalcula qué copia de cada (caja, archivo) es la vigente (dbo.refresh_result_file_vigente, 25_archivos_vigentes.sql);
+    /// la vista dbo.result_file_vigente lee ese resultado. Si el script 25 aún no se aplicó, se ignora.
+    /// </summary>
+    private static async Task RefreshUniqueFilesAsync(ProductionDbContext db, CancellationToken cancellationToken)
+    {
+        try { await db.Database.ExecuteSqlRawAsync("EXEC dbo.refresh_result_file_vigente", cancellationToken); }
+        catch (Microsoft.Data.SqlClient.SqlException exception) when (exception.Number == 2812) { }
     }
 
     /// <summary>
