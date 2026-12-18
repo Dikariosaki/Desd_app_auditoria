@@ -106,7 +106,7 @@ export class QualityBoxDetailComponent implements OnInit {
     if (!this.readMode()) return this.auth.user()?.username ?? '';
     const ids = header.assignedUserIds.length ? header.assignedUserIds
       : [...new Set(this.rows().map(row => row.record?.assignedUserId).filter((id): id is number => id !== null && id !== undefined))];
-    return ids.map(id => this.people().find(person => person.id === id)?.username ?? `Cuenta ${id}`).join(', ');
+    return ids.map(id => { const person = this.people().find(item => item.id === id); return person?.displayName || person?.username || `Cuenta ${id}`; }).join(', ');
   });
 
   ngOnInit(): void {

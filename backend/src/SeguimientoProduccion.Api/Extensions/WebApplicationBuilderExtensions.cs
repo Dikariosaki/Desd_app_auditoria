@@ -30,6 +30,7 @@ public static class WebApplicationBuilderExtensions
         builder.Services.AddSingleton<ProductionSpreadsheetReader>();
         builder.Services.AddSingleton<AssignmentSpreadsheetReader>();
         builder.Services.AddSingleton<UserSpreadsheetReader>();
+        builder.Services.AddSingleton<UserNamesSpreadsheetReader>();
         builder.Services.AddSingleton<QualityValidationService>();
         builder.Services.AddScoped<IUserRepository, UserRepository>();
         builder.Services.AddScoped<IEmpresaRepository, EmpresaRepository>();

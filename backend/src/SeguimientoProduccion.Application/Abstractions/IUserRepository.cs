@@ -16,5 +16,7 @@ public interface IUserRepository
     Task SaveManagerUserLinkAsync(int managerId, int userId, bool add, CancellationToken cancellationToken);
     Task SaveUserAsync(AppUser user, CancellationToken cancellationToken);
     Task SaveUserForEmpresaAsync(AppUser user, int empresaId, CancellationToken cancellationToken);
+    /// <summary>Guarda solo nombres y apellidos de una cuenta (el llamador ya validó que pertenece a su empresa).</summary>
+    Task SaveUserNamesAsync(int userId, string? firstName, string? lastName, CancellationToken cancellationToken);
     Task SaveBootstrapAdminAsync(AppUser user, CancellationToken cancellationToken);
 }

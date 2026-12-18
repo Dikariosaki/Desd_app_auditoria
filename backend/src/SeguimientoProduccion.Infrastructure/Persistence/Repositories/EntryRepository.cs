@@ -114,7 +114,7 @@ public sealed class EntryRepository(ProductionDbContext db) : IEntryRepository
         var ids = events.SelectMany(item => new[] { item.ActorId, item.PreviousUserId, item.AssignedUserId })
             .OfType<int>().Distinct().ToArray();
         var usernames = await db.Users.IgnoreQueryFilters().Where(user => ids.Contains(user.Id))
-            .ToDictionaryAsync(user => user.Id, user => user.Username, cancellationToken);
+            .ToDictionaryAsync(user => user.Id, user => user.DisplayName, cancellationToken);
         return new ProductionHistory(events, usernames);
     }
 

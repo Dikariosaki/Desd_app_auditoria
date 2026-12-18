@@ -34,7 +34,8 @@ public sealed class UserRepository(ProductionDbContext db) : IUserRepository
         {
             var copy = new AppUser { Id = item.User.Id, Username = item.User.Username, PasswordHash = item.User.PasswordHash,
                 Role = RoleNames.Normalize(item.Role), IsAdmin = RoleNames.IsAdministrator(item.Role), IsActive = item.User.IsActive && item.IsActive,
-                IsSuperAdmin = item.User.IsSuperAdmin, CreatedAt = item.User.CreatedAt, UpdatedAt = item.User.UpdatedAt };
+                IsSuperAdmin = item.User.IsSuperAdmin, CreatedAt = item.User.CreatedAt, UpdatedAt = item.User.UpdatedAt,
+                FirstName = item.User.FirstName, LastName = item.User.LastName };
             return copy;
         }).ToArray();
     }
@@ -56,7 +57,9 @@ public sealed class UserRepository(ProductionDbContext db) : IUserRepository
             IsActive = item.User.IsActive && item.IsActive,
             IsSuperAdmin = item.User.IsSuperAdmin,
             CreatedAt = item.User.CreatedAt,
-            UpdatedAt = item.User.UpdatedAt
+            UpdatedAt = item.User.UpdatedAt,
+            FirstName = item.User.FirstName,
+            LastName = item.User.LastName
         }).ToArray();
     }
 
@@ -70,7 +73,7 @@ public sealed class UserRepository(ProductionDbContext db) : IUserRepository
                           orderby user.Username, membership.EmpresaId
                           select new
                           {
-                              user.Id, user.Username, user.Role, user.IsActive, user.IsSuperAdmin,
+                              user.Id, user.Username, user.Role, user.IsActive, user.IsSuperAdmin, user.FirstName, user.LastName,
                               EmpresaId = (int?)membership.EmpresaId,
                               MembershipRole = (string?)membership.Role,
                               MembershipActive = (bool?)membership.IsActive
@@ -80,7 +83,7 @@ public sealed class UserRepository(ProductionDbContext db) : IUserRepository
             var role = row.MembershipRole ?? row.Role;
             var normalizedRole = RoleNames.Normalize(role);
             return new ProjectUserRow(row.Id, row.Username, normalizedRole, RoleNames.IsAdministrator(role) || row.IsSuperAdmin,
-                row.IsActive && (row.MembershipActive ?? true), row.IsSuperAdmin, row.EmpresaId);
+                row.IsActive && (row.MembershipActive ?? true), row.IsSuperAdmin, row.EmpresaId, row.FirstName, row.LastName);
         }).ToArray();
     }
 
@@ -114,6 +117,8 @@ public sealed class UserRepository(ProductionDbContext db) : IUserRepository
             ?? throw new InvalidOperationException("La cuenta no existe.");
         existing.Username = user.Username;
         existing.PasswordHash = user.PasswordHash;
+        existing.FirstName = UserNames.Clean(user.FirstName);
+        existing.LastName = UserNames.Clean(user.LastName);
         ApplyStoredRole(existing, membership, user.Role);
         membership.IsActive = user.IsActive;
         user.UpdatedAt = existing.UpdatedAt = DateTime.UtcNow;
@@ -174,10 +179,22 @@ public sealed class UserRepository(ProductionDbContext db) : IUserRepository
         if (membership is null) throw new InvalidOperationException("El usuario no pertenece a la empresa seleccionada.");
         existing.Username = user.Username;
         existing.PasswordHash = user.PasswordHash;
+        existing.FirstName = UserNames.Clean(user.FirstName);
+        existing.LastName = UserNames.Clean(user.LastName);
         existing.UpdatedAt = DateTime.UtcNow;
         ApplyStoredRole(existing, membership, user.Role);
         membership.IsActive = user.IsActive;
         user.UpdatedAt = existing.UpdatedAt;
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task SaveUserNamesAsync(int userId, string? firstName, string? lastName, CancellationToken cancellationToken)
+    {
+        var existing = await db.Users.IgnoreQueryFilters().SingleOrDefaultAsync(item => item.Id == userId, cancellationToken)
+            ?? throw new InvalidOperationException("La cuenta no existe.");
+        existing.FirstName = firstName;
+        existing.LastName = lastName;
+        existing.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(cancellationToken);
     }
 

@@ -48,6 +48,8 @@ public sealed class ProductionDbContext(DbContextOptions<ProductionDbContext> op
             entity.Property(user => user.IsActive).HasColumnName("is_active");
             entity.Property(user => user.CreatedAt).HasColumnName("created_at");
             entity.Property(user => user.UpdatedAt).HasColumnName("updated_at");
+            entity.Property(user => user.FirstName).HasColumnName("nombres").HasMaxLength(UserNames.MaxLength);
+            entity.Property(user => user.LastName).HasColumnName("apellidos").HasMaxLength(UserNames.MaxLength);
         });
 
         modelBuilder.Entity<Empresa>(entity =>

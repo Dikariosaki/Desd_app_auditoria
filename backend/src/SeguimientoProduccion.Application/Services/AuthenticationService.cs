@@ -37,6 +37,9 @@ public sealed class AuthenticationService(IUserRepository userRepository, IEmpre
     public Task<IReadOnlyList<ProjectUserRow>> GetProjectUsersAsync(CancellationToken cancellationToken) =>
         userRepository.GetProjectUsersAsync(cancellationToken);
 
+    public Task SaveUserNamesAsync(int userId, string? firstName, string? lastName, CancellationToken cancellationToken) =>
+        userRepository.SaveUserNamesAsync(userId, UserNames.Clean(firstName), UserNames.Clean(lastName), cancellationToken);
+
     public Task<bool> HasAnyUsersAsync(CancellationToken cancellationToken) => userRepository.HasAnyUsersAsync(cancellationToken);
 
     public async Task<AppUser?> GetUserAsync(int id, CancellationToken cancellationToken) =>

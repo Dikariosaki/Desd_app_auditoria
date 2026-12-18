@@ -94,6 +94,15 @@ export interface Person {
   id: number;
   username: string;
   role: string;
+  firstName?: string | null;
+  lastName?: string | null;
+  /** "Nombre Apellidos (cédula)"; solo la cédula si la cuenta no tiene nombre. */
+  displayName?: string | null;
+}
+
+/** Texto para mostrar de una cuenta: nombre completo con cédula, o solo el usuario. */
+export function personLabel(person: { username: string; displayName?: string | null }): string {
+  return person.displayName?.trim() || person.username;
 }
 
 export interface ProductionHistoryEvent {
@@ -522,7 +531,7 @@ export interface CoordinatorAnalystLoad {
   processedPages?: number | null;
 }
 
-export interface CoordinatorOption { userId: number; username: string; }
+export interface CoordinatorOption { userId: number; username: string; displayName?: string | null; }
 
 export interface CoordinatorBoxAssignment {
   boxCode: string; recordCount: number; leaders: string[];

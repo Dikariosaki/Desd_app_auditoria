@@ -5,7 +5,7 @@ import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { AuthService } from '../../core/auth.service';
 import { ApiService } from '../../core/api.service';
-import { LeaderMapping, UserAccount } from '../../core/models';
+import { LeaderMapping, UserAccount, personLabel } from '../../core/models';
 import { CompanySettingsComponent } from './company-settings.component';
 import { BoxCoordinationComponent } from '../box-coordination/box-coordination.component';
 import { AssignmentExcelDialogComponent } from '../dashboard/assignment-excel-dialog.component';
@@ -41,7 +41,7 @@ export class AdminPanelComponent {
     const role = this.roleFilter();
     const status = this.statusFilter();
     return this.users().filter(user => {
-      const matchesQuery = !query || `${user.username} ${this.roleLabel(user.role)} ${user.id}`.toLocaleLowerCase().includes(query);
+      const matchesQuery = !query || `${personLabel(user)} ${this.roleLabel(user.role)} ${user.id}`.toLocaleLowerCase().includes(query);
       const matchesRole = role === 'all' || this.roleKey(user.role) === role;
       const matchesStatus = status === 'all' || (status === 'active' ? user.isActive : !user.isActive);
       return matchesQuery && matchesRole && matchesStatus;
@@ -67,12 +67,15 @@ export class AdminPanelComponent {
   readonly mappingBusy = signal(false);
   readonly editingKey = signal<string | null>(null);
   readonly usersExcelOpen = signal(false);
+  readonly namesExcelOpen = signal(false);
   readonly teamBusy = signal(false);
   readonly error = signal('');
   readonly message = signal('');
   readonly createUserError = signal('');
   readonly busy = signal(false);
   username = '';
+  firstName = '';
+  lastName = '';
   password = '';
   role = 'user';
   leader = '';
@@ -82,6 +85,7 @@ export class AdminPanelComponent {
 
   constructor() { this.reload(); }
 
+  label(account: { username: string; displayName?: string | null }): string { return personLabel(account); }
   filterUsers(): void { this.userPage.set(1); }
   setPageSize(size: number): void { this.pageSize.set(size); this.userPage.set(1); }
   setPage(page: number): void { this.userPage.set(Math.max(1, Math.min(page, this.userPageCount()))); }
@@ -113,6 +117,8 @@ export class AdminPanelComponent {
   openCreateUser(dialog: HTMLDialogElement): void {
     if (dialog.open || this.busy()) return;
     this.username = '';
+    this.firstName = '';
+    this.lastName = '';
     this.password = '';
     this.role = 'user';
     this.createUserError.set('');
@@ -125,7 +131,8 @@ export class AdminPanelComponent {
     if (!this.username.trim()) { this.createUserError.set('El usuario es obligatorio.'); return; }
     if (this.password.length < 12) { this.createUserError.set('La contraseña inicial debe tener al menos 12 caracteres.'); return; }
     this.busy.set(true);
-    this.api.createUser({ username: this.username.trim(), password: this.password, role: this.role }).subscribe({
+    this.api.createUser({ username: this.username.trim(), password: this.password, role: this.role,
+      firstName: this.firstName.trim() || undefined, lastName: this.lastName.trim() || undefined }).subscribe({
       next: () => { this.busy.set(false); this.username = ''; this.password = ''; this.toast.success('Cuenta creada.'); dialog.close(); this.reload(); },
       error: error => { this.busy.set(false); this.createUserError.set(this.errorMessage(error)); },
     });
@@ -151,7 +158,8 @@ export class AdminPanelComponent {
     this.editError.set('');
     this.editMessage.set('');
     const { username, role, isActive } = user;
-    this.api.updateUser(user.id, { username, role, isActive, password: this.editPassword || undefined }).subscribe({
+    this.api.updateUser(user.id, { username, role, isActive, password: this.editPassword || undefined,
+      firstName: user.firstName?.trim() || null, lastName: user.lastName?.trim() || null }).subscribe({
       next: saved => {
         this.users.update(rows => rows.map(row => row.id === saved.id ? saved : row));
         this.editUser.set({ ...saved });
@@ -255,10 +263,10 @@ export class AdminPanelComponent {
   /** Un nombre de líder se liga solo a cuentas de líder operativo activas. */
   leaderAccounts(): UserAccount[] {
     return this.users().filter(user => user.isActive && !user.isSuperAdmin && (user.isAdmin || this.roleKey(user.role) === 'admin'))
-      .sort((a, b) => a.username.localeCompare(b.username, 'es', { numeric: true }));
+      .sort((a, b) => personLabel(a).localeCompare(personLabel(b), 'es', { numeric: true }));
   }
   eligibleManagers(): UserAccount[] { return this.users().filter(user => user.isActive && this.roleKey(user.role) === 'admin'); }
-  usernameFor(id: number): string { return this.users().find(user => user.id === id)?.username ?? `Cuenta ${id}`; }
+  usernameFor(id: number): string { const user = this.users().find(item => item.id === id); return user ? personLabel(user) : `Cuenta ${id}`; }
   isLinked(id: number): boolean { return this.teamUserIds().includes(id); }
   selectedTeamUserId(): number { return Number(this.teamUserId); }
   private errorMessage(error: HttpErrorResponse): string {

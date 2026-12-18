@@ -169,7 +169,7 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
             cancellationToken);
         var userIds = records.Select(item => item.Record.AssignedUserId!.Value).Distinct().ToArray();
         var usernames = await db.Users.IgnoreQueryFilters().AsNoTracking().Where(user => userIds.Contains(user.Id))
-            .ToDictionaryAsync(user => user.Id, user => user.Username, cancellationToken);
+            .ToDictionaryAsync(user => user.Id, user => user.DisplayName, cancellationToken);
         return ProductionKpis.BuildAnalystLoads(records.Select(item => item.Record).ToArray(), files, usernames);
     }
 
@@ -238,7 +238,7 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
             .ToListAsync(cancellationToken)).Select(box => new { Box = box.Code, Id = "", box.AssignedUserId }));
         var userIds = rows.Where(row => row.AssignedUserId != null).Select(row => row.AssignedUserId!.Value).Distinct().ToArray();
         var names = userIds.Length == 0 ? [] : await db.Users.IgnoreQueryFilters().AsNoTracking()
-            .Where(user => userIds.Contains(user.Id)).ToDictionaryAsync(user => user.Id, user => user.Username, cancellationToken);
+            .Where(user => userIds.Contains(user.Id)).ToDictionaryAsync(user => user.Id, user => user.DisplayName, cancellationToken);
         return rows.OrderBy(row => row.Box, StringComparer.OrdinalIgnoreCase).ThenBy(row => row.Id, StringComparer.OrdinalIgnoreCase)
             .Select(row => new CoordinatorRecordRow(row.Box.Trim(), row.Id,
                 row.AssignedUserId is int id ? names.GetValueOrDefault(id) : null)).ToArray();

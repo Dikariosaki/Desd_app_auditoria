@@ -14,6 +14,6 @@ public sealed class PeopleController(ProductionService production) : ApiControll
     {
         var result = await production.GetVisiblePeopleAsync(CurrentActor, cancellationToken);
         return FromResult(result, users => Ok(users.Select(user => new PersonResponse(user.Id, user.Username,
-            user.HasAdministratorAccess ? "admin" : user.Role)).ToArray()));
+            user.HasAdministratorAccess ? "admin" : user.Role, user.DisplayName)).ToArray()));
     }
 }

@@ -1,7 +1,10 @@
 namespace SeguimientoProduccion.Application.Contracts;
 
 public sealed record ProjectUserRow(int Id, string Username, string Role, bool IsAdmin, bool IsActive,
-    bool IsSuperAdmin, int? EmpresaId);
+    bool IsSuperAdmin, int? EmpresaId, string? FirstName = null, string? LastName = null)
+{
+    public string DisplayName => SeguimientoProduccion.Domain.UserNames.Display(Username, FirstName, LastName);
+}
 
 public sealed record ProductionSpreadsheetRow(
     int RowNumber,
@@ -113,7 +116,7 @@ public sealed record CoordinatorBoxAssignment(string BoxCode, int RecordCount, I
     int? CoordinatorUserId, string? CoordinatorUsername, DateTimeOffset? CoordinatorAssignedAt,
     int QualityAssignedRecords, int StartedRecords, bool MixedCoordinators);
 
-public sealed record CoordinatorOption(int UserId, string Username);
+public sealed record CoordinatorOption(int UserId, string Username, string? DisplayName = null);
 
 public sealed record BoxAssignmentOutcome(string BoxCode, string Status);
 

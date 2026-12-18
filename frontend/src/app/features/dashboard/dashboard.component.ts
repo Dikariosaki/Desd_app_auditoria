@@ -377,7 +377,8 @@ export class DashboardComponent implements OnInit {
     if (id === null) return 'Sin asignar';
     const user = this.auth.user();
     if (user?.id === id) return user.username;
-    return this.people().find(person => person.id === id)?.username ?? `Cuenta ${id}`;
+    const person = this.people().find(item => item.id === id);
+    return person?.displayName || person?.username || `Cuenta ${id}`;
   }
 
   qualityPeople(): Person[] { return this.people().filter(person => person.role.toLowerCase() === 'user'); }

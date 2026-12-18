@@ -22,7 +22,9 @@ export class AssignmentExcelDialogComponent {
   private readonly destroyRef = inject(DestroyRef);
   readonly open = input(false);
   /** 'quality' assigns boxes to quality users (coordinator); 'coordinator' assigns boxes to coordinators (administrator). */
-  readonly kind = input<'quality' | 'coordinator' | 'loaded' | 'users'>('quality');
+  readonly kind = input<'quality' | 'coordinator' | 'loaded' | 'users' | 'names'>('quality');
+  /** Solo para 'names' con administrador global: empresa cuyos usuarios se actualizan. */
+  readonly empresaId = input<number | null>(null);
   readonly closed = output<void>();
   readonly imported = output<AssignmentImportSummary>();
   readonly step = signal<1 | 2>(1);
@@ -49,12 +51,13 @@ export class AssignmentExcelDialogComponent {
     const coordinator = this.kind() === 'coordinator';
     const loaded = this.kind() === 'loaded';
     const users = this.kind() === 'users';
-    (users ? this.api.usersTemplate() : loaded ? this.api.loadedBoxesTemplate() : coordinator ? this.api.coordinatorAssignmentTemplate() : withRecords ? this.api.coordinatorRecordsTemplate() : this.api.assignmentTemplate()).pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.downloading.set(false))).subscribe({
+    const names = this.kind() === 'names';
+    (names ? this.api.userNamesTemplate() : users ? this.api.usersTemplate() : loaded ? this.api.loadedBoxesTemplate() : coordinator ? this.api.coordinatorAssignmentTemplate() : withRecords ? this.api.coordinatorRecordsTemplate() : this.api.assignmentTemplate()).pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.downloading.set(false))).subscribe({
       next: blob => {
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
         link.href = url;
-        link.download = users ? 'plantilla-usuarios.xlsx' : loaded ? 'plantilla-cajas-cargadas.xlsx' : coordinator ? 'plantilla-lideres-operativos.xlsx' : withRecords ? 'cajas-asignadas.xlsx' : 'plantilla-asignaciones.xlsx';
+        link.download = names ? 'plantilla-nombres-usuarios.xlsx' : users ? 'plantilla-usuarios.xlsx' : loaded ? 'plantilla-cajas-cargadas.xlsx' : coordinator ? 'plantilla-lideres-operativos.xlsx' : withRecords ? 'cajas-asignadas.xlsx' : 'plantilla-asignaciones.xlsx';
         link.click();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
         this.toast.success('Plantilla descargada', 'Complétala y súbela en el paso 2.');
@@ -98,7 +101,7 @@ export class AssignmentExcelDialogComponent {
     if (!file || this.uploading()) return;
     this.uploading.set(true);
     this.result.set(null);
-    (this.kind() === 'users' ? this.api.uploadUsers(file) : this.kind() === 'loaded' ? this.api.uploadLoadedBoxes(file) :this.kind() === 'coordinator' ? this.api.uploadCoordinatorAssignments(file) : this.api.uploadAssignments(file)).pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.uploading.set(false))).subscribe({
+    (this.kind() === 'names' ? this.api.uploadUserNames(file, this.empresaId()) : this.kind() === 'users' ? this.api.uploadUsers(file) : this.kind() === 'loaded' ? this.api.uploadLoadedBoxes(file) :this.kind() === 'coordinator' ? this.api.uploadCoordinatorAssignments(file) : this.api.uploadAssignments(file)).pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.uploading.set(false))).subscribe({
       next: result => {
         this.result.set(result);
         this.imported.emit(result);

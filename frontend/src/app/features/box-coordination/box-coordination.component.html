@@ -29,7 +29,7 @@
         </mat-select></mat-form-field></div>
       <div class="form-row"><span class="field-label" id="box-coordinator-label">Líder operativo</span><mat-form-field class="filter-select" appearance="outline" subscriptSizing="dynamic"><mat-select appSearchableSelect panelClass="dashboard-filter-panel" [attr.aria-labelledby]="'box-coordinator-label'" name="coordinatorFilter" [(ngModel)]="coordinatorFilter" (ngModelChange)="load()">
           <mat-option value="">Todos</mat-option>
-          @for (coordinator of coordinators(); track coordinator.userId) { <mat-option [value]="coordinator.userId.toString()">{{ coordinator.username }}</mat-option> }
+          @for (coordinator of coordinators(); track coordinator.userId) { <mat-option [value]="coordinator.userId.toString()">{{ coordinator.displayName || coordinator.username }}</mat-option> }
         </mat-select></mat-form-field></div>
       <div class="form-row"><span class="field-label" id="box-leader-label">Líder (inventario)</span><mat-form-field class="filter-select" appearance="outline" subscriptSizing="dynamic"><mat-select appSearchableSelect panelClass="dashboard-filter-panel" [attr.aria-labelledby]="'box-leader-label'" name="leader" [(ngModel)]="leader" (ngModelChange)="load()">
           <mat-option value="">Todos</mat-option>
@@ -43,7 +43,7 @@
     <div class="assign-bar" role="group" aria-label="Asignar selección">
       <div class="form-row"><span class="field-label" id="box-target-label">Asignar {{ n(selected().size) }} seleccionadas a</span><mat-form-field class="filter-select" appearance="outline" subscriptSizing="dynamic"><mat-select appSearchableSelect panelClass="dashboard-filter-panel" [attr.aria-labelledby]="'box-target-label'" name="target" [(ngModel)]="target" [disabled]="busy()">
           <mat-option value="">Selecciona un líder operativo</mat-option>
-          @for (coordinator of coordinators(); track coordinator.userId) { <mat-option [value]="coordinator.userId.toString()">{{ coordinator.username }}</mat-option> }
+          @for (coordinator of coordinators(); track coordinator.userId) { <mat-option [value]="coordinator.userId.toString()">{{ coordinator.displayName || coordinator.username }}</mat-option> }
         </mat-select></mat-form-field></div>
       <button type="button" class="btn btn-primary" [class.is-loading]="busy()" [disabled]="!canAssign()" (click)="assign()">Asignar</button>
       <button type="button" class="btn btn-secondary" [disabled]="selected().size === 0 || busy()" (click)="unassign()">Quitar líder operativo</button>

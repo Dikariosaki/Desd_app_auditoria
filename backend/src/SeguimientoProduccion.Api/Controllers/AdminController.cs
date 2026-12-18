@@ -52,7 +52,8 @@ public sealed class AdminController(AuthenticationService authentication, Produc
             return Conflict(new { error = "Ese nombre de usuario ya existe." });
         var draft = new AppUser
         {
-            Username = request.Username.Trim(), Role = role, IsAdmin = false, IsActive = true
+            Username = request.Username.Trim(), Role = role, IsAdmin = false, IsActive = true,
+            FirstName = UserNames.Clean(request.FirstName), LastName = UserNames.Clean(request.LastName)
         };
         AppUser user;
         if (User.FindFirstValue("global_admin") == "true")
@@ -130,6 +131,73 @@ public sealed class AdminController(AuthenticationService authentication, Produc
         return Ok(new Application.Contracts.AssignmentImportSummary(created, errors.Count, errors));
     }
 
+    [HttpGet("users/names-template")]
+    public IActionResult UserNamesTemplate(UserNamesSpreadsheetReader reader) =>
+        File(reader.CreateTemplate(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "plantilla-nombres-usuarios.xlsx");
+
+    /// <summary>
+    /// Actualiza nombres y apellidos desde un Excel (USUARIO, NOMBRES, APELLIDOS). Solo cuentas que ya existen en la empresa;
+    /// no crea cuentas ni cambia rol, contraseña o estado. Cada fila es independiente.
+    /// </summary>
+    [HttpPost("users/import-names-excel")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(ProductionSpreadsheetReader.MaximumFileBytes + 1024 * 1024)]
+    public async Task<IActionResult> ImportUserNames(IFormFile? file, UserNamesSpreadsheetReader reader, [FromQuery] int? empresaId,
+        CancellationToken cancellationToken)
+    {
+        if (file is null || file.Length == 0) return BadRequest(new { error = "Selecciona un archivo .xlsx." });
+        if (!Path.GetExtension(file.FileName).Equals(".xlsx", StringComparison.OrdinalIgnoreCase))
+            return BadRequest(new { error = "Solo se admiten archivos .xlsx." });
+        if (file.Length > ProductionSpreadsheetReader.MaximumFileBytes)
+            return BadRequest(new { error = "El archivo supera el límite de 10 MB." });
+        var globalAdmin = User.FindFirstValue("global_admin") == "true";
+        if (globalAdmin ? empresaId is null or <= 0 : empresaId is not null)
+            return globalAdmin ? BadRequest(new { error = "Selecciona la empresa de los usuarios." }) : Forbid();
+        SpreadsheetParseResult<UserNamesRow> parsed;
+        try
+        {
+            await using var stream = file.OpenReadStream();
+            using var workbook = new ClosedXML.Excel.XLWorkbook(stream);
+            parsed = reader.Read(workbook);
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or InvalidDataException)
+        {
+            return BadRequest(new { error = "No se pudo leer el libro. Usa un archivo .xlsx válido." });
+        }
+        if (parsed.Errors.Count > 0) return UnprocessableEntity(new Application.Contracts.AssignmentImportSummary(0, parsed.Errors.Count, parsed.Errors));
+        if (parsed.Rows.Count == 0) return BadRequest(new { error = "La hoja no contiene filas de datos." });
+
+        var members = globalAdmin
+            ? await authentication.GetUsersForEmpresaAsync(empresaId!.Value, cancellationToken)
+            : await authentication.GetUsersAsync(cancellationToken);
+        var byUsername = members.GroupBy(member => member.Username.Trim(), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
+
+        var errors = new List<Application.Contracts.ImportRowError>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var updated = 0;
+        foreach (var row in parsed.Rows)
+        {
+            var username = row.Username.Trim();
+            var firstName = UserNames.Clean(row.FirstName);
+            var lastName = UserNames.Clean(row.LastName);
+            string? error = null;
+            if (row.HasFormula) error = "No se admiten fórmulas; pega los valores antes de cargar el archivo.";
+            else if (username.Length == 0) error = "El usuario es obligatorio.";
+            else if (firstName is null && lastName is null) error = "Escribe al menos NOMBRES o APELLIDOS.";
+            else if ((firstName?.Length ?? 0) > UserNames.MaxLength || (lastName?.Length ?? 0) > UserNames.MaxLength)
+                error = $"NOMBRES y APELLIDOS admiten hasta {UserNames.MaxLength} caracteres.";
+            else if (!seen.Add(username)) error = "El usuario está repetido en el archivo.";
+            else if (!byUsername.TryGetValue(username, out var target)) error = "Ese usuario no existe en la empresa.";
+            else if (target.IsSuperAdmin) error = "No se puede editar al administrador global.";
+            if (error is not null) { errors.Add(new(row.RowNumber, username, error)); continue; }
+
+            await authentication.SaveUserNamesAsync(byUsername[username].Id, firstName, lastName, cancellationToken);
+            updated++;
+        }
+        return Ok(new Application.Contracts.AssignmentImportSummary(updated, errors.Count, errors));
+    }
+
     [HttpPut("users/{id:int}")]
     public async Task<IActionResult> UpdateUser(int id, UserUpdateRequest request, CancellationToken cancellationToken)
     {
@@ -161,6 +229,8 @@ public sealed class AdminController(AuthenticationService authentication, Produc
         user.Role = role;
         user.IsAdmin = role == "admin";
         user.IsActive = request.IsActive;
+        user.FirstName = UserNames.Clean(request.FirstName);
+        user.LastName = UserNames.Clean(request.LastName);
         if (globalAdmin)
             await authentication.SaveUserForEmpresaAsync(user, request.EmpresaId!.Value, request.Password, cancellationToken);
         else
@@ -214,7 +284,8 @@ public sealed class AdminController(AuthenticationService authentication, Produc
 
     private static AdminUserResponse ToSafeUser(AppUser user) => new(user.Id, user.Username,
         user.Role, user.Role.Equals("admin", StringComparison.OrdinalIgnoreCase), user.IsActive, user.IsSuperAdmin,
-        DateTime.SpecifyKind(user.CreatedAt, DateTimeKind.Utc), DateTime.SpecifyKind(user.UpdatedAt, DateTimeKind.Utc));
+        DateTime.SpecifyKind(user.CreatedAt, DateTimeKind.Utc), DateTime.SpecifyKind(user.UpdatedAt, DateTimeKind.Utc),
+        user.FirstName, user.LastName, user.DisplayName);
 
     private static string? NormalizeRole(string value) => value.Trim().ToLowerInvariant() switch
     {

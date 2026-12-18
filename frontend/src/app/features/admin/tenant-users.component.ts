@@ -7,6 +7,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { catchError, forkJoin, map, of } from 'rxjs';
 import { ApiService } from '../../core/api.service';
 import { Company, ProjectUser } from '../../core/models';
+import { AssignmentExcelDialogComponent } from '../dashboard/assignment-excel-dialog.component';
 
 const roleLabels = {
   global: 'Administrador',
@@ -17,7 +18,7 @@ const roleLabels = {
 @Component({
   selector: 'app-tenant-users',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink, AssignmentExcelDialogComponent],
   templateUrl: './tenant-users.component.html',
   styleUrl: './tenant-users.component.scss',
 })
@@ -42,7 +43,7 @@ export class TenantUsersComponent {
     const query = this.query().trim().toLocaleLowerCase('es');
     const role = this.roleFilter();
     return this.users().filter(user => (project === null || user.empresaId === project)
-      && (!query || user.username.toLocaleLowerCase('es').includes(query))
+      && (!query || `${user.username} ${user.firstName ?? ''} ${user.lastName ?? ''}`.toLocaleLowerCase('es').includes(query))
       && (!role || this.roleKey(user) === role));
   });
   readonly pageCount = computed(() => Math.max(1, Math.ceil(this.filteredUsers().length / this.pageSize)));
@@ -57,10 +58,15 @@ export class TenantUsersComponent {
   readonly updating = signal(false);
   readonly error = signal('');
   readonly message = signal('');
+  readonly namesExcelOpen = signal(false);
   username = '';
+  firstName = '';
+  lastName = '';
   password = '';
   role = 'user';
   createEmpresaId = this.empresaId;
+  editFirstName = '';
+  editLastName = '';
   editUsername = '';
   editPassword = '';
   editRole = 'user';
@@ -112,10 +118,13 @@ export class TenantUsersComponent {
     this.saving.set(true);
     this.error.set('');
     this.message.set('');
-    this.api.createTenantUser({ username, password: this.password, role: this.role, empresaId: empresaId ?? undefined }).subscribe({
+    this.api.createTenantUser({ username, password: this.password, role: this.role, empresaId: empresaId ?? undefined,
+      firstName: this.firstName.trim() || undefined, lastName: this.lastName.trim() || undefined }).subscribe({
       next: user => {
         this.users.update(rows => [...rows, { ...user, empresaId }].sort((a, b) => a.username.localeCompare(b.username, 'es')));
         this.username = '';
+        this.firstName = '';
+        this.lastName = '';
         this.password = '';
         this.role = 'user';
         this.toast.success(isAdministrator ? 'Administrador creado.' : 'Usuario creado y vinculado al producto.');
@@ -128,6 +137,8 @@ export class TenantUsersComponent {
   edit(user: ProjectUser): void {
     this.editingUser.set(user);
     this.editUsername = user.username;
+    this.editFirstName = user.firstName ?? '';
+    this.editLastName = user.lastName ?? '';
     this.editRole = ['admin', 'encargado', 'manager'].includes(user.role.toLowerCase()) ? 'admin' : 'user';
     this.editIsActive = user.isActive;
     this.editPassword = '';
@@ -145,6 +156,8 @@ export class TenantUsersComponent {
       isActive: this.editIsActive,
       password: this.editPassword || undefined,
       empresaId: user.empresaId,
+      firstName: this.editFirstName.trim() || null,
+      lastName: this.editLastName.trim() || null,
     }).subscribe({
       next: () => {
         this.editingUser.set(null);
