@@ -29,8 +29,13 @@ internal static class InventorySql
                        OR CHARINDEX(@query, p.observations) > 0 OR CHARINDEX(@query, p.additional) > 0
                        OR CHARINDEX(@query, p.leader_name) > 0 THEN 1 ELSE 0 END AS RecordMatches, e.ResultId AS result_id, e.[Status] AS EvidenceStatus, e.RecordedAt AS recorded_at,
                    r.collection_id, r.created_at, p.work_started_at, p.work_completed_at,
-                   MAX(CASE WHEN e.[Status] = 'COMPLETED' THEN 0 ELSE 1 END) OVER (
-                       PARTITION BY COALESCE(NULLIF(TRIM(b.codigo), N''), N'Sin caja')) AS BoxPending, r.user_id AS result_user_id,
+                   -- Caja realizada: al menos un expediente con carga completa y ninguno con carga sin terminar.
+                   -- Un expediente sin archivo subido no la bloquea (la otra aplicación sube solo parte de cada caja).
+                   CASE WHEN MAX(CASE WHEN e.[Status] = 'COMPLETED' THEN 1 ELSE 0 END) OVER (
+                            PARTITION BY COALESCE(NULLIF(TRIM(b.codigo), N''), N'Sin caja')) = 0
+                          OR MAX(CASE WHEN e.[Status] IS NOT NULL AND e.[Status] <> 'COMPLETED' THEN 1 ELSE 0 END) OVER (
+                            PARTITION BY COALESCE(NULLIF(TRIM(b.codigo), N''), N'Sin caja')) = 1
+                        THEN 1 ELSE 0 END AS BoxPending, r.user_id AS result_user_id,
                    CASE WHEN e.ResultId IS NOT NULL AND r.id IS NOT NULL THEN 1 ELSE 0 END AS HasResult
             FROM dbo.production_record p
             JOIN dbo.production_box b ON b.id = p.box_id
