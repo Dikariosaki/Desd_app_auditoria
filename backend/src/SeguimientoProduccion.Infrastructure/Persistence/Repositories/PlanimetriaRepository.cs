@@ -86,7 +86,7 @@ public sealed class PlanimetriaRepository(ProductionDbContext db, TimeProvider c
             SELECT c.Code, MAX(p.pys_box) AS PysBox, CAST(MAX(CASE WHEN p.id IS NULL THEN 0 ELSE 1 END) AS bit) AS InPlanimetria,
                    COUNT(*) AS Files
             FROM (SELECT f.empresa_id, {FolderCode} {Ci} AS Code
-                  FROM dbo.result_file f
+                  FROM dbo.result_file_vigente f
                   JOIN dbo.[result] r ON r.id = f.result_id AND r.deleted_at IS NULL
                   WHERE f.empresa_id = @empresaId AND NULLIF({FolderCode}, N'') IS NOT NULL) c
             LEFT JOIN dbo.production_box b ON b.empresa_id = c.empresa_id AND b.codigo {Ci} = c.Code AND {HasRecords}
@@ -99,7 +99,7 @@ public sealed class PlanimetriaRepository(ProductionDbContext db, TimeProvider c
     public async Task<IReadOnlyList<string>> GetBoxFileNamesAsync(string code, CancellationToken cancellationToken) =>
         db.CurrentEmpresaId <= 0 ? [] : await db.Database.SqlQueryRaw<string>($"""
             SELECT CONVERT(nvarchar(500), f.filename) AS Value
-            FROM dbo.result_file f
+            FROM dbo.result_file_vigente f
             JOIN dbo.[result] r ON r.id = f.result_id AND r.deleted_at IS NULL
             WHERE f.empresa_id = @empresaId AND {FolderCode} {Ci} = @code
             """, Empresa, new SqlParameter("@code", SqlDbType.NVarChar, 50) { Value = code }).ToListAsync(cancellationToken);

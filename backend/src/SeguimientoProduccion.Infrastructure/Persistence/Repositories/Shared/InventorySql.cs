@@ -66,7 +66,7 @@ internal static class InventorySql
                 -- dbo.production_sync_evidence (paso 3), así que aquí basta la búsqueda por índice.
                 SELECT TOP (1) f.id AS FileId, f.filename AS FileName, f.pages AS Pages, latest.[status] AS AuditStatus
                 FROM dbo.production_file_link link
-                JOIN dbo.result_file f ON f.id = link.result_file_id AND f.empresa_id = entry.empresa_id AND f.result_id = entry.result_id
+                JOIN dbo.result_file_vigente f ON f.id = link.result_file_id AND f.empresa_id = entry.empresa_id AND f.result_id = entry.result_id
                 OUTER APPLY
                 (
                     SELECT TOP (1) s.[status]
@@ -84,7 +84,7 @@ internal static class InventorySql
                 SELECT CONVERT(int, COUNT(*)) AS PredictedPages
                 FROM dbo.result_page page
                 WHERE page.result_file_id = auditFile.FileId AND page.fallo = 0
-                  AND page.pagina BETWEEN 1 AND auditFile.Pages
+                  AND page.pagina >= 1
             ) predictions
             WHERE entry.RecordMatches = 1 OR entry.result_id IS NOT NULL
         ), DashboardScope AS

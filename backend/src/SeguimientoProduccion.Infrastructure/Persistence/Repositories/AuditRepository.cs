@@ -182,8 +182,12 @@ public sealed class AuditRepository(ProductionDbContext db) : IAuditRepository
         if (to is DateOnly end) results = results.Where(result => result.CreatedAt < end.AddDays(1).ToDateTime(TimeOnly.MinValue));
         if (!string.IsNullOrWhiteSpace(collectionId)) results = results.Where(result => result.CollectionId.Contains(collectionId));
         var collections = await results.CountAsync(cancellationToken);
-        var files = await db.AuditResultFiles.AsNoTracking().CountAsync(file => results.Any(result => result.Id == file.ResultId), cancellationToken);
-        var items = await db.AuditResultFiles.AsNoTracking()
+        // Los totales cuentan una sola copia de cada archivo por caja; el detalle por carga muestra todo lo subido.
+        var uniqueFiles = db.Database.IsRelational()
+            ? db.AuditResultFiles.FromSqlRaw("SELECT * FROM dbo.result_file_vigente AS v")
+            : db.AuditResultFiles;
+        var files = await uniqueFiles.AsNoTracking().CountAsync(file => results.Any(result => result.Id == file.ResultId), cancellationToken);
+        var items = await uniqueFiles.AsNoTracking()
             .Where(file => results.Any(result => result.Id == file.ResultId))
             .SumAsync(file => (int?)file.Pages, cancellationToken) ?? 0;
         var latestStatuses = await db.AuditResultStatuses.AsNoTracking()
@@ -191,12 +195,17 @@ public sealed class AuditRepository(ProductionDbContext db) : IAuditRepository
             .GroupBy(status => status.ResultId)
             .Select(group => group.OrderByDescending(status => status.LastUpdated).ThenByDescending(status => status.Id).First())
             .ToListAsync(cancellationToken);
-        var filesProcessed = latestStatuses.Sum(status => status.TotalFilesProcessed ?? 0);
-        var itemsProcessed = latestStatuses.Sum(status => status.TotalItemsProcessed);
+        var completedIds = latestStatuses.Where(status => status.Status == "COMPLETED").Select(status => status.ResultId).ToArray();
+        var processed = uniqueFiles.AsNoTracking()
+            .Where(file => results.Any(result => result.Id == file.ResultId) && completedIds.Contains(file.ResultId));
+        var filesProcessed = await processed.CountAsync(cancellationToken);
+        var itemsProcessed = await processed.SumAsync(file => (int?)file.Pages, cancellationToken) ?? 0;
         var predictedPages = await db.AuditResultPages.AsNoTracking()
-            .CountAsync(page => !page.Failed && results.Any(result => result.Id == page.File!.ResultId), cancellationToken);
+            .CountAsync(page => !page.Failed && uniqueFiles.Any(file => file.Id == page.ResultFileId
+                && results.Any(result => result.Id == file.ResultId)), cancellationToken);
         var duplicates = await db.AuditResultDuplicates.AsNoTracking()
-            .CountAsync(duplicate => results.Any(result => result.Id == duplicate.File!.ResultId), cancellationToken);
+            .CountAsync(duplicate => uniqueFiles.Any(file => file.Id == duplicate.ResultFileId
+                && results.Any(result => result.Id == file.ResultId)), cancellationToken);
         var failedCollections = latestStatuses.Count(status => status.Status == "FAILED");
         var activeCollections = latestStatuses.Count(status => status.Status != "FAILED" && status.Status != "COMPLETED");
 

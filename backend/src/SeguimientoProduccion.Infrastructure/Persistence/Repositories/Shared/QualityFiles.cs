@@ -51,12 +51,12 @@ internal sealed class QualityFiles(ProductionDbContext db)
                     SELECT r.RecordPk, link.result_file_id AS FileId, 1 AS Linked
                     FROM Requested r
                     JOIN dbo.production_file_link link ON link.record_id = r.RecordPk
-                    JOIN dbo.result_file lf ON lf.id = link.result_file_id
+                    JOIN dbo.result_file_vigente lf ON lf.id = link.result_file_id
                     WHERE {LinkedFileScope.Matches("lf", "link", "r.BoxCode")}
                     UNION ALL
                     SELECT r.RecordPk, f.id, 0
                     FROM Requested r
-                    JOIN dbo.result_file f ON f.empresa_id = @empresaId AND f.result_id = r.ResultId
+                    JOIN dbo.result_file_vigente f ON f.empresa_id = @empresaId AND f.result_id = r.ResultId
                     {AuditFileKeys.Sql}
                     WHERE NOT EXISTS (SELECT 1 FROM dbo.production_file_link l WHERE l.result_file_id = f.id)
                       AND TRIM(fileKey.Value) COLLATE Latin1_General_100_CI_AS = r.codigo COLLATE Latin1_General_100_CI_AS

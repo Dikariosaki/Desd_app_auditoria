@@ -135,7 +135,7 @@ public sealed class CoordinatorAndQualityTests
 
         var work = ProductionKpis.BuildQualityWorkMetrics(records, links, 20, null, null);
         Assert.Equal(new QualityWorkMetrics(AssignedBoxes: 1, AssignedFiles: 2, ProcessedBoxes: 1,
-            ProcessedFiles: 2, ProcessedImages: 14), work);
+            ProcessedFiles: 2, TotalImages: 14), work);
 
         var loads = ProductionKpis.BuildAnalystLoads(records, links, new Dictionary<int, string> { [20] = "ana" });
         var ana = loads.Single(load => load.UserId == 20);
@@ -253,9 +253,9 @@ public sealed class CoordinatorAndQualityTests
         var repository = new QualityRepository(db);
 
         Assert.Equal(new QualityWorkMetrics(AssignedBoxes: 1, AssignedFiles: 2, ProcessedBoxes: 1, ProcessedFiles: 2,
-            ProcessedImages: 15), await repository.GetQualityWorkMetricsAsync(QualityOneId, null, null, default));
+            TotalImages: 15), await repository.GetQualityWorkMetricsAsync(QualityOneId, null, null, default));
         Assert.Equal(new QualityWorkMetrics(AssignedBoxes: 1, AssignedFiles: 1, ProcessedBoxes: 0, ProcessedFiles: 0,
-            ProcessedImages: 0), await repository.GetQualityWorkMetricsAsync(QualityTwoId, null, null, default));
+            TotalImages: 0), await repository.GetQualityWorkMetricsAsync(QualityTwoId, null, null, default));
         Assert.Equal(new QualityWorkMetrics(0, 0, 0, 0, 0),
             await repository.GetQualityWorkMetricsAsync(QualityOneId, new DateOnly(2027, 1, 1), null, default));
     }
