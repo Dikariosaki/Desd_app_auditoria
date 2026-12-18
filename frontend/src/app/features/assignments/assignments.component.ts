@@ -56,7 +56,7 @@ export class AssignmentsComponent {
     const assigned = new Set((this.boxes() ?? []).flatMap(box => box.assignedUserIds));
     return this.recipients().filter(user => assigned.has(user.id));
   });
-  readonly names = computed(() => new Map(this.users().map(user => [user.id, user.username])));
+  readonly names = computed(() => new Map(this.users().map(user => [user.id, user.displayName || user.username])));
   readonly visible = computed(() => (this.boxes() ?? []).filter(box => {
     const text = this.query().trim().toLocaleLowerCase();
     if (text && !`${box.boxCode} ${box.leaders.join(' ')}`.toLocaleLowerCase().includes(text)) return false;

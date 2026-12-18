@@ -9,7 +9,8 @@ public sealed record TenantSelectionResponse(string SelectionToken, DateTimeOffs
 public sealed record TenantOption(int Id, string Codigo, string Nombre, string Role, string? NombreProducto = null);
 public sealed record LoginResponse(string AccessToken, DateTimeOffset ExpiresAt, SafeUser User, TenantOption? Empresa);
 public sealed record SafeUser(int Id, string Username, string Role, bool IsAdmin, bool IsActive, bool IsSuperAdmin = false);
-public sealed record AdminUserResponse(int Id, string Username, string Role, bool IsAdmin, bool IsActive, bool IsSuperAdmin, DateTime CreatedAt, DateTime UpdatedAt);
+public sealed record AdminUserResponse(int Id, string Username, string Role, bool IsAdmin, bool IsActive, bool IsSuperAdmin, DateTime CreatedAt, DateTime UpdatedAt,
+    string? FirstName = null, string? LastName = null, string? DisplayName = null);
 public sealed record EmpresaSaveRequest(
     [Required, StringLength(250)] string Nombre,
     [StringLength(250)] string? NombreProducto,
@@ -25,8 +26,12 @@ public sealed record UserCreateRequest(
     [Required(ErrorMessage = "El usuario es obligatorio."), StringLength(250, ErrorMessage = "El usuario admite hasta 250 caracteres.")] string Username,
     [Required(ErrorMessage = "La contraseña es obligatoria."), MinLength(12, ErrorMessage = "La contraseña debe tener al menos 12 caracteres.")] string Password,
     [Required(ErrorMessage = "Selecciona el rol en la empresa.")] string Role,
-    int? EmpresaId = null);
-public sealed record UserUpdateRequest([Required, StringLength(250)] string Username, [Required] string Role, bool IsActive, string? Password, int? EmpresaId = null);
+    int? EmpresaId = null,
+    [StringLength(100, ErrorMessage = "Los nombres admiten hasta 100 caracteres.")] string? FirstName = null,
+    [StringLength(100, ErrorMessage = "Los apellidos admiten hasta 100 caracteres.")] string? LastName = null);
+public sealed record UserUpdateRequest([Required, StringLength(250)] string Username, [Required] string Role, bool IsActive, string? Password, int? EmpresaId = null,
+    [StringLength(100, ErrorMessage = "Los nombres admiten hasta 100 caracteres.")] string? FirstName = null,
+    [StringLength(100, ErrorMessage = "Los apellidos admiten hasta 100 caracteres.")] string? LastName = null);
 public sealed record AddNoteRequest([Required] string Kind, string? Text);
 /// <summary>Faltante u observación de un ID que no está en el inventario.</summary>
 public sealed record AddMissingNoteRequest([Required, StringLength(250)] string Id, [Required] string Kind, string? Text);
@@ -67,5 +72,5 @@ public sealed record NoteResponse(long Id, string IdReference, long? RecordKey, 
 
 /// <summary>Consulta por ID: un expediente por cada caja que tiene ese ID.</summary>
 public sealed record RecordLookupResponse(bool Exists, IReadOnlyList<ProductionRecordResponse> Records, IReadOnlyList<NoteResponse> Notes);
-public sealed record PersonResponse(int Id, string Username, string Role);
+public sealed record PersonResponse(int Id, string Username, string Role, string? DisplayName = null);
 public sealed record CompanySettingsRequest([Range(0, int.MaxValue, ErrorMessage = "El DPI mínimo debe ser mayor o igual a 0.")] int? MinDpi);

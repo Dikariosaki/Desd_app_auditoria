@@ -161,7 +161,7 @@ export class CoordinatorQueuesComponent {
       });
   }
 
-  name(id: number): string { return this.people().find(person => person.id === id)?.username ?? `ID ${id}`; }
+  name(id: number): string { return this.people().find(person => person.id === id)?.displayName || this.people().find(person => person.id === id)?.username || `ID ${id}`; }
   names(ids: number[]): string { return ids.map(id => this.name(id)).join(', '); }
   boxState(box: CoordinatorBoxSummary): string { return box.state === 'pending' && box.firstOpenedAt ? 'open' : box.state; }
   boxUrl(box: string): string { return this.location.prepareExternalUrl(`/calidad/cajas/${encodeURIComponent(box)}`); }

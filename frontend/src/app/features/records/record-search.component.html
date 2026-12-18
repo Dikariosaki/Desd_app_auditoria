@@ -97,7 +97,7 @@
             <legend class="visually-hidden" id="record-filters-title">Filtros</legend>
             <div class="filter-grid">
               <div><label for="record-query">Buscar por texto o ID</label><input id="record-query" name="query" [(ngModel)]="query" autocomplete="off"></div>
-              <div *ngIf="canFilterPeople()"><label for="record-person">Persona</label><select id="record-person" name="userId" [(ngModel)]="selectedUserId"><option value="">Todas las personas permitidas</option><option *ngFor="let person of people()" [value]="person.id">{{ person.username }}</option></select></div>
+              <div *ngIf="canFilterPeople()"><label for="record-person">Persona</label><select id="record-person" name="userId" [(ngModel)]="selectedUserId"><option value="">Todas las personas permitidas</option><option *ngFor="let person of people()" [value]="person.id">{{ person.displayName || person.username }}</option></select></div>
               <div *ngIf="canFilterPeople()"><label for="inventory-assignment">Asignación</label><select id="inventory-assignment" name="assignmentState" [(ngModel)]="assignmentState"><option value="all">Todos los expedientes</option><option value="unassigned">Sin asignar</option><option value="assigned">Asignados</option></select></div>
               <div><label for="inventory-review">Revisión</label><select id="inventory-review" name="reviewState" [(ngModel)]="reviewState"><option value="all">Todos los estados</option><option value="pending">Pendientes de revisión</option><option value="reviewed">Revisados</option></select></div>
               <div><label for="record-from">Desde recepción</label><input id="record-from" name="from" type="date" [(ngModel)]="from"></div>

@@ -293,16 +293,25 @@ export class ApiService {
     return this.http.get<UserAccount[]>('/api/admin/users', { params: { empresaId } });
   }
   projectUsers(): Observable<ProjectUser[]> { return this.http.get<ProjectUser[]>('/api/admin/platform/users'); }
-  createTenantUser(input: { username: string; password: string; role: string; empresaId?: number }): Observable<UserAccount> {
+  createTenantUser(input: { username: string; password: string; role: string; empresaId?: number; firstName?: string; lastName?: string }): Observable<UserAccount> {
     return this.http.post<UserAccount>('/api/admin/users', input);
   }
-  updateTenantUser(id: number, input: { username: string; role: string; isActive: boolean; password?: string; empresaId: number }): Observable<UserAccount> {
+  updateTenantUser(id: number, input: { username: string; role: string; isActive: boolean; password?: string; empresaId: number; firstName?: string | null; lastName?: string | null }): Observable<UserAccount> {
     return this.http.put<UserAccount>(`/api/admin/users/${id}`, input);
   }
-  createUser(input: { username: string; password: string; role: string }): Observable<UserAccount> {
+  createUser(input: { username: string; password: string; role: string; firstName?: string; lastName?: string }): Observable<UserAccount> {
     return this.http.post<UserAccount>('/api/admin/users', input);
   }
-  updateUser(id: number, input: { username: string; role: string; isActive: boolean; password?: string }): Observable<UserAccount> {
+  userNamesTemplate(): Observable<Blob> {
+    return this.http.get('/api/admin/users/names-template', { responseType: 'blob' });
+  }
+  uploadUserNames(file: File, empresaId?: number | null): Observable<AssignmentImportSummary> {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    return this.http.post<AssignmentImportSummary>('/api/admin/users/import-names-excel', form,
+      empresaId ? { params: { empresaId } } : {});
+  }
+  updateUser(id: number, input: { username: string; role: string; isActive: boolean; password?: string; firstName?: string | null; lastName?: string | null }): Observable<UserAccount> {
     return this.http.put<UserAccount>(`/api/admin/users/${id}`, input);
   }
   leaderMappings(): Observable<LeaderMapping[]> { return this.http.get<LeaderMapping[]>('/api/admin/leader-mappings'); }

@@ -26,6 +26,8 @@
         </select>
       </div>
       <div class="field"><label for="new-tenant-username">Usuario</label><input id="new-tenant-username" name="username" [(ngModel)]="username" required maxlength="250" autocomplete="username"></div>
+      <div class="field"><label for="new-tenant-first-name">Nombres (opcional)</label><input id="new-tenant-first-name" name="firstName" [(ngModel)]="firstName" maxlength="100" autocomplete="off"></div>
+      <div class="field"><label for="new-tenant-last-name">Apellidos (opcional)</label><input id="new-tenant-last-name" name="lastName" [(ngModel)]="lastName" maxlength="100" autocomplete="off"></div>
       <div class="field">
         <label for="new-tenant-password">Contraseña inicial <span class="hint" id="new-password-length">(mín. 12 caracteres)</span></label>
         <input id="new-tenant-password" name="password" type="password" [(ngModel)]="password"
@@ -44,10 +46,13 @@
   <section class="users-section bento-card" *ngIf="!loading()" aria-labelledby="registered-users-title">
     <div class="section-heading">
       <h3 id="registered-users-title">Usuarios registrados</h3>
-      <button class="secondary" type="button" (click)="load()" [disabled]="saving() || updating()">Actualizar</button>
+      <div class="section-actions">
+        <button class="secondary" type="button" *ngIf="empresaId !== null" (click)="namesExcelOpen.set(true)" [disabled]="saving() || updating()">Actualizar nombres (Excel)</button>
+        <button class="secondary" type="button" (click)="load()" [disabled]="saving() || updating()">Actualizar</button>
+      </div>
     </div>
     <div class="directory-filters">
-      <label class="field">Buscar por usuario<input type="search" [ngModel]="query()" (ngModelChange)="query.set($event); page.set(1)"></label>
+      <label class="field">Buscar por nombre o cédula<input type="search" [ngModel]="query()" (ngModelChange)="query.set($event); page.set(1)"></label>
       <label class="field" *ngIf="empresaId === null">
         Filtrar por proyecto
         <select [ngModel]="projectFilter()" (ngModelChange)="projectFilter.set($event); page.set(1)">
@@ -69,7 +74,7 @@
         <tbody>
           <ng-container *ngFor="let user of visibleUsers()">
             <tr>
-              <th scope="row">{{ user.username }}</th>
+              <th scope="row">{{ user.displayName || user.username }}</th>
               <td>
                 <ng-container *ngIf="user.empresaId !== null && companiesById().get(user.empresaId) as project; else noProject">
                   {{ projectLabel(project) }}<span class="hint" *ngIf="!project.isActive"> · Inactivo</span>
@@ -84,7 +89,9 @@
             <tr *ngIf="editingUser() === user">
               <td colspan="5">
                 <form class="edit-user-form" #editForm="ngForm" (ngSubmit)="save(user)">
-                  <h4>Editar {{ user.username }}</h4>
+                  <h4>Editar {{ user.displayName || user.username }}</h4>
+                  <div class="field"><label for="edit-first-name">Nombres (opcional)</label><input id="edit-first-name" name="editFirstName" [(ngModel)]="editFirstName" maxlength="100" autocomplete="off"></div>
+                  <div class="field"><label for="edit-last-name">Apellidos (opcional)</label><input id="edit-last-name" name="editLastName" [(ngModel)]="editLastName" maxlength="100" autocomplete="off"></div>
                   <div class="field"><label for="edit-username">Usuario</label><input id="edit-username" name="editUsername" [(ngModel)]="editUsername" required maxlength="250" autocomplete="username"></div>
                   <div class="field"><label for="edit-password">Nueva contraseña</label><input id="edit-password" name="editPassword" type="password" [(ngModel)]="editPassword" minlength="12" autocomplete="new-password" aria-describedby="edit-password-hint"><span id="edit-password-hint" class="hint">Mín. 12 caracteres. Déjala vacía para conservar la actual.</span></div>
                   <div class="field"><label for="edit-role">Rol en el producto</label><select id="edit-role" name="editRole" [(ngModel)]="editRole"><option value="admin">Líder operativo</option><option value="user">Digitalizador</option></select></div>
@@ -110,4 +117,6 @@
     </footer>
     <p class="empty-state" *ngIf="usersLoaded() && !visibleUsers().length">No hay usuarios para mostrar.</p>
   </section>
+  <app-assignment-excel-dialog *ngIf="empresaId !== null" kind="names" [empresaId]="empresaId" [open]="namesExcelOpen()"
+    (closed)="namesExcelOpen.set(false)" (imported)="load()" />
 </section>

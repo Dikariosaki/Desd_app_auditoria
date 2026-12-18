@@ -160,7 +160,8 @@ export class RecordSearchComponent implements OnInit {
   personName(id: number | null): string {
     if (id === null) return 'Sin asignar';
     if (id === this.user()?.id) return this.user()?.username ?? `Cuenta ${id}`;
-    return this.people().find(person => person.id === id)?.username ?? `Cuenta ${id}`;
+    const person = this.people().find(item => item.id === id);
+    return person?.displayName || person?.username || `Cuenta ${id}`;
   }
 
   private errorText(error: HttpErrorResponse, fallback: string): string {

@@ -70,7 +70,8 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
         var names = ids.Length == 0 ? new Dictionary<int, string>() : await (from membership in db.EmpresaUsuarios.AsNoTracking()
             join user in db.Users.AsNoTracking() on membership.UserId equals user.Id
             where membership.EmpresaId == db.CurrentEmpresaId && membership.IsActive && user.IsActive && ids.Contains(user.Id)
-            select new { user.Id, user.Username }).ToDictionaryAsync(item => item.Id, item => item.Username, cancellationToken);
+            select new { user.Id, user.Username, user.FirstName, user.LastName })
+            .ToDictionaryAsync(item => item.Id, item => UserNames.Display(item.Username, item.FirstName, item.LastName), cancellationToken);
         return new ProductionAssignmentPage(records.Select(entry => new ProductionAssignmentRow(entry.RecordId, entry.Id, entry.LeaderName,
             entry.AssignedUserId, entry.AssignedUserId is int id ? names.GetValueOrDefault(id) : null,
             entry.Status, entry.ImportedAt, entry.WorkStartedAt is not null || entry.WorkCompletedAt is not null,
@@ -316,10 +317,11 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
         var members = await (from membership in db.EmpresaUsuarios.AsNoTracking()
             join user in db.Users.AsNoTracking() on membership.UserId equals user.Id
             where membership.EmpresaId == db.CurrentEmpresaId && membership.IsActive && user.IsActive && !user.IsSuperAdmin
-            select new { user.Id, user.Username, membership.Role }).ToListAsync(cancellationToken);
+            select new { user.Id, user.Username, user.FirstName, user.LastName, membership.Role }).ToListAsync(cancellationToken);
         return members.Where(member => RoleNames.IsAdministrator(member.Role))
             .OrderBy(member => member.Username, StringComparer.OrdinalIgnoreCase)
-            .Select(member => new CoordinatorOption(member.Id, member.Username)).ToArray();
+            .Select(member => new CoordinatorOption(member.Id, member.Username,
+                UserNames.Display(member.Username, member.FirstName, member.LastName))).ToArray();
     }
 
     public async Task<IReadOnlyList<CoordinatorBoxAssignment>> GetCoordinatorBoxAssignmentsAsync(
@@ -359,7 +361,7 @@ public sealed class AssignmentRepository(ProductionDbContext db) : IAssignmentRe
             .Select(box => box.CoordinatorUserId!.Value)).Distinct().ToArray();
         var names = coordinatorIds.Length == 0 ? new Dictionary<int, string>()
             : await db.Users.IgnoreQueryFilters().AsNoTracking().Where(user => coordinatorIds.Contains(user.Id))
-                .ToDictionaryAsync(user => user.Id, user => user.Username, cancellationToken);
+                .ToDictionaryAsync(user => user.Id, user => user.DisplayName, cancellationToken);
         var boxes = rows.GroupBy(row => row.ProcessingBox.Trim(), StringComparer.OrdinalIgnoreCase).Select(group =>
         {
             var items = group.ToArray();

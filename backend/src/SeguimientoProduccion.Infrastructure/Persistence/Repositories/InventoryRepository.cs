@@ -102,7 +102,9 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
                    OR (@reviewState = N'pending' AND (Pages = 0 OR Predicted < Pages))
                 GROUP BY BoxCode
             )
-            SELECT b.*, b.Pages AS Items, COALESCE(u.username, N'Usuario no disponible') AS Username
+            SELECT b.*, b.Pages AS Items, COALESCE(CASE WHEN LEN(LTRIM(RTRIM(CONCAT(u.nombres, N' ', u.apellidos)))) = 0 THEN u.username
+                                  ELSE CONCAT(LTRIM(RTRIM(CONCAT(u.nombres, N' ', u.apellidos))), N' (', u.username, N')') END,
+                              N'Usuario no disponible') AS Username
             INTO #production_activity
             FROM Boxes b LEFT JOIN dbo.[user] u ON u.id = b.UserId
             WHERE @loadStatus IS NULL OR b.Status = @loadStatus OR (@loadStatus = N'NOT_COMPLETED' AND b.Status <> 'COMPLETED');
@@ -129,7 +131,9 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
                    COALESCE(SUM(CONVERT(bigint, PredictedPages)), 0) AS PredictedPages,
                    COALESCE(SUM(CONVERT(bigint, Duplicates)), 0) AS DuplicateItems,
                    (SELECT COUNT(*) FROM People) AS PeopleTotal,
-                   JSON_QUERY(COALESCE((SELECT p.assigned_user_id AS UserId, COALESCE(u.username, CONCAT(N'Cuenta ', p.assigned_user_id)) AS Person,
+                   JSON_QUERY(COALESCE((SELECT p.assigned_user_id AS UserId, COALESCE(CASE WHEN LEN(LTRIM(RTRIM(CONCAT(u.nombres, N' ', u.apellidos)))) = 0 THEN u.username
+                                  ELSE CONCAT(LTRIM(RTRIM(CONCAT(u.nombres, N' ', u.apellidos))), N' (', u.username, N')') END,
+                              CONCAT(N'Cuenta ', p.assigned_user_id)) AS Person,
                                       p.AssignedFiles, p.AttendedFiles, p.PendingFiles, p.PendingPages, p.UnknownPageFiles, p.Loads
                                FROM People p LEFT JOIN dbo.[user] u ON u.id = p.assigned_user_id
                                ORDER BY p.PendingFiles DESC, p.assigned_user_id
@@ -201,7 +205,11 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
                 UNION ALL
                 -- La asignación puede preceder al primer expediente. Contar la caja una sola vez.
                 SELECT TRIM(b.codigo), 0, 0, 0, 0, 0, CAST(0 AS bit), 0,
-                       b.pys_box, b.leader_name, coordinator.username, assignee.username
+                       b.pys_box, b.leader_name,
+                       CASE WHEN LEN(LTRIM(RTRIM(CONCAT(coordinator.nombres, N' ', coordinator.apellidos)))) = 0 THEN coordinator.username
+                            ELSE CONCAT(LTRIM(RTRIM(CONCAT(coordinator.nombres, N' ', coordinator.apellidos))), N' (', coordinator.username, N')') END,
+                       CASE WHEN LEN(LTRIM(RTRIM(CONCAT(assignee.nombres, N' ', assignee.apellidos)))) = 0 THEN assignee.username
+                            ELSE CONCAT(LTRIM(RTRIM(CONCAT(assignee.nombres, N' ', assignee.apellidos))), N' (', assignee.username, N')') END
                 FROM dbo.production_box b
                 LEFT JOIN dbo.[user] coordinator ON coordinator.id = b.coordinator_user_id
                 LEFT JOIN dbo.[user] assignee ON assignee.id = b.assigned_user_id
@@ -219,7 +227,9 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
                        OR CHARINDEX(@boxSearch, b.pys_box COLLATE Latin1_General_100_CI_AS) > 0)
                   AND (@query IS NULL OR CHARINDEX(@query, b.codigo) > 0 OR CHARINDEX(@query, b.pys_box) > 0
                        OR CHARINDEX(@query, b.leader_name) > 0 OR CHARINDEX(@query, coordinator.username) > 0
-                       OR CHARINDEX(@query, assignee.username) > 0)
+                       OR CHARINDEX(@query, assignee.username) > 0
+                       OR CHARINDEX(@query, CONCAT(coordinator.nombres, N' ', coordinator.apellidos)) > 0
+                       OR CHARINDEX(@query, CONCAT(assignee.nombres, N' ', assignee.apellidos)) > 0)
             )
             SELECT ProcessingBoxKey AS ProcessingBox, FileCount, UnassignedFiles, PendingFiles, PendingPages, UnknownPageFiles,
                    PysBox, LeaderName, CoordinatorName, AssignedUsername,
@@ -293,7 +303,9 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
                    COALESCE(p.reception_date_raw, CONVERT(nvarchar(10), p.reception_date, 103), N'') AS ReceptionDate,
                    p.series_or_subseries AS Series, p.storage_unit AS StorageUnit,
                    p.record_type AS RecordType, p.record_number AS RecordNumber, p.observations AS Observations,
-                   p.additional AS Additional, p.leader_name AS Leader, u.username AS AssignedTo,
+                   p.additional AS Additional, p.leader_name AS Leader,
+                   CASE WHEN LEN(LTRIM(RTRIM(CONCAT(u.nombres, N' ', u.apellidos)))) = 0 THEN u.username
+                        ELSE CONCAT(LTRIM(RTRIM(CONCAT(u.nombres, N' ', u.apellidos))), N' (', u.username, N')') END AS AssignedTo,
                    entry.result_id AS ResultId, entry.collection_id AS CollectionId, entry.EvidenceStatus AS LoadStatus,
                    f.filename AS FileName, f.file_path AS FilePath, f.source AS Source, f.pages AS Pages,
                    f.size_bytes AS SizeBytes, f.created_at AS FileCreatedAt, f.file_format AS FileFormat,
@@ -368,8 +380,11 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
             command.CommandText = """
                 DECLARE @boxId int, @leader nvarchar(250), @digitizer nvarchar(250);
                 SELECT @boxId = b.id,
-                       @leader = COALESCE(NULLIF(b.leader_name, N''), lu.username, N''),
-                       @digitizer = COALESCE(du.username, N'')
+                       @leader = COALESCE(NULLIF(b.leader_name, N''),
+                           CASE WHEN LEN(LTRIM(RTRIM(CONCAT(lu.nombres, N' ', lu.apellidos)))) = 0 THEN lu.username
+                                ELSE CONCAT(LTRIM(RTRIM(CONCAT(lu.nombres, N' ', lu.apellidos))), N' (', lu.username, N')') END, N''),
+                       @digitizer = COALESCE(CASE WHEN LEN(LTRIM(RTRIM(CONCAT(du.nombres, N' ', du.apellidos)))) = 0 THEN du.username
+                                ELSE CONCAT(LTRIM(RTRIM(CONCAT(du.nombres, N' ', du.apellidos))), N' (', du.username, N')') END, N'')
                 FROM dbo.production_box b
                 LEFT JOIN dbo.[user] lu ON lu.id = b.coordinator_user_id
                 LEFT JOIN dbo.[user] du ON du.id = b.assigned_user_id

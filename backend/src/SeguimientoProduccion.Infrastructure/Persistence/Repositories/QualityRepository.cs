@@ -283,7 +283,7 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
         var actorIds = records.SelectMany(record => new[] { record.WorkOpenedByUserId, record.AssignedUserId, record.WorkCompletedByUserId })
             .Where(id => id is not null).Select(id => id!.Value).Distinct().ToArray();
         var usernames = actorIds.Length == 0 ? new Dictionary<int, string>() : await db.Users.IgnoreQueryFilters()
-            .Where(user => actorIds.Contains(user.Id)).ToDictionaryAsync(user => user.Id, user => user.Username, cancellationToken);
+            .Where(user => actorIds.Contains(user.Id)).ToDictionaryAsync(user => user.Id, user => user.DisplayName, cancellationToken);
         var validator = new QualityValidationService();
         var result = new List<QualityRecordValidation>(records.Count);
         // Archivos de todos los expedientes en una sola consulta (antes una o dos por expediente).

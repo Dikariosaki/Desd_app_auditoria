@@ -38,7 +38,7 @@
           <mat-select appSearchableSelect panelClass="dashboard-filter-panel" aria-label="Filtrar por responsable" placeholder="Responsable: todos"
             [ngModel]="responsible()" (ngModelChange)="responsible.set($event)">
             <mat-option value="">Responsable: todos</mat-option>
-            @for (user of responsibleOptions(); track user.id) { <mat-option [value]="user.id.toString()">{{ user.username }}</mat-option> }
+            @for (user of responsibleOptions(); track user.id) { <mat-option [value]="user.id.toString()">{{ user.displayName || user.username }}</mat-option> }
           </mat-select>
         </mat-form-field>
       </div>
@@ -105,7 +105,7 @@
           <mat-select appSearchableSelect panelClass="dashboard-filter-panel" aria-label="Digitalizador" placeholder="Asignar a…"
             [ngModel]="target()" (ngModelChange)="target.set($event)" [disabled]="busy()">
             <mat-option value="">Selecciona un digitalizador</mat-option>
-            @for (user of recipients(); track user.id) { <mat-option [value]="user.id.toString()">{{ user.username }}</mat-option> }
+            @for (user of recipients(); track user.id) { <mat-option [value]="user.id.toString()">{{ user.displayName || user.username }}</mat-option> }
           </mat-select>
         </mat-form-field>
       </div>
