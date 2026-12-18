@@ -53,7 +53,7 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
             SELECT f.empresa_id AS EmpresaId, f.id AS FileId, f.result_id AS ResultId,
                    TRY_CONVERT(bigint, f.pages) AS Pages, fileKey.Value AS RecordKey, f.carpeta
             INTO #CoordinatorFiles
-            FROM dbo.result_file f
+            FROM dbo.result_file_vigente f
             {AuditFileKeys.Sql}
             WHERE f.empresa_id = @empresaId
               AND (f.result_id IN (SELECT ResultId FROM #CoordinatorEvidence)

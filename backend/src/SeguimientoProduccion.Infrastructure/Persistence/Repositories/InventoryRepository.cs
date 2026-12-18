@@ -43,12 +43,14 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
                    f.id AS FileId, COALESCE(f.pages, 0) AS Pages
             INTO #production_files
             FROM Loads r
-            LEFT JOIN dbo.result_file f ON f.result_id = r.id AND f.empresa_id = @empresaId
+            LEFT JOIN dbo.result_file_vigente f ON f.result_id = r.id AND f.empresa_id = @empresaId
             CROSS APPLY (SELECT UPPER(TRIM(f.carpeta)) AS name) rawFolder
             CROSS APPLY (SELECT COALESCE(NULLIF(CASE WHEN LEFT(rawFolder.name, 5) = N'CAJA '
                                 THEN TRIM(SUBSTRING(rawFolder.name, 6, 50)) ELSE rawFolder.name END, N''),
                                 LEFT(r.RunKey, CHARINDEX(N'_', r.RunKey + N'_') - 1)) COLLATE Latin1_General_100_CI_AS AS BoxCode) folder
             WHERE (@collectionId IS NULL OR CHARINDEX(@collectionId, r.collection_id) > 0)
+              -- Una carga cuyos archivos están todos repetidos en otra más completa no se muestra.
+              AND (f.id IS NOT NULL OR NOT EXISTS (SELECT 1 FROM dbo.result_file x WHERE x.result_id = r.id AND x.empresa_id = @empresaId))
               AND (
                   EXISTS (SELECT 1 FROM #production_scope sc WHERE sc.FileId = f.id)
                   OR (f.id IS NULL AND EXISTS (SELECT 1 FROM #production_scope sc WHERE sc.result_id = r.id))
@@ -78,11 +80,11 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
             WITH FileProgress AS (
                 SELECT f.*, p.Processed, p.Predicted,
                        (SELECT COUNT(*) FROM dbo.result_duplicate d WHERE d.result_file_id = f.FileId) AS Duplicates,
-                       CASE WHEN f.Pages > 0 AND p.Processed = f.Pages THEN 1 ELSE 0 END AS Done
+                       CASE WHEN f.Pages > 0 AND p.Processed >= f.Pages THEN 1 ELSE 0 END AS Done
                 FROM #production_files f
                 CROSS APPLY (
                     SELECT COUNT(*) AS Processed, COUNT(CASE WHEN pg.fallo = 0 THEN 1 END) AS Predicted
-                    FROM dbo.result_page pg WHERE pg.result_file_id = f.FileId AND pg.pagina BETWEEN 1 AND f.Pages
+                    FROM dbo.result_page pg WHERE pg.result_file_id = f.FileId AND pg.pagina >= 1
                 ) p
             ), Boxes AS (
                 SELECT MIN(ResultId) AS ResultId, BoxCode AS CollectionId, MIN(created_at) AS CreatedAt,
@@ -90,7 +92,7 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
                        SUM(Pages) AS Pages, SUM(Processed) AS ItemsProcessed, SUM(Predicted) AS PredictedPages,
                        SUM(Duplicates) AS Duplicates,
                        CASE WHEN MAX(CASE WHEN LoadStatus = 'UPLOADING' THEN 1 ELSE 0 END) = 1 THEN 'UPLOADING'
-                            WHEN MIN(Done) = 1 AND SUM(Predicted) = SUM(Pages) THEN 'COMPLETED'
+                            WHEN MIN(Done) = 1 AND SUM(Predicted) >= SUM(Pages) THEN 'COMPLETED'
                             WHEN MAX(CASE WHEN LoadStatus = 'FAILED' AND (Done = 0 OR Predicted < Pages) THEN 1 ELSE 0 END) = 1
                                  OR SUM(Predicted) < SUM(Processed) THEN 'FAILED'
                             WHEN SUM(Processed) > 0 OR MAX(CASE WHEN LoadStatus = 'RUNNING' THEN 1 ELSE 0 END) = 1 THEN 'RUNNING'
@@ -98,7 +100,7 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
                 FROM FileProgress
                 WHERE @reviewState = N'all' OR (@reviewState = N'reviewed' AND Pages > 0 AND Predicted = Pages)
                    OR (@reviewState = N'pending' AND (Pages = 0 OR Predicted < Pages))
-                GROUP BY RunKey, BoxCode
+                GROUP BY BoxCode
             )
             SELECT b.*, b.Pages AS Items, COALESCE(u.username, N'Usuario no disponible') AS Username
             INTO #production_activity
@@ -384,12 +386,11 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
                 SELECT CAST(CASE WHEN @boxId IS NULL THEN 0 ELSE 1 END AS bit);
 
                 WITH Archivos AS (
-                    SELECT f.id, f.filename, f.file_path,
-                           ROW_NUMBER() OVER (PARTITION BY f.filename ORDER BY f.id DESC) AS posicion
-                    FROM dbo.result_file f
-                    JOIN dbo.[result] rs ON rs.id = f.result_id AND rs.deleted_at IS NULL
-                    JOIN dbo.result_status s ON s.result_id = rs.id AND s.[status] = 'COMPLETED'
-                    WHERE @boxId IS NOT NULL AND f.empresa_id = @empresaId AND f.carpeta IN (@box, N'CAJA ' + @box)
+                    SELECT f.id, f.filename, f.file_path
+                    FROM dbo.result_file_vigente f
+                    JOIN dbo.result_status s ON s.result_id = f.result_id AND s.[status] = 'COMPLETED'
+                    WHERE @boxId IS NOT NULL AND f.empresa_id = @empresaId
+                      AND f.BoxKey = @box COLLATE Latin1_General_100_CI_AS
                 )
                 SELECT @leader, @digitizer, CONVERT(nvarchar(500), a.filename), CONVERT(int, p.pagina),
                        CONVERT(float, m.confianza), m.clase, m.modelo, CONVERT(float, p.tiempo_inferencia),
@@ -404,7 +405,7 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
                     (4, 'legibility', p.conf_legibilidad, CASE WHEN p.es_ilegible = 1 THEN N'no legible' ELSE N'legible' END),
                     (5, 'blanco', p.conf_blanco, CASE WHEN p.es_blanco = 1 THEN N'blanco' ELSE N'con contenido' END)
                 ) m(orden, modelo, confianza, clase)
-                WHERE a.posicion = 1 AND m.confianza > e.nivel_confianza
+                WHERE m.confianza > e.nivel_confianza
                 ORDER BY a.filename, p.pagina, m.orden;
                 """;
             command.Parameters.Add(new SqlParameter("@empresaId", SqlDbType.Int) { Value = db.CurrentEmpresaId });

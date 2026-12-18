@@ -61,10 +61,10 @@ internal static class BoxLoadTracking
                              AND (s.total_files IS NULL OR s.total_files_processed >= s.total_files)
                              AND (s.total_items_expected IS NULL OR s.total_items_processed >= s.total_items_expected)
                              AND (SELECT COUNT(*) FROM dbo.result_page pg WHERE pg.result_file_id = f.id
-                                  AND pg.pagina BETWEEN 1 AND f.pages AND pg.fallo = 0) = f.pages
+                                  AND pg.pagina >= 1 AND pg.fallo = 0) >= f.pages
                         THEN 1 ELSE 0 END AS done
             FROM Links l
-            JOIN dbo.result_file f ON f.id = l.result_file_id AND f.empresa_id = l.empresa_id
+            JOIN dbo.result_file_vigente f ON f.id = l.result_file_id AND f.empresa_id = l.empresa_id
             JOIN dbo.[result] rs ON rs.id = f.result_id AND rs.empresa_id = l.empresa_id AND rs.deleted_at IS NULL
             LEFT JOIN dbo.result_status s ON s.result_id = rs.id AND s.empresa_id = rs.empresa_id
         )

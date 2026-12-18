@@ -66,13 +66,13 @@ internal sealed class CoordinatorData(ProductionDbContext db)
                 FROM OPENJSON(@records) WITH (RecordId bigint '$.r') requested
                 JOIN dbo.production_record pr ON pr.empresa_id = @empresaId AND pr.id = requested.RecordId
                 JOIN dbo.production_file_link link ON link.record_id = pr.id
-                JOIN dbo.result_file f ON f.id = link.result_file_id
+                JOIN dbo.result_file_vigente f ON f.id = link.result_file_id
                 JOIN dbo.production_box pb ON pb.id = pr.box_id
                 WHERE {LinkedFileScope.Matches("f", "link", "pb.codigo")}
                 UNION ALL
                 SELECT requested.RecordId, f.id, TRY_CONVERT(bigint, f.pages)
                 FROM OPENJSON(@records) WITH (RecordId bigint '$.r', Code nvarchar(250) '$.c', ResultId int '$.s') requested
-                JOIN dbo.result_file f ON f.empresa_id = @empresaId AND f.result_id = requested.ResultId
+                JOIN dbo.result_file_vigente f ON f.empresa_id = @empresaId AND f.result_id = requested.ResultId
                 {AuditFileKeys.Sql}
                 WHERE TRIM(fileKey.Value) COLLATE Latin1_General_100_CI_AS = requested.Code COLLATE Latin1_General_100_CI_AS
                   AND NOT EXISTS (SELECT 1 FROM dbo.production_file_link link WHERE link.result_file_id = f.id)

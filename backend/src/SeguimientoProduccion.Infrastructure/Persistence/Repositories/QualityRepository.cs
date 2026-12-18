@@ -124,7 +124,7 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
                    CASE WHEN EXISTS (SELECT 1 FROM dbo.production_file_link link
                        WHERE link.result_file_id = f.id) THEN 1 ELSE 0 END AS HasLink
             INTO #result_files
-            FROM dbo.result_file f
+            FROM dbo.result_file_vigente f
             {AuditFileKeys.Sql}
             WHERE f.empresa_id = @empresaId AND f.result_id IN (SELECT ResultId FROM #own_results);
 
@@ -133,7 +133,7 @@ public sealed class QualityRepository(ProductionDbContext db) : IQualityReposito
             INTO #own_files
             FROM #own_records record
             JOIN dbo.production_file_link link ON link.record_id = record.record_pk
-            JOIN dbo.result_file f ON f.id = link.result_file_id
+            JOIN dbo.result_file_vigente f ON f.id = link.result_file_id
             WHERE {LinkedFileScope.Matches("f", "link", "record.processing_box")}
             UNION ALL
             SELECT record.id, record.assigned_user_id, record.assigned_at, record.work_completed_at,
