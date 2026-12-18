@@ -111,7 +111,7 @@ BEGIN
     ORDER BY m.Orden;
 END;
 GO
-IF OBJECT_DEFINITION(OBJECT_ID(N'dbo.sp_resumen_lideres_operativos')) NOT LIKE N'%22[_]sp[_]lideres[_]operativos%'
-    THROW 52200, N'22_sp_lideres_operativos: el procedimiento no quedo en la version nueva.', 1;
-PRINT N'22_sp_lideres_operativos aplicado.';
+IF OBJECT_DEFINITION(OBJECT_ID(N'dbo.sp_resumen_lideres_operativos')) NOT LIKE N'%26[_]lideres[_]cajas[_]realizadas%'
+    THROW 52200, N'26_lideres_cajas_realizadas: el procedimiento no quedo en la version nueva.', 1;
+PRINT N'26_lideres_cajas_realizadas aplicado.';
 GO
