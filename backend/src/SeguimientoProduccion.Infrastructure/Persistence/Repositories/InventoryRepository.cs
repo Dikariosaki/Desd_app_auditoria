@@ -308,14 +308,27 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
     public async Task<NasTotals> GetNasTotalsAsync(CancellationToken cancellationToken)
     {
         if (!db.Database.IsRelational()) return new(0, 0, 0);
-        var rows = await db.Database.SqlQueryRaw<NasTotals>(NasFilesCte + """
-
-            SELECT (SELECT CONVERT(int, COUNT(DISTINCT BOX_KEY)) FROM dbo.NAS_BOX WHERE ACTIVO = 1) AS Boxes,
+        // Solo cajas de la planimetría (las del NAS que no están en ella no cuentan), para que el dashboard coincida con el reporte de cajas.
+        var rows = await db.Database.SqlQueryRaw<NasTotals>("""
+            WITH Planimetria AS (
+                SELECT DISTINCT TRIM(archivo_central) COLLATE Latin1_General_100_CI_AS AS BoxKey
+                FROM dbo.planimetria WHERE empresa_id = @empresaId
+            ),
+            Archivos AS (
+                SELECT b.BOX_KEY, f.FILE_NAME, MAX(COALESCE(f.PAGES, 0)) AS Pages
+                FROM dbo.NAS_FILE f
+                JOIN dbo.NAS_BOX b ON b.NAS_BOX_ID = f.NAS_BOX_ID
+                WHERE f.ACTIVO = 1 AND b.ACTIVO = 1
+                  AND b.BOX_KEY COLLATE Latin1_General_100_CI_AS IN (SELECT BoxKey FROM Planimetria)
+                GROUP BY b.BOX_KEY, f.FILE_NAME
+            )
+            SELECT (SELECT CONVERT(int, COUNT(DISTINCT n.BOX_KEY)) FROM dbo.NAS_BOX n
+                    WHERE n.ACTIVO = 1 AND n.BOX_KEY COLLATE Latin1_General_100_CI_AS IN (SELECT BoxKey FROM Planimetria)) AS Boxes,
                    CONVERT(int, COUNT(*)) AS Files,
                    CONVERT(bigint, COALESCE(SUM(CONVERT(bigint, Pages)), 0)) AS Pages,
-                   (SELECT CONVERT(int, COUNT(DISTINCT BOX_KEY)) FROM dbo.NAS_BOX WHERE ACTIVO = 1) AS BoxesInPlanimetria
+                   CONVERT(int, 0) AS BoxesInPlanimetria
             FROM Archivos
-            """).ToListAsync(cancellationToken);
+            """, new SqlParameter("@empresaId", SqlDbType.Int) { Value = db.CurrentEmpresaId }).ToListAsync(cancellationToken);
         return rows.Single();
     }
 
@@ -328,6 +341,38 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
             FROM Archivos GROUP BY BOX_KEY
             """).ToListAsync(cancellationToken);
         return rows.ToDictionary(row => row.BoxKey.Trim(), StringComparer.OrdinalIgnoreCase);
+    }
+
+    public async Task<IReadOnlyDictionary<int, NasLeaderTotal>> GetNasLeaderTotalsAsync(CancellationToken cancellationToken)
+    {
+        if (!db.Database.IsRelational() || db.CurrentEmpresaId <= 0) return new Dictionary<int, NasLeaderTotal>();
+        var rows = await db.Database.SqlQueryRaw<NasLeaderTotal>("""
+            WITH Planimetria AS (
+                SELECT DISTINCT TRIM(archivo_central) COLLATE Latin1_General_100_CI_AS AS BoxKey
+                FROM dbo.planimetria WHERE empresa_id = @empresaId
+            ),
+            Archivos AS (
+                SELECT b.BOX_KEY, f.FILE_NAME, MAX(COALESCE(f.PAGES, 0)) AS Pages
+                FROM dbo.NAS_FILE f
+                JOIN dbo.NAS_BOX b ON b.NAS_BOX_ID = f.NAS_BOX_ID
+                WHERE f.ACTIVO = 1 AND b.ACTIVO = 1
+                  AND b.BOX_KEY COLLATE Latin1_General_100_CI_AS IN (SELECT BoxKey FROM Planimetria)
+                GROUP BY b.BOX_KEY, f.FILE_NAME
+            ),
+            PorCaja AS (
+                SELECT BOX_KEY, COUNT(*) AS Files, SUM(CONVERT(bigint, Pages)) AS Pages FROM Archivos GROUP BY BOX_KEY
+            )
+            SELECT pb.coordinator_user_id AS UserId, CONVERT(int, COUNT(DISTINCT pb.id)) AS Boxes,
+                   CONVERT(int, COALESCE(SUM(c.Files), 0)) AS Files, CONVERT(bigint, COALESCE(SUM(c.Pages), 0)) AS Pages
+            FROM dbo.production_box pb
+            LEFT JOIN PorCaja c ON c.BOX_KEY COLLATE Latin1_General_100_CI_AS = TRIM(pb.codigo) COLLATE Latin1_General_100_CI_AS
+            WHERE pb.empresa_id = @empresaId AND pb.coordinator_user_id IS NOT NULL
+              AND EXISTS (SELECT 1 FROM dbo.NAS_BOX n WHERE n.ACTIVO = 1
+                          AND n.BOX_KEY COLLATE Latin1_General_100_CI_AS = TRIM(pb.codigo) COLLATE Latin1_General_100_CI_AS)
+              AND TRIM(pb.codigo) COLLATE Latin1_General_100_CI_AS IN (SELECT BoxKey FROM Planimetria)
+            GROUP BY pb.coordinator_user_id
+            """, new SqlParameter("@empresaId", SqlDbType.Int) { Value = db.CurrentEmpresaId }).ToListAsync(cancellationToken);
+        return rows.ToDictionary(row => row.UserId);
     }
 
     public async Task<IReadOnlyDictionary<string, NasBoxTotal>> GetAppBoxTotalsAsync(CancellationToken cancellationToken)
