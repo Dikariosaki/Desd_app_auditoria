@@ -200,6 +200,10 @@
               {{ exporting() ? 'Preparando Excel…' : 'Exportar inventario' }}
             </button>
           }
+          @if (canImportInventory() || isCoordinator()) {
+            <button type="button" class="btn btn-secondary btn-sm" (click)="downloadNasFiles()" [disabled]="exporting()"
+              title="Un archivo por fila, con su caja, líder y digitalizador">Cajas con archivos</button>
+          }
           @if (isCoordinator()) {
             <button type="button" class="btn btn-secondary btn-sm" (click)="downloadInventory(true)" [disabled]="exporting()"
               title="Todas las cajas de la planimetría, no solo las tuyas">Exportar inventario completo</button>

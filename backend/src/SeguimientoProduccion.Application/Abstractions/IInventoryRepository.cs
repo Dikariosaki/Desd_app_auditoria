@@ -18,6 +18,12 @@ public interface IInventoryRepository
         string assignmentState, string reviewState, string? collectionId, string? loadStatus,
         int page, int pageSize, CancellationToken cancellationToken, string? boxState = null, string? boxSearch = null,
         int? coordinatorUserId = null);
+    /// <summary>Cajas, archivos y páginas del NAS (una copia por caja: la de más páginas).</summary>
+    Task<NasTotals> GetNasTotalsAsync(CancellationToken cancellationToken);
+    /// <summary>Archivos y páginas del NAS por caja, indexado por código de caja sin distinguir mayúsculas.</summary>
+    Task<IReadOnlyDictionary<string, NasBoxTotal>> GetNasBoxTotalsAsync(CancellationToken cancellationToken);
+    /// <summary>Inventario a nivel de archivo del NAS, cada archivo con su caja.</summary>
+    Task<IReadOnlyList<NasFileRow>> GetNasFilesAsync(CancellationToken cancellationToken);
     IAsyncEnumerable<InventoryExportRow> ReadInventoryExportAsync(IReadOnlySet<int> scope, bool allUsers);
     Task<IReadOnlyList<BoxReportRow>> GetBoxReportAsync(string state, DateOnly? from, DateOnly? to, string? processingBox,
         int? coordinatorUserId, bool includePlanimetria, CancellationToken cancellationToken);

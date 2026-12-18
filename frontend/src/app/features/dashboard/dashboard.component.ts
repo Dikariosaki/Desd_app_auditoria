@@ -247,6 +247,26 @@ export class DashboardComponent implements OnInit {
     });
   }
 
+  downloadNasFiles(): void {
+    if (this.exporting()) return;
+    this.exporting.set(true);
+    this.api.nasFilesInventory().pipe(
+      takeUntilDestroyed(this.destroyRef),
+      finalize(() => this.exporting.set(false)),
+    ).subscribe({
+      next: file => {
+        const url = URL.createObjectURL(file);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'cajas-con-archivos.xlsx';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        this.toast.success('Cajas con archivos exportado', 'Revisa tu carpeta de descargas.');
+      },
+      error: error => this.toast.error('No se pudo descargar el reporte', errorText(error, 'Intenta de nuevo.')),
+    });
+  }
+
   changePageSize(size: number): void {
     this.pageSize = size;
     this.load();
