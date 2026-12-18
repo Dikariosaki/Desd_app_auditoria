@@ -227,8 +227,16 @@ public sealed class ProductionController(ProductionService production) : ApiCont
     public async Task<IActionResult> ExportInventory(CancellationToken cancellationToken)
     {
         var rows = await production.ReadInventoryExportAsync(CurrentActor, cancellationToken);
-        return File(await InventorySpreadsheet.CreateAsync(rows, cancellationToken),
+        return File(await InventorySpreadsheet.CreateAsync(rows, await production.GetNasBoxTotalsAsync(cancellationToken), cancellationToken),
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "inventario-produccion.xlsx");
+    }
+
+    [HttpGet("inventory/nas-files/export")]
+    public async Task<IActionResult> ExportNasFiles(CancellationToken cancellationToken)
+    {
+        var result = await production.GetNasFileInventoryAsync(CurrentActor, cancellationToken);
+        return FromResult(result, rows => File(NasFilesSpreadsheet.Create(rows),
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "cajas-con-archivos.xlsx"));
     }
 
     [HttpGet("boxes/report")]

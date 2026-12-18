@@ -7,7 +7,7 @@ namespace SeguimientoProduccion.Api.Services;
 internal static class BoxReportSpreadsheet
 {
     private static readonly string[] Headers =
-        ["Caja PROC", "Caja PYS", "Estado", "Cant carpeta", "Carpetas pendientes", "TT imágenes", "Fecha cierre", "Supervisor", "Funcionario", "Origen"];
+        ["Caja PROC", "Caja PYS", "Estado", "Archivos", "Páginas", "TT imágenes", "Fecha cierre", "Supervisor", "Funcionario", "Origen"];
 
     public static byte[] Create(IReadOnlyList<BoxReportRow> rows)
     {
@@ -27,9 +27,9 @@ internal static class BoxReportSpreadsheet
             sheet.Cell(line, 1).SetValue(row.ProcessingBox);
             sheet.Cell(line, 2).SetValue(row.PysBox);   // texto: conserva los ceros a la izquierda (000020)
             sheet.Cell(line, 3).SetValue(row.Status);
-            sheet.Cell(line, 4).SetValue(row.Folders);
-            sheet.Cell(line, 5).SetValue(row.PendingFolders);
-            sheet.Cell(line, 6).SetValue(row.TotalImages);
+            sheet.Cell(line, 4).SetValue(row.NasFiles);
+            sheet.Cell(line, 5).SetValue(row.NasPages);
+            sheet.Cell(line, 6).SetValue(row.NasPages);
             if (row.ClosedOn is { } closedOn)
             {
                 var date = sheet.Cell(line, 7);

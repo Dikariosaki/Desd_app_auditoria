@@ -312,10 +312,12 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
             return ServiceResult<IReadOnlyList<BoxReportRow>>.Fail("La fecha inicial debe ser anterior a la final.", 400);
         if (processingBox is { Length: > 50 })
             return ServiceResult<IReadOnlyList<BoxReportRow>>.Fail("La caja no puede superar 50 caracteres.", 400);
-        return ServiceResult<IReadOnlyList<BoxReportRow>>.Ok(
-            await inventoryRepository.GetBoxReportAsync(state, from, to, processingBox,
-                actor.CanImportInventory || complete ? null : actor.UserId,
-                includePlanimetria, cancellationToken));
+        var rows = await inventoryRepository.GetBoxReportAsync(state, from, to, processingBox,
+            actor.CanImportInventory || complete ? null : actor.UserId,
+            includePlanimetria, cancellationToken);
+        var nas = await inventoryRepository.GetNasBoxTotalsAsync(cancellationToken);
+        return ServiceResult<IReadOnlyList<BoxReportRow>>.Ok(rows.Select(row =>
+            nas.TryGetValue(row.ProcessingBox.Trim(), out var total) ? row with { NasFiles = total.Files, NasPages = total.Pages } : row).ToList());
     }
 
     public async Task<ServiceResult<IReadOnlyList<BoxPageRow>>> GetBoxPageReportAsync(string processingBox, Actor actor,
@@ -330,9 +332,11 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         var rows = await inventoryRepository.GetBoxPageReportAsync(processingBox,
             actor.IsQualityCoordinator ? actor.UserId : null,
             actor.IsQualityUser ? actor.UserId : null, cancellationToken);
-        return rows is null
-            ? ServiceResult<IReadOnlyList<BoxPageRow>>.Fail("La caja no está finalizada o no tienes acceso a ella.", 404)
-            : ServiceResult<IReadOnlyList<BoxPageRow>>.Ok(rows);
+        if (rows is null)
+            return ServiceResult<IReadOnlyList<BoxPageRow>>.Fail("La caja no está finalizada o no tienes acceso a ella.", 404);
+        var nas = await inventoryRepository.GetNasBoxTotalsAsync(cancellationToken);
+        return ServiceResult<IReadOnlyList<BoxPageRow>>.Ok(nas.TryGetValue(processingBox, out var total)
+            ? rows.Select(row => row with { NasFiles = total.Files, NasPages = total.Pages }).ToList() : rows);
     }
 
     public async Task<ServiceResult<ProductionFileMetadata?>> GetProductionFileMetadataAsync(
@@ -692,9 +696,33 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
             if (access is null) return ServiceResult<CoordinatorDashboardMetrics>.Fail("El usuario no pertenece a la empresa activa.", 400);
         }
         var (fromUtc, toUtc) = DateRange(from, to);
-        return ServiceResult<CoordinatorDashboardMetrics>.Ok(await coordinatorRepository.GetCoordinatorDashboardAsync(
-            coordinatorUserId, assignedUserId, fromUtc, toUtc, cancellationToken));
+        var metrics = await coordinatorRepository.GetCoordinatorDashboardAsync(
+            coordinatorUserId, assignedUserId, fromUtc, toUtc, cancellationToken);
+        // Vista del administrador sin filtros: expedientes (archivos de las cajas) y páginas totales salen del NAS
+        // (dbo.NAS_BOX). El total de cajas sigue siendo la planimetría.
+        if (coordinatorUserId is null && assignedUserId is null && from is null && to is null)
+        {
+            var nas = await inventoryRepository.GetNasTotalsAsync(cancellationToken);
+            if (nas.Boxes > 0)
+                metrics = metrics with
+                {
+                    // Cajas realizadas = cajas distintas del NAS (sin copias repetidas); pendientes = total − realizadas.
+                    CompletedBoxes = nas.Boxes,
+                    PendingBoxes = Math.Max(0, metrics.TotalBoxes - nas.Boxes),
+                    TotalFiles = nas.Files, TotalPages = nas.Pages, TotalRecords = nas.Files,
+                    PendingRecords = Math.Max(0, nas.Files - metrics.ProcessedRecords)
+                };
+        }
+        return ServiceResult<CoordinatorDashboardMetrics>.Ok(metrics);
     }
+
+    public async Task<ServiceResult<IReadOnlyList<NasFileRow>>> GetNasFileInventoryAsync(Actor actor, CancellationToken cancellationToken) =>
+        !actor.CanImportInventory && !actor.IsQualityCoordinator
+            ? ServiceResult<IReadOnlyList<NasFileRow>>.Fail("No tienes permiso para descargar este inventario.", 403)
+            : ServiceResult<IReadOnlyList<NasFileRow>>.Ok(await inventoryRepository.GetNasFilesAsync(cancellationToken));
+
+    public Task<IReadOnlyDictionary<string, NasBoxTotal>> GetNasBoxTotalsAsync(CancellationToken cancellationToken) =>
+        inventoryRepository.GetNasBoxTotalsAsync(cancellationToken);
 
     public async Task<ServiceResult<IReadOnlyList<LeaderSummaryRow>>> GetLeaderSummaryAsync(
         DateOnly? from, DateOnly? to, Actor actor, CancellationToken cancellationToken)

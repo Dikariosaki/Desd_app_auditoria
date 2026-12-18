@@ -36,6 +36,22 @@ internal static class BoxPageSpreadsheet
             sheet.Cell(line, 10).SetValue(row.FilePath);
         }
         sheet.Column(6).Style.NumberFormat.Format = "0.00%";
+        if (rows.Count > 0)
+        {
+            var summary = workbook.Worksheets.Add("Resumen NAS");
+            string[] labels = ["Caja", "Archivos en NAS", "Páginas en NAS"];
+            for (var index = 0; index < labels.Length; index++)
+            {
+                var cell = summary.Cell(1, index + 1);
+                cell.Value = labels[index];
+                cell.Style.Font.Bold = true;
+                cell.Style.Fill.BackgroundColor = XLColor.FromHtml("#dbeafe");
+            }
+            summary.Cell(2, 1).SetValue(rows[0].Box);
+            summary.Cell(2, 2).SetValue(rows[0].NasFiles);
+            summary.Cell(2, 3).SetValue(rows[0].NasPages);
+            summary.Columns().AdjustToContents(8, 30);
+        }
         sheet.SheetView.FreezeRows(1);
         double[] widths = [10, 26, 14, 24, 8, 11, 26, 11, 20, 70];
         for (var index = 0; index < widths.Length; index++) sheet.Column(index + 1).Width = widths[index];

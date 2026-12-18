@@ -155,6 +155,11 @@ export class ApiService {
     return this.http.get('/api/production/boxes/report', { params, responseType: 'blob' });
   }
 
+  /** Excel "Cajas con archivos": un archivo por fila, con su caja, líder y digitalizador. */
+  nasFilesInventory(): Observable<Blob> {
+    return this.http.get('/api/production/inventory/nas-files/export', { responseType: 'blob' });
+  }
+
   downloadBoxPageReport(boxCode: string): Observable<Blob> {
     return this.http.get(`/api/production/boxes/${encodeURIComponent(boxCode)}/page-report`, { responseType: 'blob' });
   }

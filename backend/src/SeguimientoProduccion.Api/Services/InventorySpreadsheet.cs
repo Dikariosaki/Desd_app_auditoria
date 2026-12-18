@@ -13,10 +13,11 @@ internal static class InventorySpreadsheet
         "Estado de caja", "Estado de archivo", "Caja PROC", "Caja PYS", "ID de producción", "Recepción PYS",
         "Serie o subserie", "Unidad de conservación", "Tipo", "Número", "Observaciones", "Adicional", "Líder",
         "Responsable", "ID de resultado", "Colección", "Estado de carga", "Archivo", "Ruta", "Origen", "Páginas",
-        "Tamaño (bytes)", "Creación del archivo (UTC)", "Formato", "DPI horizontal", "DPI vertical", "OCR", "Compresión", "ID de archivo", "ID de tarea", "ID de empresa"
+        "Tamaño (bytes)", "Creación del archivo (UTC)", "Formato", "DPI horizontal", "DPI vertical", "OCR", "Compresión", "ID de archivo", "ID de tarea", "ID de empresa", "Archivos NAS de la caja", "Páginas NAS de la caja"
     ];
 
-    public static async Task<Stream> CreateAsync(IAsyncEnumerable<InventoryExportRow> rows, CancellationToken cancellationToken)
+    public static async Task<Stream> CreateAsync(IAsyncEnumerable<InventoryExportRow> rows,
+        IReadOnlyDictionary<string, NasBoxTotal> nasByBox, CancellationToken cancellationToken)
     {
         var stream = new FileStream(Path.Combine(Path.GetTempPath(), $"inventario-{Guid.NewGuid():N}.xlsx"),
             FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 64 * 1024,
@@ -53,6 +54,7 @@ internal static class InventorySpreadsheet
                         {
                             cancellationToken.ThrowIfCancellationRequested();
                             var row = reader.Current;
+                            nasByBox.TryGetValue(row.ProcessingBox.Trim(), out var nas);
                             WriteRow(writer,
                             [
                                 label, row.FileProcessed ? "Procesado" : "Pendiente", row.ProcessingBox, row.PysBox,
@@ -61,7 +63,7 @@ internal static class InventorySpreadsheet
                                 row.LoadStatus, row.FileName, row.FilePath, row.Source, row.Pages, row.SizeBytes,
                                 row.FileCreatedAt?.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
                                 row.FileFormat, row.DpiX, row.DpiY, row.HasOcr.HasValue ? row.HasOcr.Value ? "Sí" : "No" : null,
-                                row.Compression, row.FileId, row.TaskId, row.EmpresaId
+                                row.Compression, row.FileId, row.TaskId, row.EmpresaId, nas?.Files, nas?.Pages
                             ]);
                             rowNumber++;
                             hasRow = await reader.MoveNextAsync();

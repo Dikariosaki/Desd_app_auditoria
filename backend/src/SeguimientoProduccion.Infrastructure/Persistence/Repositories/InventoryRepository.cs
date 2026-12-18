@@ -293,6 +293,71 @@ public sealed class InventoryRepository(ProductionDbContext db) : IInventoryRepo
         return (rows, rows.FirstOrDefault()?.TotalCount ?? 0);
     }
 
+    // Un archivo cuenta una sola vez por caja: si la caja está copiada en varias carpetas del NAS y un archivo
+    // se repite (mismo nombre), se toma la copia con más páginas.
+    private const string NasFilesCte = """
+        WITH Archivos AS (
+            SELECT b.BOX_KEY, f.FILE_NAME, MAX(COALESCE(f.PAGES, 0)) AS Pages
+            FROM dbo.NAS_FILE f
+            JOIN dbo.NAS_BOX b ON b.NAS_BOX_ID = f.NAS_BOX_ID
+            WHERE f.ACTIVO = 1 AND b.ACTIVO = 1
+            GROUP BY b.BOX_KEY, f.FILE_NAME
+        )
+        """;
+
+    public async Task<NasTotals> GetNasTotalsAsync(CancellationToken cancellationToken)
+    {
+        if (!db.Database.IsRelational()) return new(0, 0, 0);
+        var rows = await db.Database.SqlQueryRaw<NasTotals>(NasFilesCte + """
+
+            SELECT (SELECT CONVERT(int, COUNT(DISTINCT BOX_KEY)) FROM dbo.NAS_BOX WHERE ACTIVO = 1) AS Boxes,
+                   CONVERT(int, COUNT(*)) AS Files,
+                   CONVERT(bigint, COALESCE(SUM(CONVERT(bigint, Pages)), 0)) AS Pages,
+                   (SELECT CONVERT(int, COUNT(DISTINCT BOX_KEY)) FROM dbo.NAS_BOX WHERE ACTIVO = 1) AS BoxesInPlanimetria
+            FROM Archivos
+            """).ToListAsync(cancellationToken);
+        return rows.Single();
+    }
+
+    public async Task<IReadOnlyDictionary<string, NasBoxTotal>> GetNasBoxTotalsAsync(CancellationToken cancellationToken)
+    {
+        if (!db.Database.IsRelational()) return new Dictionary<string, NasBoxTotal>();
+        var rows = await db.Database.SqlQueryRaw<NasBoxTotal>(NasFilesCte + """
+
+            SELECT BOX_KEY AS BoxKey, CONVERT(int, COUNT(*)) AS Files, CONVERT(bigint, SUM(CONVERT(bigint, Pages))) AS Pages
+            FROM Archivos GROUP BY BOX_KEY
+            """).ToListAsync(cancellationToken);
+        return rows.ToDictionary(row => row.BoxKey.Trim(), StringComparer.OrdinalIgnoreCase);
+    }
+
+    public async Task<IReadOnlyList<NasFileRow>> GetNasFilesAsync(CancellationToken cancellationToken)
+    {
+        if (!db.Database.IsRelational()) return [];
+        // Un archivo por caja y nombre (misma regla que los totales del dashboard); líder y digitalizador por nombre.
+        return await db.Database.SqlQueryRaw<NasFileRow>("""
+            WITH Archivos AS (
+                SELECT b.BOX_KEY, f.FILE_NAME, MAX(f.PAGES) AS Pages, MAX(f.FILE_MTIME) AS FileMtime
+                FROM dbo.NAS_FILE f
+                JOIN dbo.NAS_BOX b ON b.NAS_BOX_ID = f.NAS_BOX_ID
+                WHERE f.ACTIVO = 1 AND b.ACTIVO = 1
+                GROUP BY b.BOX_KEY, f.FILE_NAME
+            )
+            SELECT a.BOX_KEY AS BoxKey,
+                   (SELECT TOP (1) p.pys_box FROM dbo.planimetria p WHERE p.empresa_id = @empresaId
+                      AND TRIM(p.archivo_central) = a.BOX_KEY COLLATE Latin1_General_100_CI_AS) AS PysBox,
+                   a.FILE_NAME AS FileName, a.Pages AS Pages, a.FileMtime AS FileMtime,
+                   COALESCE(NULLIF(LTRIM(RTRIM(CONCAT(lu.nombres, N' ', lu.apellidos))), N''), lu.username COLLATE SQL_Latin1_General_CP1_CI_AS,
+                            NULLIF(pb.leader_name, N'')) AS Leader,
+                   COALESCE(NULLIF(LTRIM(RTRIM(CONCAT(du.nombres, N' ', du.apellidos))), N''), du.username COLLATE SQL_Latin1_General_CP1_CI_AS) AS Digitizer
+            FROM Archivos a
+            LEFT JOIN dbo.production_box pb ON pb.empresa_id = @empresaId
+                AND TRIM(pb.codigo) = a.BOX_KEY COLLATE Latin1_General_100_CI_AS
+            LEFT JOIN dbo.[user] lu ON lu.id = pb.coordinator_user_id
+            LEFT JOIN dbo.[user] du ON du.id = pb.assigned_user_id
+            ORDER BY a.BOX_KEY, a.FILE_NAME
+            """, new SqlParameter("@empresaId", SqlDbType.Int) { Value = db.CurrentEmpresaId }).ToListAsync(cancellationToken);
+    }
+
     public IAsyncEnumerable<InventoryExportRow> ReadInventoryExportAsync(IReadOnlySet<int> scope, bool allUsers)
     {
         var sql = InventorySql.FilesCte + """

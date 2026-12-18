@@ -172,7 +172,17 @@ public sealed record ServiceResult<T>(T? Value, string? Error = null, int Status
 
 /// <summary>Fila del reporte por página de una caja: un resultado de modelo sobre una página.</summary>
 public sealed record BoxPageRow(string Box, string Leader, string Digitizer, string FileName, int Page, double Confidence,
-    string ClassName, string Model, double? InferenceSeconds, string FilePath);
+    string ClassName, string Model, double? InferenceSeconds, string FilePath, int NasFiles = 0, long NasPages = 0);
+
+/// <summary>Totales del NAS (dbo.NAS_BOX): cajas, archivos y páginas digitalizadas.</summary>
+public sealed record NasTotals(int Boxes, int Files, long Pages, int BoxesInPlanimetria = 0);
+
+/// <summary>Un archivo del NAS (dbo.NAS_FILE) con su caja, líder y digitalizador asignados (por nombre).</summary>
+public sealed record NasFileRow(string BoxKey, string? PysBox, string FileName, int? Pages, DateTime? FileMtime,
+    string? Leader, string? Digitizer);
+
+/// <summary>Archivos y páginas de una caja según dbo.NAS_BOX.</summary>
+public sealed record NasBoxTotal(string BoxKey, int Files, long Pages);
 
 public sealed record Actor(int UserId, string Role, bool IsAdmin, int EmpresaId = 0, bool IsSuperAdmin = false)
 {
@@ -267,7 +277,7 @@ public sealed record InventoryExportRow(bool BoxCompleted, bool FileProcessed, s
 /// <summary>Una caja del reporte de cajas procesadas y faltantes (dbo.sp_reporte_cajas).</summary>
 public sealed record BoxReportRow(string ProcessingBox, string PysBox, string Status, int Folders, int PendingFolders,
     long TotalImages, DateOnly? ClosedOn, string Supervisor, string Officials,
-    string Origin = "Inventario");
+    string Origin = "Inventario", int NasFiles = 0, long NasPages = 0);
 
 public sealed record UnlinkedAuditFile(int FileId, int ResultId, string FileName, string CollectionId,
     int Pages, DateTime CreatedAt, int TotalCount);
