@@ -29,6 +29,6 @@ public static class DatabaseServiceCollectionExtensions
         if (string.IsNullOrWhiteSpace(sqlConnection.InitialCatalog))
             sqlConnection.InitialCatalog = configuration["Database:Name"] ?? "Desd_app";
 
-        return services.AddDbContext<ProductionDbContext>(options => options.UseSqlServer(sqlConnection.ConnectionString).AddInterceptors(new UniqueFilesInterceptor()));
+        return services.AddDbContext<ProductionDbContext>(options => options.UseSqlServer(sqlConnection.ConnectionString));
     }
 }
