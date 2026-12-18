@@ -181,6 +181,9 @@ public sealed record NasTotals(int Boxes, int Files, long Pages, int BoxesInPlan
 public sealed record NasFileRow(string BoxKey, string? PysBox, string FileName, int? Pages, DateTime? FileMtime,
     string? Leader, string? Digitizer, string? NetworkUser, int InNas = 1);
 
+/// <summary>Cajas, archivos y páginas del NAS de las cajas asignadas a un líder operativo (solo cajas de la planimetría).</summary>
+public sealed record NasLeaderTotal(int UserId, int Boxes, int Files, long Pages);
+
 /// <summary>Archivos y páginas de una caja según dbo.NAS_BOX.</summary>
 public sealed record NasBoxTotal(string BoxKey, int Files, long Pages);
 

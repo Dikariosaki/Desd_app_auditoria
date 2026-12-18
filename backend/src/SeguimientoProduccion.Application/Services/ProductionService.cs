@@ -322,9 +322,11 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
             nas.TryGetValue(row.ProcessingBox.Trim(), out var total)
                 ? row with { Status = "Procesada", NasFiles = total.Files, NasPages = total.Pages, InNas = 1 }
                 // Sin datos en el NAS (p. ej. caja ya procesada por el aplicativo): se muestran los del aplicativo y NAS = 0.
+                // Procesada solo si está en el NAS; el resto es Faltante aunque el aplicativo ya la haya procesado.
                 : app.TryGetValue(row.ProcessingBox.Trim(), out var fromApp)
-                    ? row with { NasFiles = fromApp.Files, NasPages = fromApp.Pages, InNas = 0 }
-                    : row with { NasFiles = row.Folders, NasPages = row.TotalImages, InNas = 0 });
+                    ? row with { Status = "Faltante", NasFiles = fromApp.Files, NasPages = fromApp.Pages, InNas = 0 }
+                    // Cant carpeta cuenta expedientes del inventario, no archivos: sin archivos en ningún lado, 0.
+                    : row with { Status = "Faltante", NasFiles = 0, NasPages = row.TotalImages, InNas = 0 });
         if (state == "procesadas") report = report.Where(row => row.Status.StartsWith("Procesada", StringComparison.OrdinalIgnoreCase));
         else if (state == "faltantes") report = report.Where(row => !row.Status.StartsWith("Procesada", StringComparison.OrdinalIgnoreCase));
         return ServiceResult<IReadOnlyList<BoxReportRow>>.Ok(report.ToList());
@@ -710,7 +712,19 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
             coordinatorUserId, assignedUserId, fromUtc, toUtc, cancellationToken);
         // Vista del administrador sin filtros: expedientes (archivos de las cajas) y páginas totales salen del NAS
         // (dbo.NAS_BOX). El total de cajas sigue siendo la planimetría.
-        if (coordinatorUserId is null && assignedUserId is null && from is null && to is null)
+        if (coordinatorUserId is int leaderId && assignedUserId is null && from is null && to is null)
+        {
+            // Panel del líder: lo mismo, pero solo con las cajas asignadas a su cuenta.
+            var leaders = await inventoryRepository.GetNasLeaderTotalsAsync(cancellationToken);
+            var mine = leaders.GetValueOrDefault(leaderId) ?? new NasLeaderTotal(leaderId, 0, 0, 0);
+            metrics = metrics with
+            {
+                CompletedBoxes = mine.Boxes, PendingBoxes = Math.Max(0, metrics.TotalBoxes - mine.Boxes),
+                TotalFiles = mine.Files, TotalPages = mine.Pages, TotalRecords = mine.Files,
+                PendingRecords = Math.Max(0, mine.Files - metrics.ProcessedRecords)
+            };
+        }
+        else if (coordinatorUserId is null && assignedUserId is null && from is null && to is null)
         {
             var nas = await inventoryRepository.GetNasTotalsAsync(cancellationToken);
             if (nas.Boxes > 0)
@@ -742,8 +756,19 @@ public sealed class ProductionService(IUserRepository userRepository, IEmpresaRe
         if (from > to || to == DateOnly.MaxValue)
             return ServiceResult<IReadOnlyList<LeaderSummaryRow>>.Fail("El rango de fechas no es vÃ¡lido.", 400);
         var (fromUtc, toUtc) = DateRange(from, to);
-        return ServiceResult<IReadOnlyList<LeaderSummaryRow>>.Ok(
-            await coordinatorRepository.GetLeaderSummaryAsync(fromUtc, toUtc, cancellationToken));
+        var rows = await coordinatorRepository.GetLeaderSummaryAsync(fromUtc, toUtc, cancellationToken);
+        if (from is not null || to is not null) return ServiceResult<IReadOnlyList<LeaderSummaryRow>>.Ok(rows);
+        // Cajas realizadas, expedientes e imágenes totales de cada líder salen del NAS (cajas de la planimetría).
+        var nas = await inventoryRepository.GetNasLeaderTotalsAsync(cancellationToken);
+        return ServiceResult<IReadOnlyList<LeaderSummaryRow>>.Ok(rows.Select(row =>
+        {
+            var mine = nas.GetValueOrDefault(row.UserId);
+            return row with
+            {
+                CajasRealizadas = mine?.Boxes ?? 0, Expedientes = mine?.Files ?? 0, PaginasTotal = mine?.Pages ?? 0,
+                ExpedientesProcesados = Math.Min(row.ExpedientesProcesados, mine?.Files ?? 0)
+            };
+        }).ToList());
     }
 
     public async Task<ServiceResult<IReadOnlyList<CoordinatorAnalystLoad>>> GetCoordinatorAnalystsAsync(

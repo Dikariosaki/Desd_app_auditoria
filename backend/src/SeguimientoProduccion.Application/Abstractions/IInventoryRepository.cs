@@ -22,6 +22,8 @@ public interface IInventoryRepository
     Task<NasTotals> GetNasTotalsAsync(CancellationToken cancellationToken);
     /// <summary>Archivos y páginas del NAS por caja, indexado por código de caja sin distinguir mayúsculas.</summary>
     Task<IReadOnlyDictionary<string, NasBoxTotal>> GetNasBoxTotalsAsync(CancellationToken cancellationToken);
+    /// <summary>Totales del NAS por líder operativo (cajas de la planimetría asignadas a su cuenta), por id de usuario.</summary>
+    Task<IReadOnlyDictionary<int, NasLeaderTotal>> GetNasLeaderTotalsAsync(CancellationToken cancellationToken);
     /// <summary>Archivos y páginas por caja según el aplicativo (result_file vigente, por carpeta), para cajas sin datos en el NAS.</summary>
     Task<IReadOnlyDictionary<string, NasBoxTotal>> GetAppBoxTotalsAsync(CancellationToken cancellationToken);
     /// <summary>Inventario a nivel de archivo del NAS, cada archivo con su caja.</summary>
