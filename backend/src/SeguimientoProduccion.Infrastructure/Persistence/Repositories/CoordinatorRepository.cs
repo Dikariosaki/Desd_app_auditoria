@@ -95,7 +95,9 @@ public sealed class CoordinatorRepository(ProductionDbContext db) : ICoordinator
                    MAX(Done) AS Processed,
                    MAX(CASE WHEN ExternalStatus = N'COMPLETED' THEN 1 ELSE 0 END) AS ExternallyCompleted
             INTO #CoordinatorUniqueFiles FROM #CoordinatorFileRows GROUP BY FileId;
-            SELECT BoxCode, MAX(CASE WHEN Done = 0 THEN 1 ELSE 0 END) AS HasPending
+            -- Caja realizada: algún expediente terminado y ninguno con carga sin terminar (el que no tiene archivo no la bloquea).
+            SELECT BoxCode, CASE WHEN MAX(Done) = 1 AND MAX(CASE WHEN Done = 0 AND ExternalStatus IS NOT NULL THEN 1 ELSE 0 END) = 0
+                                 THEN 0 ELSE 1 END AS HasPending
             INTO #CoordinatorBoxStates FROM #CoordinatorRecords
             WHERE BoxCode <> N'' GROUP BY BoxCode;
             -- Sin filtros cuenta toda la planimetría (administrador); con líder o digitalizador, solo sus cajas.
